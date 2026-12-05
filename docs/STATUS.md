@@ -6,13 +6,14 @@ _Last updated: 2026-12-05_
 **Phase 1 — Skeleton and dev knowledge: DONE.** Phase 0 (environment/benchmark) partially done.
 
 ## Done
-- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–003.
+- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–004.
 - Rust toolchain installed for the user (`~/.cargo`, rustup stable, edition 2024). PATH not modified.
 - Crate `newsroom` at repo root. CLI with all subcommands; implemented: `config check`, `write --show-prompt`.
 - `config.rs`: loads `global.toml` + every `config/areas/<id>/` (skips `_*`), strict TOML, cross-file validation.
 - NBA area: 8 categories, 4 writers (recap, analyst, market, explainer), glossary, placeholder sources (inactive).
 - `_template` area, shared skills, `system_prompts/faithfulness_rules.md`, `kb/relations.toml`.
 - 8 tests green, clippy clean.
+- Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
 1. **User (needs sudo):** reboot to fix NVIDIA driver/NVML mismatch → check `nvidia-smi`; install Ollama

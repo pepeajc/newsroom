@@ -104,7 +104,10 @@ Candidates: Qwen3 and Gemma 3 families (or other current ones). Results in `docs
 ```text
 editoralMultiAgent/                 # repo root = crate root (crate/binary: `newsroom`)
 ├── Cargo.toml
-├── CLAUDE.md                       # short context for dev sessions (see §12)
+├── AGENTS.md                       # agent instructions, shared by Claude Code and opencode (see §12)
+├── CLAUDE.md                       # just `@AGENTS.md` (Claude Code import)
+├── .claude/commands/               # canonical custom commands (/wrap-up)
+├── .opencode/commands/             # symlinks to .claude/commands/
 ├── docs/
 │   ├── PLAN.md                     # this document
 │   ├── STATUS.md                   # current state / next step
@@ -546,7 +549,7 @@ Each phase ends with: green tests, updated `docs/STATUS.md`, an ADR if decisions
 - [ ] `docs/notes/benchmarks.md` + models ADR; replace the `qwen3` placeholders in config.
 
 ### Phase 1 — Skeleton and dev knowledge
-- [x] `git init`, `.gitignore` (`data/`, `output/`, `target/`), `CLAUDE.md`, `docs/STATUS.md`, ADR template, `/wrap-up` command.
+- [x] `git init`, `.gitignore` (`data/`, `output/`, `target/`), `AGENTS.md` (+ `CLAUDE.md` import), `docs/STATUS.md`, ADR template, `/wrap-up` command.
 - [x] Crate at repo root, CLI with empty subcommands and `--area`, `tracing`, `config check`.
 - [x] `config.rs`: load `global.toml` + discover areas + **validation** (routed writers exist, skills exist incl. `@common/`, consistent categories).
 - [x] `config/areas/_template/` and the `nba` area with the initial writers.
@@ -613,10 +616,10 @@ Each phase ends with: green tests, updated `docs/STATUS.md`, an ADR if decisions
 
 | File | Content | Updated when |
 |---|---|---|
-| `CLAUDE.md` | ≤ 80 lines: purpose, commands, module map, conventions, links to docs | Structure or commands change |
+| `AGENTS.md` | ≤ 80 lines: purpose, commands, module map, conventions, links to docs. Read by opencode; `CLAUDE.md` imports it for Claude Code (ADR 004) | Structure or commands change |
 | `docs/STATUS.md` | Current phase, done, concrete next step, blockers | End of every session (`/wrap-up`) |
 | `docs/decisions/NNN-*.md` | Decision, alternatives, rationale (≤ 20 lines) | Every non-trivial decision |
 | `docs/notes/*.md` | Known issues, Ollama tricks, per-source quirks, benchmarks, new-area guide | Something non-obvious is discovered |
-| Claude memory | User preferences and personal context | As they come up |
+| Agent-private memory | User preferences and personal context (not shared between tools — anything project-relevant goes in the repo) | As they come up |
 
 Rule: if it took effort to discover and cannot be inferred from the code, write it down in `docs/notes/`.

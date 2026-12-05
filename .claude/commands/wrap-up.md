@@ -11,6 +11,6 @@ talk to the user in Spanish.
    next number, ≤ 20 lines). If a decision changes the design, update the relevant § of `docs/PLAN.md`.
 4. For anything that took effort to discover and is not obvious from the code, add or update a note in
    `docs/notes/`.
-5. If commands, module map or layout changed, update `CLAUDE.md` (keep it ≤ 80 lines).
+5. If commands, module map or layout changed, update `AGENTS.md` (keep it ≤ 80 lines; `CLAUDE.md` only imports it).
 6. Run `cargo test` and `cargo clippy --all-targets`; report failures instead of hiding them.
 7. Show the user a summary and a proposed commit message; commit only after they confirm.
