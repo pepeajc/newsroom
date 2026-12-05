@@ -2,6 +2,9 @@
 name = "newsroom"
 version = "0.1.0"
 edition = "2024"
+description = "Local multi-agent newsroom: fetch news, score, draft and verify with local LLMs (Ollama)"
+license = "MIT"
+repository = "https://github.com/pepeajc/newsroom"
 
 [dependencies]
 anyhow = "1.0.105"
