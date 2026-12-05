@@ -1,0 +1,7 @@
+[[sources]]
+name = "Example source"
+active = false
+kind = "rss"
+language = "en"
+url = "https://example.com/feed/"
+max_items = 30

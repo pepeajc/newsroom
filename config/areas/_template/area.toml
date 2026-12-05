@@ -1,0 +1,27 @@
+# Template for a new area. Copy this folder to config/areas/<id>/ and follow docs/notes/new-area.md.
+id = "template"
+name = "Template"
+active = false
+output_language = "es"
+
+[general]
+relevance_threshold = 7
+max_stories_per_day = 5
+editor_batch_size = 10
+max_age_hours = 36
+
+[prefilter]
+include_words = []
+exclude_words = []
+
+[classification]
+categories = ["news", "discard"]
+
+[routing]
+news = ["generalist"]
+
+[selection]
+priority_topics = []
+ignore_topics = ["Clickbait", "Advertorials"]
+rumours = "attributed_only"
+editor_instructions = ""

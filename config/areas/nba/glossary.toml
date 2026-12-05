@@ -1,0 +1,19 @@
+# EN -> output-language terminology. Also feeds the verifier's allowed vocabulary.
+[terms]
+"triple-double" = "triple-doble"
+"double-double" = "doble-doble"
+"rebound" = "rebote"
+"assist" = "asistencia"
+"steal" = "robo"
+"block" = "tapón"
+"three-pointer" = "triple"
+"free throw" = "tiro libre"
+"bench" = "banquillo"
+"trade deadline" = "fecha límite de traspasos"
+"free agent" = "agente libre"
+"Most Valuable Player" = "MVP"
+"Rookie of the Year" = "Rookie del Año"
+
+[allowed_vocabulary]
+list = ["NBA", "MVP", "All-Star", "Western Conference", "Conferencia Oeste", "Eastern Conference",
+        "Conferencia Este", "Playoffs", "Play-In", "Finales", "NBA Cup", "Draft", "G League"]

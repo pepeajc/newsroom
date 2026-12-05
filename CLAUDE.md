@@ -1,0 +1,43 @@
+# newsroom — local multi-agent newsroom (Rust + Ollama)
+
+Daily pipeline: fetch NBA news (RSS/HTML) → dedup → editor agent scores/routes → facts agent builds a
+verified fact sheet → specialised writers draft in Spanish → verifier checks every claim. Multi-area by config.
+**Core rule: zero invention.** Drafts may only use the extracted text (S) and our KB cards (K).
+
+## Read first
+- `docs/STATUS.md` — current phase and the next concrete step. **Start here.**
+- `docs/PLAN.md` — full design (source of truth). Jump to the § you need; don't read it all.
+- `docs/decisions/` — ADRs (why things are the way they are). `docs/notes/` — gotchas, benchmarks, guides.
+
+## Conventions
+- Everything in the repo is **English** (code, docs, config keys, prompts, KB, commits). Chat with the user is Spanish. Drafts are written in the area's `output_language` (es).
+- The code must not know about specific areas (no "nba" in src/). Areas live in `config/areas/<id>/` + `kb/<id>/`.
+- Config structs use `serde(deny_unknown_fields)`; add validation in `config.rs` for any new cross-file rule.
+- Deterministic first, LLM second. Every LLM structured output uses a JSON Schema via Ollama `format`.
+- Each phase ends with: `cargo test` + `cargo clippy --all-targets` clean, `docs/STATUS.md` updated, ADR if a decision was made, commit.
+
+## Commands
+Rust lives in `~/.cargo/bin` (run `. "$HOME/.cargo/env"` if `cargo` is not on PATH).
+```
+cargo test                                   # unit tests (use real config/ + temp copies)
+cargo clippy --all-targets
+cargo run -- config check                    # validate config/, print summary
+cargo run -- write --area nba --writer recap --show-prompt   # inspect an assembled prompt
+cargo run -- <run|fetch|evaluate|write|verify|kb> [--area <id>]   # later phases
+```
+
+## Module map (src/)
+| File | Role | Phase |
+|---|---|---|
+| main.rs | clap CLI, dispatch | 1 |
+| config.rs | load + validate `config/global.toml` and `config/areas/*` | 1 |
+| writer.rs | prompt assembly (persona + skills + glossary + faithfulness rules + fact sheet) | 1 / 6 |
+| planned | db.rs, ollama.rs, fetcher/, dedup.rs, prefilter.rs, editor.rs, kb.rs, facts.rs, verifier.rs, output.rs | 2–8 |
+
+## Repo layout
+`config/` (global.toml, skills/, areas/<id>/{area,sources,glossary}.toml + writers/) ·
+`kb/` (cards, relations.toml) · `system_prompts/` (faithfulness_rules.md, …) · `tests/fixtures/` ·
+`data/` and `output/` are git-ignored.
+
+## End of session
+Run `/wrap-up` to update STATUS.md, add ADRs/notes and propose a commit.

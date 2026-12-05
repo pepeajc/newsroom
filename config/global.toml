@@ -1,0 +1,27 @@
+# Global settings shared by every area. See docs/PLAN.md §4.A.
+
+[models]                             # placeholders until the Phase 0 benchmark (ADR pending)
+editor = "qwen3:4b"
+facts = "qwen3:14b"
+verifier = "qwen3:4b"
+
+[ollama]
+url = "http://localhost:11434"
+num_ctx = 8192                       # always explicit: Ollama silently truncates otherwise
+keep_alive = "10m"
+
+[scraping]
+user_agent = "LocalNewsroom/0.1 (internal use)"
+delay_between_requests_ms = 1500     # per domain
+respect_robots_txt = true
+
+[kb]
+max_cards_per_story = 8
+max_k_chars = 6000
+
+[verification]
+writer_retries = 1
+check_numbers = true
+check_quotes = true
+check_proper_nouns = true
+max_unsupported_claims = 0

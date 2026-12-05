@@ -1,0 +1,43 @@
+# NBA area. See docs/PLAN.md §4.B.
+id = "nba"
+name = "NBA"
+active = true
+output_language = "es"
+
+[general]
+relevance_threshold = 7
+max_stories_per_day = 5
+editor_batch_size = 10
+max_age_hours = 36
+
+[prefilter]
+include_words = []
+exclude_words = ["betting", "odds", "fantasy", "sponsored", "apuestas"]
+
+[classification]
+categories = ["games", "trades", "injuries", "analysis", "records", "draft", "league_business", "discard"]
+
+# Allowed writers per category. The editor may pick a subset, never a writer outside the list.
+# "discard" must not be routed.
+[routing]
+games           = ["recap", "explainer"]
+trades          = ["market"]
+injuries        = ["recap"]
+analysis        = ["analyst"]
+records         = ["analyst", "explainer"]
+draft           = ["analyst"]
+league_business = ["market"]
+
+[selection]
+priority_topics = [
+  "Notable game results and exceptional individual performances",
+  "Confirmed trades and signings",
+  "Injuries to relevant players",
+  "Records and historic milestones",
+]
+ignore_topics = ["Clickbait", "Betting content", "Advertorials"]
+rumours = "attributed_only"          # attributed_only | reject | allow
+editor_instructions = """
+Prefer items with verifiable data (stats, results, official confirmations).
+Routine game recaps with nothing remarkable score low.
+"""

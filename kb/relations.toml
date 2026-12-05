@@ -1,0 +1,22 @@
+# Relation kinds between KB entities and their inverses. See docs/PLAN.md §5.
+# symmetric = true means the relation is its own inverse.
+
+[plays_for]
+inverse = "has_player"
+[played_for]
+inverse = "had_player"
+[coaches]
+inverse = "coached_by"
+[coached]
+inverse = "was_coached_by"
+[executive_of]
+inverse = "has_executive"
+[traded_to]
+inverse = "received_via_trade"
+[agent_of]
+inverse = "represented_by"
+[partner_of]
+symmetric = true
+[teammate_of]
+symmetric = true
+derived = true        # computed from plays_for on the same team at the same date, never written in cards

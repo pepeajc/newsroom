@@ -1,0 +1,21 @@
+# NBA sources. Real sources are selected in Phase 2 (see docs/notes/sources-nba.md).
+# Placeholders are inactive so nothing is fetched by accident.
+
+[[sources]]
+name = "Placeholder English RSS"
+active = false
+kind = "rss"
+language = "en"
+url = "https://example.com/nba/feed/"
+body_selector = "div.article-body p"
+max_items = 30
+
+[[sources]]
+name = "Placeholder Spanish HTML"
+active = false
+kind = "html"
+language = "es"
+url = "https://example.es/baloncesto/nba"
+link_selector = "article h2 a"
+body_selector = "div.cuerpo p"
+max_items = 30

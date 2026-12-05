@@ -1,0 +1,7 @@
+/target
+/data/
+/output/
+*.db
+*.db-journal
+.env
+.claude/settings.local.json

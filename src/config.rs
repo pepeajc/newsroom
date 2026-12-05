@@ -1,0 +1,598 @@
+//! Loading and validation of `config/` (global settings + one folder per area).
+//!
+//! Layout and semantics: docs/PLAN.md §4. Every struct uses `deny_unknown_fields`
+//! so typos in TOML keys fail loudly instead of being silently ignored.
+
+// Many fields are consumed by later phases (fetcher, editor, kb, verifier).
+// TODO: remove this allow once Phase 8 is done.
+#![allow(dead_code)]
+
+use anyhow::{Context, Result, bail};
+use serde::Deserialize;
+use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// Prefix in skill paths that points to the shared `config/skills/` folder.
+pub const COMMON_PREFIX: &str = "@common/";
+/// Category that means "do not write"; it must never be routed.
+pub const DISCARD: &str = "discard";
+
+// ---------------------------------------------------------------- global.toml
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GlobalConfig {
+    pub models: Models,
+    pub ollama: OllamaSettings,
+    pub scraping: Scraping,
+    pub kb: KbSettings,
+    pub verification: Verification,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Models {
+    pub editor: String,
+    pub facts: String,
+    pub verifier: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OllamaSettings {
+    pub url: String,
+    pub num_ctx: u32,
+    pub keep_alive: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scraping {
+    pub user_agent: String,
+    pub delay_between_requests_ms: u64,
+    pub respect_robots_txt: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KbSettings {
+    pub max_cards_per_story: usize,
+    pub max_k_chars: usize,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Verification {
+    pub writer_retries: u32,
+    pub check_numbers: bool,
+    pub check_quotes: bool,
+    pub check_proper_nouns: bool,
+    pub max_unsupported_claims: u32,
+}
+
+// ---------------------------------------------------------------- area.toml
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AreaSettings {
+    pub id: String,
+    pub name: String,
+    pub active: bool,
+    pub output_language: String,
+    pub general: AreaGeneral,
+    pub prefilter: Prefilter,
+    pub classification: Classification,
+    /// category -> writers allowed to cover it
+    pub routing: BTreeMap<String, Vec<String>>,
+    pub selection: Selection,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AreaGeneral {
+    pub relevance_threshold: u8,
+    pub max_stories_per_day: usize,
+    pub editor_batch_size: usize,
+    pub max_age_hours: u32,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Prefilter {
+    #[serde(default)]
+    pub include_words: Vec<String>,
+    #[serde(default)]
+    pub exclude_words: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Classification {
+    pub categories: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum RumourPolicy {
+    AttributedOnly,
+    Reject,
+    Allow,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Selection {
+    #[serde(default)]
+    pub priority_topics: Vec<String>,
+    #[serde(default)]
+    pub ignore_topics: Vec<String>,
+    pub rumours: RumourPolicy,
+    #[serde(default)]
+    pub editor_instructions: String,
+}
+
+// ---------------------------------------------------------------- sources.toml
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct SourcesFile {
+    #[serde(default)]
+    sources: Vec<Source>,
+}
+
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceKind {
+    Rss,
+    Html,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Source {
+    pub name: String,
+    pub active: bool,
+    pub kind: SourceKind,
+    pub language: String,
+    pub url: String,
+    pub link_selector: Option<String>,
+    pub body_selector: Option<String>,
+    #[serde(default = "default_max_items")]
+    pub max_items: usize,
+}
+
+fn default_max_items() -> usize {
+    30
+}
+
+// ---------------------------------------------------------------- glossary.toml
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Glossary {
+    /// source term -> output-language term
+    #[serde(default)]
+    pub terms: BTreeMap<String, String>,
+    #[serde(default)]
+    pub allowed_vocabulary: AllowedVocabulary,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct AllowedVocabulary {
+    #[serde(default)]
+    pub list: Vec<String>,
+}
+
+// ---------------------------------------------------------------- writers/profiles.toml
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WritersFile {
+    writers: Vec<WriterProfile>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WriterProfile {
+    pub id: String,
+    pub name: String,
+    pub model: String,
+    pub temperature: f32,
+    /// Path relative to the area's `writers/` folder.
+    pub persona: String,
+    /// Paths relative to `writers/`, or `@common/<file>` for `config/skills/`.
+    #[serde(default)]
+    pub skills: Vec<String>,
+    pub word_range: [u32; 2],
+}
+
+// ---------------------------------------------------------------- aggregate
+
+#[derive(Debug)]
+pub struct Area {
+    pub dir: PathBuf,
+    pub settings: AreaSettings,
+    pub sources: Vec<Source>,
+    pub glossary: Glossary,
+    pub writers: Vec<WriterProfile>,
+}
+
+#[derive(Debug)]
+pub struct Config {
+    pub root: PathBuf,
+    pub global: GlobalConfig,
+    /// Every area found under `config/areas/` (folders starting with `_` are skipped).
+    pub areas: Vec<Area>,
+}
+
+impl Config {
+    /// Loads and validates the whole configuration rooted at `root` (the repo root).
+    pub fn load(root: &Path) -> Result<Self> {
+        let config_dir = root.join("config");
+        let global: GlobalConfig = read_toml(&config_dir.join("global.toml"))?;
+
+        let areas_dir = config_dir.join("areas");
+        let mut dirs: Vec<PathBuf> = fs::read_dir(&areas_dir)
+            .with_context(|| format!("cannot read {}", areas_dir.display()))?
+            .filter_map(|e| e.ok().map(|e| e.path()))
+            .filter(|p| p.is_dir())
+            .filter(|p| !dir_name(p).starts_with('_'))
+            .collect();
+        dirs.sort();
+
+        let areas = dirs
+            .iter()
+            .map(|d| Area::load(d))
+            .collect::<Result<Vec<_>>>()?;
+
+        let config = Config {
+            root: root.to_path_buf(),
+            global,
+            areas,
+        };
+        config.validate()?;
+        Ok(config)
+    }
+
+    pub fn common_skills_dir(&self) -> PathBuf {
+        self.root.join("config").join("skills")
+    }
+
+    pub fn area(&self, id: &str) -> Result<&Area> {
+        match self.areas.iter().find(|a| a.settings.id == id) {
+            Some(a) => Ok(a),
+            None => bail!(
+                "unknown area '{id}'. Available: {}",
+                self.areas
+                    .iter()
+                    .map(|a| a.settings.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    }
+
+    /// Areas selected by an optional `--area` filter (default: all active areas).
+    pub fn selected_areas(&self, filter: Option<&str>) -> Result<Vec<&Area>> {
+        match filter {
+            Some(id) => Ok(vec![self.area(id)?]),
+            None => Ok(self.areas.iter().filter(|a| a.settings.active).collect()),
+        }
+    }
+
+    fn validate(&self) -> Result<()> {
+        let mut errors = Vec::new();
+        let g = &self.global;
+        if g.ollama.num_ctx < 2048 {
+            errors.push(format!(
+                "global: ollama.num_ctx = {} is too small (min 2048)",
+                g.ollama.num_ctx
+            ));
+        }
+        if !g.ollama.url.starts_with("http") {
+            errors.push(format!(
+                "global: ollama.url '{}' must be an http(s) URL",
+                g.ollama.url
+            ));
+        }
+        let common = self.common_skills_dir();
+        for area in &self.areas {
+            errors.extend(area.validate(&common));
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            bail!("invalid configuration:\n  - {}", errors.join("\n  - "))
+        }
+    }
+}
+
+impl Area {
+    /// Loads one area folder. Does not validate; see [`Area::validate`].
+    pub fn load(dir: &Path) -> Result<Self> {
+        let settings: AreaSettings = read_toml(&dir.join("area.toml"))?;
+        let sources_path = dir.join("sources.toml");
+        let sources = if sources_path.exists() {
+            read_toml::<SourcesFile>(&sources_path)?.sources
+        } else {
+            Vec::new()
+        };
+        let glossary_path = dir.join("glossary.toml");
+        let glossary = if glossary_path.exists() {
+            read_toml(&glossary_path)?
+        } else {
+            Glossary::default()
+        };
+        let writers = read_toml::<WritersFile>(&dir.join("writers").join("profiles.toml"))?.writers;
+        Ok(Area {
+            dir: dir.to_path_buf(),
+            settings,
+            sources,
+            glossary,
+            writers,
+        })
+    }
+
+    pub fn id(&self) -> &str {
+        &self.settings.id
+    }
+
+    pub fn writer(&self, id: &str) -> Result<&WriterProfile> {
+        match self.writers.iter().find(|w| w.id == id) {
+            Some(w) => Ok(w),
+            None => bail!(
+                "unknown writer '{id}' in area '{}'. Available: {}",
+                self.id(),
+                self.writers
+                    .iter()
+                    .map(|w| w.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    }
+
+    /// Resolves a persona/skill path declared in `profiles.toml`.
+    pub fn resolve_asset(&self, rel: &str, common_skills_dir: &Path) -> PathBuf {
+        match rel.strip_prefix(COMMON_PREFIX) {
+            Some(rest) => common_skills_dir.join(rest),
+            None => self.dir.join("writers").join(rel),
+        }
+    }
+
+    /// Returns every problem found (empty = valid).
+    pub fn validate(&self, common_skills_dir: &Path) -> Vec<String> {
+        let s = &self.settings;
+        let mut errors = Vec::new();
+        let mut err = |msg: String| errors.push(format!("area '{}': {msg}", s.id));
+
+        let folder = dir_name(&self.dir);
+        if s.id != folder {
+            err(format!("id must match its folder name '{folder}'"));
+        }
+        if !(1..=10).contains(&s.general.relevance_threshold) {
+            err(format!(
+                "general.relevance_threshold must be 1..=10, got {}",
+                s.general.relevance_threshold
+            ));
+        }
+        if s.general.editor_batch_size == 0 || s.general.max_stories_per_day == 0 {
+            err("general.editor_batch_size and max_stories_per_day must be > 0".into());
+        }
+
+        // Categories and routing
+        let cats = &s.classification.categories;
+        let unique: HashSet<&str> = cats.iter().map(String::as_str).collect();
+        if unique.len() != cats.len() {
+            err("classification.categories contains duplicates".into());
+        }
+        if !unique.contains(DISCARD) {
+            err(format!(
+                "classification.categories must include '{DISCARD}'"
+            ));
+        }
+        let writer_ids: HashSet<&str> = self.writers.iter().map(|w| w.id.as_str()).collect();
+        for (cat, writers) in &s.routing {
+            if cat == DISCARD {
+                err(format!("routing: '{DISCARD}' must not be routed"));
+            } else if !unique.contains(cat.as_str()) {
+                err(format!(
+                    "routing: category '{cat}' is not in classification.categories"
+                ));
+            }
+            if writers.is_empty() {
+                err(format!("routing: category '{cat}' has no writers"));
+            }
+            for w in writers {
+                if !writer_ids.contains(w.as_str()) {
+                    err(format!(
+                        "routing: category '{cat}' routes to unknown writer '{w}'"
+                    ));
+                }
+            }
+        }
+        for cat in cats.iter().filter(|c| *c != DISCARD) {
+            if !s.routing.contains_key(cat) {
+                err(format!("routing: category '{cat}' has no routing entry"));
+            }
+        }
+
+        // Writers
+        if self.writers.is_empty() {
+            err("writers/profiles.toml defines no writers".into());
+        }
+        if writer_ids.len() != self.writers.len() {
+            err("writers/profiles.toml contains duplicate writer ids".into());
+        }
+        for w in &self.writers {
+            if !(0.0..=2.0).contains(&w.temperature) {
+                err(format!("writer '{}': temperature must be 0.0..=2.0", w.id));
+            }
+            if w.word_range[0] == 0 || w.word_range[0] > w.word_range[1] {
+                err(format!(
+                    "writer '{}': word_range must be [min, max] with 0 < min <= max",
+                    w.id
+                ));
+            }
+            for rel in std::iter::once(&w.persona).chain(w.skills.iter()) {
+                let path = self.resolve_asset(rel, common_skills_dir);
+                if !path.is_file() {
+                    err(format!(
+                        "writer '{}': file '{rel}' not found ({})",
+                        w.id,
+                        path.display()
+                    ));
+                }
+            }
+        }
+
+        // Sources
+        let mut names = HashSet::new();
+        for src in &self.sources {
+            if !names.insert(src.name.as_str()) {
+                err(format!("sources: duplicate name '{}'", src.name));
+            }
+            if !src.url.starts_with("http://") && !src.url.starts_with("https://") {
+                err(format!(
+                    "source '{}': url must start with http(s)://",
+                    src.name
+                ));
+            }
+            if src.kind == SourceKind::Html && src.link_selector.is_none() {
+                err(format!(
+                    "source '{}': kind = \"html\" requires link_selector",
+                    src.name
+                ));
+            }
+        }
+        errors
+    }
+}
+
+fn read_toml<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T> {
+    let text =
+        fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    toml::from_str(&text).with_context(|| format!("invalid TOML in {}", path.display()))
+}
+
+fn dir_name(p: &Path) -> String {
+    p.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn repo_root() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    }
+
+    #[test]
+    fn repo_config_is_valid() {
+        let cfg = Config::load(&repo_root()).expect("repo config must be valid");
+        let nba = cfg.area("nba").unwrap();
+        assert!(nba.settings.active);
+        assert_eq!(nba.writers.len(), 4);
+    }
+
+    #[test]
+    fn template_area_is_valid_apart_from_its_id() {
+        let root = repo_root();
+        let area = Area::load(&root.join("config/areas/_template")).unwrap();
+        let errors = area.validate(&root.join("config/skills"));
+        // The template's id is a placeholder, so only the folder-name check may fail.
+        assert!(
+            errors.iter().all(|e| e.contains("folder name")),
+            "{errors:?}"
+        );
+    }
+
+    /// Copies the real `nba` area into a temp repo so tests can break it.
+    fn temp_repo() -> tempfile::TempDir {
+        let tmp = tempfile::tempdir().unwrap();
+        copy_dir(&repo_root().join("config"), &tmp.path().join("config"));
+        tmp
+    }
+
+    fn copy_dir(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap() {
+            let p = entry.unwrap().path();
+            let dest = to.join(p.file_name().unwrap());
+            if p.is_dir() {
+                copy_dir(&p, &dest)
+            } else {
+                fs::copy(&p, &dest).unwrap();
+            }
+        }
+    }
+
+    fn edit(path: &Path, from: &str, to: &str) {
+        let text = fs::read_to_string(path).unwrap();
+        assert!(
+            text.contains(from),
+            "pattern not found in {}",
+            path.display()
+        );
+        fs::write(path, text.replacen(from, to, 1)).unwrap();
+    }
+
+    fn load_err(root: &Path) -> String {
+        format!("{:#}", Config::load(root).unwrap_err())
+    }
+
+    #[test]
+    fn detects_routing_to_unknown_writer() {
+        let tmp = temp_repo();
+        edit(
+            &tmp.path().join("config/areas/nba/area.toml"),
+            r#"trades          = ["market"]"#,
+            r#"trades = ["ghost"]"#,
+        );
+        assert!(load_err(tmp.path()).contains("unknown writer 'ghost'"));
+    }
+
+    #[test]
+    fn detects_missing_skill_file() {
+        let tmp = temp_repo();
+        fs::remove_file(tmp.path().join("config/skills/rigorous_tone.md")).unwrap();
+        assert!(load_err(tmp.path()).contains("@common/rigorous_tone.md"));
+    }
+
+    #[test]
+    fn detects_unrouted_category() {
+        let tmp = temp_repo();
+        edit(
+            &tmp.path().join("config/areas/nba/area.toml"),
+            r#""draft","#,
+            r#""draft", "rumours_mill","#,
+        );
+        assert!(load_err(tmp.path()).contains("'rumours_mill' has no routing entry"));
+    }
+
+    #[test]
+    fn rejects_unknown_keys() {
+        let tmp = temp_repo();
+        edit(
+            &tmp.path().join("config/global.toml"),
+            "num_ctx = 8192",
+            "num_ctx = 8192\nnum_ctxx = 1",
+        );
+        assert!(load_err(tmp.path()).contains("global.toml"));
+    }
+
+    #[test]
+    fn html_source_requires_link_selector() {
+        let tmp = temp_repo();
+        edit(
+            &tmp.path().join("config/areas/nba/sources.toml"),
+            r#"link_selector = "article h2 a""#,
+            "",
+        );
+        assert!(load_err(tmp.path()).contains("requires link_selector"));
+    }
+}
