@@ -4,7 +4,7 @@
 [[writers]]
 id = "recap"
 name = "Game recap writer"
-model = "qwen3:14b"
+model = "gemma4:12b"
 temperature = 0.4
 persona = "prompts/recap.md"
 skills = ["skills/game_recap.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
@@ -13,7 +13,7 @@ word_range = [350, 600]
 [[writers]]
 id = "analyst"
 name = "Stats analyst"
-model = "qwen3:14b"
+model = "gemma4:12b"
 temperature = 0.3
 persona = "prompts/analyst.md"
 skills = ["skills/stats_table.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
@@ -22,7 +22,7 @@ word_range = [500, 900]
 [[writers]]
 id = "market"
 name = "Trades and market specialist"
-model = "qwen3:14b"
+model = "gemma4:12b"
 temperature = 0.3
 persona = "prompts/market.md"
 skills = ["@common/source_attribution.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
@@ -31,7 +31,7 @@ word_range = [300, 600]
 [[writers]]
 id = "explainer"
 name = "General-audience explainer"
-model = "qwen3:14b"
+model = "gemma4:12b"
 temperature = 0.6
 persona = "prompts/explainer.md"
 skills = ["@common/seo_blog_structure.md", "@common/absolute_dates.md"]

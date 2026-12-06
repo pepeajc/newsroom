@@ -15,3 +15,8 @@
 - P1000 is Pascal (compute 6.1). Ollama 0.40's `cuda_v13` libs skip it ("compute capability not in compiled
   architectures"), but the `cuda_v12` libs pick it up. Check the log line `inference compute ... library=CUDA`
   (`journalctl -u ollama -b | grep 'inference compute'`). If a future Ollama drops cuda_v12, the GPU is lost.
+- **`/api/ps` / `ollama ps` under-reports gemma4 models** (llamacpp runner): gemma4:12b showed `710 MB, 100% GPU`
+  while `nvidia-smi` showed 3.6 GB VRAM used and the `llama-server` RSS was ~8.4 GB. For gemma4 measure with
+  `nvidia-smi` + process RSS. qwen3 / qwen3.5 values look plausible.
+- **Client HTTP timeout must exceed the worst-case generation.** qwen3:14b runs ~1.7 tok/s here (79% CPU);
+  a 3500-token fact sheet does not finish in 30 min. Ollama logs the aborted request as `500 | 30m0s`.

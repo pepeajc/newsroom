@@ -1,9 +1,9 @@
 # Global settings shared by every area. See docs/PLAN.md §4.A.
 
-[models]                             # placeholders until the Phase 0 benchmark (ADR pending)
-editor = "qwen3:4b"
-facts = "qwen3:14b"
-verifier = "qwen3:4b"
+[models]                             # Phase 0 benchmark, see ADR 005
+editor = "qwen3.5:4b"
+facts = "gemma4:12b"
+verifier = "qwen3.5:4b"
 
 [ollama]
 url = "http://localhost:11434"

@@ -166,10 +166,10 @@ editoralMultiAgent/                 # repo root = crate root (crate/binary: `new
 
 ### A. `config/global.toml`
 ```toml
-[models]                             # fixed after Phase 0
-editor = "<model-4b>"
-facts = "<model-14b>"
-verifier = "<model-4b-or-8b>"
+[models]                             # fixed in Phase 0, ADR 005
+editor = "qwen3.5:4b"
+facts = "gemma4:12b"
+verifier = "qwen3.5:4b"
 
 [ollama]
 url = "http://localhost:11434"
@@ -413,10 +413,10 @@ Hand-writing ~30 teams and ~450 players is not viable. Plan:
 | Layer | Mechanism | Cost |
 |---|---|---|
 | Input | The writer never sees raw text, only the fact sheet (S+K) | — |
-| Facts | Every fact carries literal `evidence` (source language); checked by normalised substring match against S or K. Missing ⇒ fact dropped | Deterministic |
+| Facts | Every fact carries literal `evidence` (source language); checked by normalised substring match against S or K. Missing ⇒ fact dropped. Every number in the fact text must be in its own evidence (ADR 005) | Deterministic |
 | Prompt | Fixed faithfulness block + low temperature + "if a datum is not in the sheet, do not write it" | — |
 | Verification A | Numbers, scores (`112-108`), dates, proper nouns and quoted text in the draft must exist in fact sheet/S/K/glossary | Deterministic |
-| Verification B | LLM splits the draft into claims and assigns each one the supporting fact `id`, or `null` | 1 call |
+| Verification B | Code splits the draft into numbered sentences; the LLM returns one verdict per sentence (`supported`/`unsupported`/`contradicted` + fact ids). Missing item = flagged (ADR 005) | 1 call |
 | Correction | 1 retry with the concrete list of issues; still failing → `needs_review` | 1 call |
 | Output | Front matter with sources, writer, model, verification status + attached report | — |
 
@@ -425,6 +425,9 @@ Hand-writing ~30 teams and ~450 players is not viable. Plan:
 - **Translated quotes**: the sheet stores `original_text` and `translation`. A quote in the draft must match one of them; translation fidelity is judged by the LLM verifier. The report flags translated quotes.
 - **Dates**: games are played in US time. "Last night" in the source ≠ "anoche" in Spain. Facts store absolute dates and the `absolute_dates.md` skill enforces them.
 - **Rumours**: a fact of kind `rumour` requires `attribution`; the verifier checks the draft keeps it.
+- **From the Phase 0 benchmark (ADR 005)**: facts carry structured `subject`/`team`/`scope`; dates are resolved
+  in code, not written by the model; caps ≤20 facts, ≤6 quotes, evidence ≤200 chars, explicit `num_predict`;
+  embedded social posts are stripped at extraction; altered quotes are only caught deterministically.
 
 Fact sheet format (JSON Schema enforced in Ollama):
 ```json
@@ -432,7 +435,7 @@ Fact sheet format (JSON Schema enforced in Ollama):
   "factual_headline": "...",
   "event_date": "2026-12-04",
   "facts": [
-    {"id": "f1", "kind": "datum", "text": "...", "origin": "S", "evidence": "literal span", "source_url": "..."},
+    {"id": "f1", "kind": "datum", "text": "...", "subject": "...", "team": "...", "scope": "game|season|career", "origin": "S", "evidence": "literal span", "source_url": "..."},
     {"id": "f2", "kind": "rumour", "text": "...", "origin": "S", "evidence": "...", "attribution": "reporter or outlet"},
     {"id": "f7", "kind": "datum", "text": "...", "origin": "K", "entity": "example-player", "date": "2024"}
   ],
@@ -542,11 +545,11 @@ Plus a `.report.md`: facts used, facts dropped for lack of evidence, unsupported
 Each phase ends with: green tests, updated `docs/STATUS.md`, an ADR if decisions were made, and a commit.
 
 ### Phase 0 — Environment and model benchmark
-- [ ] Reboot to fix the NVIDIA driver (driver/NVML mismatch); check `nvidia-smi`.
+- [x] Reboot to fix the NVIDIA driver (driver/NVML mismatch); check `nvidia-smi`.
 - [x] Install rustup (stable).
-- [ ] Install Ollama (native, systemd service).
-- [ ] Benchmark 2–3 candidates per role with 3 real NBA articles (at least one in English): tokens/s, VRAM/RAM, JSON validity, translation, number fidelity.
-- [ ] `docs/notes/benchmarks.md` + models ADR; replace the `qwen3` placeholders in config.
+- [x] Install Ollama (native, systemd service).
+- [x] Benchmark 2–3 candidates per role with 3 real NBA articles (at least one in English): tokens/s, VRAM/RAM, JSON validity, translation, number fidelity.
+- [x] `docs/notes/benchmarks.md` + models ADR; replace the `qwen3` placeholders in config.
 
 ### Phase 1 — Skeleton and dev knowledge
 - [x] `git init`, `.gitignore` (`data/`, `output/`, `target/`), `AGENTS.md` (+ `CLAUDE.md` import), `docs/STATUS.md`, ADR template, `/wrap-up` command.
