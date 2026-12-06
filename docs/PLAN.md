@@ -168,7 +168,7 @@ editoralMultiAgent/                 # repo root = crate root (crate/binary: `new
 ```toml
 [models]                             # fixed in Phase 0, ADR 005
 editor = "qwen3.5:4b"
-facts = "gemma4:12b"
+facts = "gemma4-26b-a4b:q4km"
 verifier = "qwen3.5:4b"
 
 [ollama]

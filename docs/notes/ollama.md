@@ -20,3 +20,12 @@
   `nvidia-smi` + process RSS. qwen3 / qwen3.5 values look plausible.
 - **Client HTTP timeout must exceed the worst-case generation.** qwen3:14b runs ~1.7 tok/s here (79% CPU);
   a 3500-token fact sheet does not finish in 30 min. Ollama logs the aborted request as `500 | 30m0s`.
+
+## Registry downloads time out → pull from Hugging Face
+On this network `ollama pull <library model>` fails with `dial tcp …r2.cloudflarestorage.com:443: i/o timeout`
+(ollama.com itself answers). Hugging Face works. The facts/writer model is installed with:
+```
+ollama pull hf.co/unsloth/gemma-4-26B-A4B-it-GGUF:UD-Q4_K_M
+ollama cp hf.co/unsloth/gemma-4-26B-A4B-it-GGUF:UD-Q4_K_M gemma4-26b-a4b:q4km   # name used in config
+```
+Ollama loads it with 0/31 layers on the GPU (CPU only, ~5.5 tok/s); weights are mmapped, so RAM shows as cache.

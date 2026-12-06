@@ -1,7 +1,7 @@
 [[writers]]
 id = "generalist"
 name = "Generalist writer"
-model = "gemma4:12b"
+model = "gemma4-26b-a4b:q4km"
 temperature = 0.4
 persona = "prompts/generalist.md"
 skills = ["@common/rigorous_tone.md", "@common/absolute_dates.md"]

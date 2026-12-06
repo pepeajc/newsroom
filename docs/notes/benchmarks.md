@@ -100,3 +100,17 @@ The draft is split into numbered sentences deterministically; the model must ret
    alarm costs one retry, a miss publishes an invention.
 10. Quotes in the draft are checked deterministically (normalised match against `original_text` /
     `translation`); the LLM accepted an altered quote in every configuration.
+
+## Round 2: MoE models (2026-12-06)
+Dense models >9B are too slow on 4 GB VRAM; MoE models with ~3–4B active parameters fit in RAM and run on CPU.
+Ollama's registry blob storage (Cloudflare R2) timed out from this network, so models came from Hugging Face:
+`ollama pull hf.co/unsloth/gemma-4-26B-A4B-it-GGUF:UD-Q4_K_M` (16.9 GB), copied to `gemma4-26b-a4b:q4km`.
+
+**gemma4 26B-A4B (Q4_K_M)** — Ollama put 0/31 layers on the GPU (CPU only), ~5.5 tok/s gen, 57–134 tok/s prompt.
+| Stage | a1 (en) | a2 (en) | a3 (es) | Time |
+|---|---|---|---|---|
+| facts | ev 11/15 (misses = "..." joins and an inserted "[this year]"); 0 invented; keeps "this season" for Dončić/Bane; ignores the 2016 tweet | ev 10/11, quotes 6/6 | ev 19/20, **correct event_date**, 3rd-quarter run right | 4–6 min |
+| writer (gemma4:12b sheets) | 377 words (short); only inherited sheet errors | 353 words; "Kerr informed on 7 Dec" (ambiguous `event_date`) | 297 words (short); **teams right**, 38-23 kept in context | ~2 min |
+
+- Fact `id`s came back empty → ids must be assigned by code, not the model.
+- Same faithfulness as gemma4:12b with fewer omissions of qualifiers, and faster in both stages.
