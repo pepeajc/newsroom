@@ -42,3 +42,13 @@ same story (ADR 007), and the daily cap (`max_stories_per_day`) must not depend 
   story would have won. The daily `run` (Phase 8) evaluates once per day, so this is acceptable for now.
 - Category quality is the weak point (a donation filed as `records`, a gossip item scored 8). Follow-up:
   short per-category descriptions in `area.toml` and a small labelled set to tune the prompt.
+
+## Follow-up (2026-12-07): editor quality
+- `[classification.descriptions]` (optional, keys validated against `categories`) renders as
+  "- cat: description" in the prompt; descriptions say what does NOT belong (donations are not `records`,
+  mock drafts are not `draft`).
+- Generic relevance rubric in `system_prompts/editor.md` (9-10 / 7-8 / 4-6 / 0-3, "score the news, not the
+  topic"); area-specific format rules (winners/losers, grades, landing spots… ≤ 5) in `editor_instructions`.
+- Labelled set `tests/eval/nba/editor.toml` (35 real items), run with
+  `evaluate --area nba --labelled FILE`. Before → after: category 29/35 → 33/35, outcome 23/27 → 26/27
+  (~310 s). Details in `docs/notes/editor-eval.md`.

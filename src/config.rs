@@ -110,6 +110,9 @@ pub struct Prefilter {
 #[serde(deny_unknown_fields)]
 pub struct Classification {
     pub categories: Vec<String>,
+    /// One line per category for the editor prompt (optional, but strongly recommended).
+    #[serde(default)]
+    pub descriptions: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -395,6 +398,13 @@ impl Area {
                 "classification.categories must include '{DISCARD}'"
             ));
         }
+        for cat in s.classification.descriptions.keys() {
+            if !unique.contains(cat.as_str()) {
+                err(format!(
+                    "classification.descriptions: '{cat}' is not in classification.categories"
+                ));
+            }
+        }
         let writer_ids: HashSet<&str> = self.writers.iter().map(|w| w.id.as_str()).collect();
         for (cat, writers) in &s.routing {
             if cat == DISCARD {
@@ -603,6 +613,19 @@ mod tests {
             r#""draft", "rumours_mill","#,
         );
         assert!(load_err(tmp.path()).contains("'rumours_mill' has no routing entry"));
+    }
+
+    #[test]
+    fn detects_description_of_unknown_category() {
+        let tmp = temp_repo();
+        edit(
+            &tmp.path().join("config/areas/nba/area.toml"),
+            "[classification.descriptions]",
+            "[classification.descriptions]\nrumours_mill = \"x\"",
+        );
+        assert!(
+            load_err(tmp.path()).contains("'rumours_mill' is not in classification.categories")
+        );
     }
 
     #[test]

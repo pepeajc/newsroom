@@ -45,6 +45,16 @@ pub fn build_prompt(cfg: &Config, area: &Area) -> Result<EditorPrompt> {
         .map(|(cat, ws)| format!("- {cat}: {}", ws.join(", ")))
         .collect::<Vec<_>>()
         .join("\n");
+    let categories = s
+        .classification
+        .categories
+        .iter()
+        .map(|c| match s.classification.descriptions.get(c) {
+            Some(d) => format!("- {c}: {}", d.trim()),
+            None => format!("- {c}"),
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     let rumours = match s.selection.rumours {
         RumourPolicy::AttributedOnly => {
             "acceptable only when attributed to a named source or outlet; label them correctly."
@@ -57,7 +67,7 @@ pub fn build_prompt(cfg: &Config, area: &Area) -> Result<EditorPrompt> {
     let system = template
         .replace("{{area_name}}", &s.name)
         .replace("{{output_language}}", &language_name(&s.output_language))
-        .replace("{{categories}}", &s.classification.categories.join(", "))
+        .replace("{{categories}}", &categories)
         .replace("{{routing}}", &routing)
         .replace(
             "{{priority_topics}}",
@@ -432,6 +442,138 @@ pub async fn run(
     Ok(())
 }
 
+/// One item of a labelled set (`tests/eval/<area>/editor.toml`).
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Labelled {
+    pub title: String,
+    #[serde(default)]
+    pub summary: String,
+    pub source: String,
+    pub language: String,
+    pub published: Timestamp,
+    #[serde(default)]
+    pub also_reported_by: Vec<String>,
+    /// Acceptable categories.
+    pub categories: Vec<String>,
+    /// Expected outcome (passes threshold + policies); `None` = either.
+    pub pass: Option<bool>,
+    #[serde(default)]
+    pub note: String,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LabelledFile {
+    items: Vec<Labelled>,
+}
+
+/// Runs the editor on a labelled set (no database) and prints category / outcome accuracy.
+pub async fn eval_labelled(
+    cfg: &Config,
+    area: &Area,
+    ollama: &Ollama,
+    path: &std::path::Path,
+) -> Result<()> {
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let file: LabelledFile =
+        toml::from_str(&text).with_context(|| format!("invalid {}", path.display()))?;
+    for (i, it) in file.items.iter().enumerate() {
+        for c in &it.categories {
+            anyhow::ensure!(
+                area.settings.classification.categories.contains(c),
+                "item {}: unknown category {c:?}",
+                i + 1
+            );
+        }
+    }
+    let candidates: Vec<Candidate> = file
+        .items
+        .iter()
+        .zip(1..)
+        .map(|(it, id)| Candidate {
+            article: Article {
+                id,
+                story_id: id,
+                source: it.source.clone(),
+                language: it.language.clone(),
+                title: it.title.clone(),
+                summary: Some(it.summary.clone()),
+                when: it.published,
+            },
+            also_reported_by: it.also_reported_by.clone(),
+        })
+        .collect();
+    let prompt = build_prompt(cfg, area)?;
+    let model = &cfg.global.models.editor;
+    println!(
+        "{} items, model {model}, prompt {}",
+        candidates.len(),
+        prompt.version
+    );
+    let started = std::time::Instant::now();
+    let (mut cat_ok, mut pass_ok, mut pass_total, mut errors) = (0, 0, 0, 0);
+    for batch in candidates.chunks(area.settings.general.editor_batch_size.max(1)) {
+        let mut verdicts = ask(area, ollama, model, &prompt, batch).await;
+        for c in batch {
+            let id = c.article.id;
+            let label = &file.items[usize::try_from(id)? - 1];
+            let v = match verdicts.remove(&id) {
+                Some(Ok(v)) => v,
+                other => {
+                    errors += 1;
+                    let e =
+                        other.map_or("no answer".to_string(), |r| format!("{:#}", r.unwrap_err()));
+                    println!("  ERR  {} — {e}", label.title);
+                    continue;
+                }
+            };
+            let passed = decide(area, &v).is_ok();
+            let cat_good = label.categories.contains(&v.category);
+            let pass_good = label.pass.is_none_or(|p| p == passed);
+            cat_ok += usize::from(cat_good);
+            if label.pass.is_some() {
+                pass_total += 1;
+                pass_ok += usize::from(pass_good);
+            }
+            println!(
+                "  {}{} [{:>2}] {:<15} {:<10} {} — {}{}",
+                if cat_good { ' ' } else { 'C' },
+                if pass_good { ' ' } else { 'P' },
+                v.score,
+                v.category,
+                v.rumour,
+                if passed { "PASS" } else { "drop" },
+                label.title,
+                if cat_good && pass_good {
+                    String::new()
+                } else {
+                    format!(
+                        "\n         expected {:?} {}{}; model: {}",
+                        label.categories,
+                        label
+                            .pass
+                            .map_or("either", |p| if p { "PASS" } else { "drop" }),
+                        if label.note.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" ({})", label.note)
+                        },
+                        v.reason
+                    )
+                }
+            );
+        }
+    }
+    println!(
+        "\nCategory {cat_ok}/{n} · outcome {pass_ok}/{pass_total} · errors {errors} · {:.0} s",
+        started.elapsed().as_secs_f64(),
+        n = candidates.len()
+    );
+    Ok(())
+}
+
 /// One model call; transport or JSON failures yield an empty map (callers retry per item).
 async fn ask(
     area: &Area,
@@ -489,6 +631,10 @@ mod tests {
             p.system
         );
         assert!(p.system.contains("- trades: market"));
+        assert!(
+            p.system
+                .contains("- records: On-court statistical milestones")
+        );
         assert!(p.system.contains("Spanish-language NBA news desk"));
         assert!(p.version.starts_with("editor-"));
         assert_eq!(p.version, build_prompt(&cfg, area).unwrap().version);

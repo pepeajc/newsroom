@@ -222,6 +222,10 @@ categories = [
   "discard",
 ]
 
+[classification.descriptions]       # optional, one line per category, shown to the editor
+records = "On-court statistical milestones and all-time records (career totals, firsts, streaks)."
+# ...
+
 # WHICH writers are allowed per category; the editor picks a subset, never outside the list.
 [routing]
 games           = ["recap", "explainer"]

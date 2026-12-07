@@ -1,0 +1,346 @@
+# Labelled editor set (ADR 008 follow-up). Real items fetched 2026-12-07.
+# categories = acceptable categories; pass = expected outcome (omitted = either).
+# Non-news formats (opinion, speculative lists, mock drafts) also accept "discard" (see area descriptions).
+# Run: cargo run -- evaluate --area nba --labelled tests/eval/nba/editor.toml
+
+[[items]]
+title = "Sources: Warriors expect Curry back vs. Pels on Monday"
+summary = "The Warriors expect Stephen Curry back from a nine-game absence on Monday night vs. the Pelicans in New Orleans, sources told ESPN's Shams Charania."
+source = "ESPN NBA"
+language = "en"
+published = "2026-12-07T05:28:52Z"
+categories = ["injuries"]
+pass = true
+note = "Official-source report on a star's return"
+
+[[items]]
+title = "La mejor asistencia de Michael Jordan: dona 20 millones de dólares para apoyar a ex jugadores"
+summary = "La última asistencia de Michael Jordan podría ser la más importante de su carrera. La NBA y la Asociación Nacional de Jugadores de Baloncesto (NBPA) anunciaron este lunes que el miembro del Salón de la Fama y seis veces campeón con los Chicago Bulls ha donado 20 millones de dólares al Fondo de Legado de los Jugadores de la NBA (NBA Players Legacy Fund). Este aporte financiará una nueva iniciativa llamada The Jordan Assist, diseñada para fortalecer la red de apoyo a exjugadores que atraviesan problemas médicos, dificultades económicas u otras situaciones adversas."
+source = "Mundo Deportivo NBA"
+language = "es"
+published = "2026-12-07T18:24:48Z"
+categories = ["league_business"]
+pass = true
+note = "Confirmed $20M donation by Jordan (MD, es)"
+
+[[items]]
+title = "Michael Jordan gifts $20 million to NBA Players Legacy Fund"
+summary = "Retired NBA legend Michael Jordan has gifted $20 million to the NBA Players Legacy Fund, the NBA and the National Basketball Players Association announced Monday."
+source = "ESPN NBA"
+language = "en"
+published = "2026-12-07T16:30:44Z"
+categories = ["league_business"]
+pass = true
+note = "Same story, ESPN (en)"
+
+[[items]]
+title = "La NBA se lanza a negociar club por club tras el estancamiento con la Euroliga"
+summary = "Las negociaciones entre la NBA y la Euroliga para alcanzar una posible alianza atraviesan un momento crítico y están \"en el filo de la navaja\", según informó The Athletic. Ambas organizaciones mantienen posturas muy alejadas sobre el futuro del baloncesto europeo y múltiples dirigentes del continente consideran ya improbable un acuerdo. Ante este escenario de bloqueo, el comisionado adjunto de la NBA, Mark Tatum, tiene previsto iniciar esta misma semana reuniones individuales con clubs europeos para explorar su incorporación a NBA Europe al margen de la Euroliga."
+source = "Mundo Deportivo NBA"
+language = "es"
+published = "2026-12-07T19:08:58Z"
+categories = ["league_business"]
+pass = true
+note = "NBA-Euroliga talks, attributed to The Athletic"
+
+[[items]]
+title = "Otro triple-doble de Jokic que se asoma al trono absoluto de la NBA"
+summary = "Para el serbio es su TD número 204 y está a cinco del líder Russell Westbrook"
+source = "Marca NBA"
+language = "es"
+published = "2026-12-07T07:48:51Z"
+categories = ["records"]
+pass = true
+note = "Jokic 204th triple-double, five from the record"
+
+[[items]]
+title = "Luka Doncic overcomes leg injury to help lift Lakers to thrilling win over Thunder"
+summary = "Luka Doncic finishes with 27 points, 10 rebounds and eight assists as the Lakers hold on to defeat the Oklahoma City Thunder 117-113."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T02:43:32Z"
+categories = ["games"]
+pass = true
+note = "Doncic 27-10-8 in a win over the Thunder"
+
+[[items]]
+title = "Grizzlies move past Blazers, to face Spurs in NBA Cup semifinals"
+summary = "Cam Spencer led a balanced Grizzlies scoring attack with 24 points as Memphis knocked off Portland to advance to the NBA Cup semifinals vs. San Antonio."
+source = "ESPN NBA"
+language = "en"
+published = "2026-12-07T05:28:52Z"
+categories = ["games"]
+pass = true
+note = "NBA Cup semifinal set"
+
+[[items]]
+title = "Wizards win for first time under Caporn, hand Knicks 5th straight loss"
+summary = "The Wizards won for the first time under interim head coach Adam Caporn, handing the defending champion Knicks their fifth straight loss."
+source = "ESPN NBA"
+language = "en"
+published = "2026-12-07T05:28:52Z"
+categories = ["games"]
+note = "Wizards first win under new coach"
+
+[[items]]
+title = "Tatum, rounding into form, takes 'big step' in Celtics' NBA Cup win"
+summary = "Jayson Tatum, still early in his recovery from an Achilles tear, said his efficient 27-point performance in Boston's NBA Cup win over Detroit \"was a big step.\""
+source = "ESPN NBA"
+language = "en"
+published = "2026-12-07T05:28:52Z"
+categories = ["games", "injuries"]
+note = "Tatum returning from Achilles tear"
+
+[[items]]
+title = "Dereck Lively II injury update: Mavericks to re-evaluate center in 2 weeks due to foot injury"
+summary = "Dereck Lively II continues to be sidelined by a foot issue."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T15:15:40Z"
+categories = ["injuries"]
+note = "Lively II re-evaluated in 2 weeks"
+
+[[items]]
+title = "Hawks will be shorthanded in NBA Cup game vs Celtics"
+summary = "The Hawks will be without Lu Dort, among other key contributors, when they face the Celtics on Tuesday night."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T16:51:17Z"
+categories = ["injuries", "games"]
+note = "Hawks shorthanded"
+
+[[items]]
+title = "Report on Porzingis Trade Strategy Suggests Warriors Not Prioritizing Curry's Present"
+summary = "Report also links the trade strategy to the futures of Draymond Green and Jimmy Butler"
+source = "Sports Illustrated NBA"
+language = "en"
+published = "2026-12-07T06:15:57Z"
+categories = ["trades"]
+note = "Attributed report on trade strategy"
+
+[[items]]
+title = "🏀 New 2027 mock draft: Predicting all 60 picks"
+summary = "Which top prospects are making early waves ahead of the 2027 NBA draft, and which need more time to develop?"
+source = "ESPN NBA"
+language = "en"
+published = "2026-12-07T05:28:52Z"
+categories = ["draft", "discard"]
+note = "Mock draft"
+
+[[items]]
+title = "Aday Mara hace sufrir a Doncic y el desenlace es un absoluto drama"
+summary = "Aday Mara mira de frente el desafío y le tutea, le reta y hasta le grita, ajeno a asuntos como la edad y el estatus, meros protocolos que se da el gustazo de saltarse. El unicornio español de 2,21 y 21 años no se arrugó ni más mínimo ante el candidato a MVP Luka Doncic, llevándole al límite con una intimidante defensa y su quinto doble-doble de la temporada con 14 puntos, 14 rebotes y un 6/13 en tiros en 26 minutos aunque sin poder forjar la victoria de los Thunder ante el mago de Ljubljana y sus Lakers (113-117)."
+source = "Mundo Deportivo NBA"
+language = "es"
+published = "2026-12-07T04:51:51Z"
+categories = ["games"]
+note = "Spanish player Aday Mara vs Doncic"
+
+[[items]]
+title = "A Mario Hezonja le levantan el ‘castigo’ y la cosa acaba mal"
+summary = "Mario Hezonja está de vuelta en la rotación de los Cleveland Cavaliers. Tras su resonante banquillazo con 0 minutos ante los Chicago Bulls -el primero de la temporada-, el ex jugó de nuevo anoche con su equipo, si bien con final infeliz. En barrena, el conjunto de Ohio cayó contra los Orlando Magic (105-118) y suma cinco derrotas en los últimos seis partidos."
+source = "Mundo Deportivo NBA"
+language = "es"
+published = "2026-12-07T06:28:32Z"
+categories = ["games"]
+note = "Hezonja back in rotation"
+
+[[items]]
+title = "Steph Curry’s wife Ayesha leaks his injury return status ahead of Warriors game"
+summary = "Steph Curry will be back in action on Monday night. At least, if his wife is to be believed. The Golden State Warriors superstar made an Instagram post congratulating his..."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T19:25:34Z"
+categories = ["injuries", "discard"]
+pass = false
+note = "Second-hand (Instagram) version of the Curry return story"
+
+[[items]]
+title = "How to watch Miami Heat vs Indiana Pacers: TV/live stream info for tonight's game"
+summary = "Live coverage begins at 6:30 PM ET on NBCSN and Peacock."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T16:18:40Z"
+categories = ["discard"]
+pass = false
+note = "How to watch / TV listings"
+
+[[items]]
+title = "Terrence Brown is UNC’s Player of the Game against Butler"
+summary = "The senior guard was locked in as the Tar Heels got back in the win column."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T16:00:00Z"
+categories = ["discard"]
+pass = false
+note = "College game, not NBA"
+
+[[items]]
+title = "NBA buzz: Latest news, updates and intel for the season"
+summary = "News, rumblings and analysis from ESPN's insiders on the latest happenings in the NBA."
+source = "ESPN NBA"
+language = "en"
+published = "2026-12-07T16:05:51Z"
+categories = ["discard"]
+pass = false
+note = "Generic news hub page"
+
+[[items]]
+title = "Open Thread: Jordan McLaughlin’s message to a heartbroken Spurs fan"
+summary = "J-Mac fulfills interesting request to help fan deal with a break-up."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T15:15:56Z"
+categories = ["discard"]
+pass = false
+note = "Fan anecdote"
+
+[[items]]
+title = "Fan hospitalized after falling to lower section of Rocket Arena during Cavaliers game"
+summary = "An NBA fan was hospitalized after falling from the club level to the lower bowl at Rocket Arena on Sunday night, per multiple reports. During halftime of the Cavaliers game..."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T18:57:00Z"
+categories = ["discard"]
+pass = false
+note = "Fan accident"
+
+[[items]]
+title = "Steph Curry’s wife Ayesha drops cold 5-word clapback on TV to ex-NBA stars’ criticism"
+summary = "Ayesha Curry is done letting her superstar husband silence her critics alone. Golden State Warriors guard Steph Curry clapped back at former NBA stars Nick Young and Gilbert Arenas for..."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T16:36:57Z"
+categories = ["discard"]
+pass = false
+note = "Celebrity spat"
+
+[[items]]
+title = "Trump gifted Knicks jersey, first NBA championship ring during White House visit"
+summary = "Trump became the first sitting president to attend a Finals game when he and his entourage took in Game 3 between the Knicks and San Antonio Spurs at MSG this past June."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T18:30:00Z"
+categories = ["discard", "league_business"]
+pass = false
+note = "Old event (June), political curiosity"
+
+[[items]]
+title = "“Tyrese Martin, Killian Hayes y Evbuomwan pondrán el escudo del Barça por delante de todo”"
+summary = "El nuevo Barça dirigido por Aleksander Sekulic y confeccionado por Xevi Pujol se encuentra en su momento más complicado hasta ahora después de sufrir la sexta derrota seguida ayer en Girona (91-84)."
+source = "Mundo Deportivo NBA"
+language = "es"
+published = "2026-12-07T05:53:11Z"
+categories = ["discard"]
+pass = false
+note = "Barça, Spanish league, not NBA"
+
+[[items]]
+title = "Nets vs. Bulls Preview: Can Brooklyn get it right the second time?"
+summary = "Brooklyn gets another crack at Chicago after coming up way short in the teams’ first meeting."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T16:34:51Z"
+categories = ["games", "discard"]
+pass = false
+note = "Routine game preview"
+
+[[items]]
+title = "Five Unheralded Freshman Developing into NBA Draft Prospects"
+summary = "Five freshmen who weren't expected to be 2027 prospects are making a case to be drafted."
+source = "Sports Illustrated NBA"
+language = "en"
+published = "2026-12-07T04:27:55Z"
+categories = ["draft", "discard"]
+pass = false
+note = "Speculative prospect list"
+
+[[items]]
+title = "Where could D’Angelo Russell play next? Four potential landing spots"
+summary = "The D'Angelo Russell experiment in the Chinese Basketball Association is over after just eight games. Here's where he might land next:"
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T05:34:35Z"
+categories = ["trades", "analysis", "discard"]
+pass = false
+note = "Speculative landing spots"
+
+[[items]]
+title = "Why Brook Lopez Is the Most Important Player of the 2027 NBA Trade Deadline"
+summary = "Brook Lopez is going to be the key figure of this year’s trade deadline amid a resurgent season for the Clippers. Here’s why."
+source = "Sports Illustrated NBA"
+language = "en"
+published = "2026-12-07T19:27:19Z"
+categories = ["analysis", "trades", "discard"]
+pass = false
+note = "Opinion on trade deadline"
+
+[[items]]
+title = "NBA Stock Up, Stock Down Dec. 7: Miami Heat, Atlanta Hawks rising fast in the East"
+summary = "Things have not looked as good for Denver or Portland."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T19:14:55Z"
+categories = ["analysis", "discard"]
+pass = false
+note = "Stock up/down column"
+
+[[items]]
+title = "Still Not an NBA Cup Believer? See What the Players Have to Say"
+summary = "This year, it’s clear the players care about the NBA Cup. And it’s not just about the paycheck."
+source = "Sports Illustrated NBA"
+language = "en"
+published = "2026-12-07T19:14:24Z"
+categories = ["analysis", "discard"]
+pass = false
+note = "Opinion piece"
+
+[[items]]
+title = "Luka Doncic has message for Lakers’ haters as they continue to surprise"
+summary = "To Luka Doncic, the Lakers must continue to prove the doubters wrong in their quest to become a championship-caliber team."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T18:49:25Z"
+categories = ["analysis", "discard"]
+pass = false
+note = "Quote-driven fluff"
+
+[[items]]
+title = "Utah Jazz Beat Milwaukee Bucks 136-109: Five Winners, Two Losers"
+summary = "The Jazz seem to be on the upswing, but who were their biggest winners and losers in Sunday's win over the Bucks?"
+source = "Sports Illustrated NBA"
+language = "en"
+published = "2026-12-07T02:32:03Z"
+categories = ["games", "analysis"]
+pass = false
+note = "Team-blog winners and losers"
+
+[[items]]
+title = "Player Grades: Lakers vs. Thunder"
+summary = "Grading every Lakers player’s performance from the team’s 117-113 win over the Thunder."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T05:21:39Z"
+categories = ["games", "analysis"]
+pass = false
+note = "Player grades"
+
+[[items]]
+title = "Wizards at Knicks: Breaking down the numbers behind last night’s win"
+summary = "The Washington Wizards defeated the New York Knicks last night, 115-112. As I mentioned yesterday, Kevin Broom is out, so you have to deal with me. Let’s look at the stats from last night games, go through the good and the bad. Thankfully, no ugly. Four Factors With a close win, the Wizards were expected […]"
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T15:58:03Z"
+categories = ["games", "analysis"]
+pass = false
+note = "Team-blog numbers breakdown"
+
+[[items]]
+title = "The Atlanta Hawks are the weirdest good team in the NBA right now"
+summary = "Atlanta has proven it in the NBA Cup."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-07T15:12:06Z"
+categories = ["analysis", "discard"]
+pass = false
+note = "Opinion column"

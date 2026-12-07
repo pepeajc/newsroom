@@ -59,6 +59,9 @@ enum Command {
         area: Option<String>,
         #[arg(long)]
         limit: Option<usize>,
+        /// Score a labelled set (TOML) instead of the database and report accuracy.
+        #[arg(long, value_name = "FILE")]
+        labelled: Option<PathBuf>,
     },
     /// Generate drafts.
     Write {
@@ -154,7 +157,20 @@ fn main() -> Result<()> {
             area, bodies: 0, ..
         } => fetch_store(&cfg, area.as_deref()),
         Command::Fetch { .. } => bail!("--bodies/--full-body only work with --dry-run"),
-        Command::Evaluate { area, limit } => evaluate(&cfg, area.as_deref(), limit),
+        Command::Evaluate {
+            area: Some(area),
+            labelled: Some(file),
+            ..
+        } => {
+            let area = cfg.area(&area)?;
+            let ollama = ollama::Ollama::new(&cfg.global.ollama)?;
+            tokio::runtime::Runtime::new()?
+                .block_on(editor::eval_labelled(&cfg, area, &ollama, &file))
+        }
+        Command::Evaluate {
+            labelled: Some(_), ..
+        } => bail!("--labelled requires --area"),
+        Command::Evaluate { area, limit, .. } => evaluate(&cfg, area.as_deref(), limit),
         Command::Write { .. } => not_yet(6),
         Command::Verify { .. } => not_yet(7),
         Command::Kb { .. } => not_yet(5),

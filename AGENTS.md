@@ -26,6 +26,7 @@ cargo run -- write --area nba --writer recap --show-prompt   # inspect an assemb
 cargo run -- fetch --area nba --dry-run --bodies 2 [--full-body]   # live listings + extracted bodies
 cargo run -- fetch --area nba                # store new items in data/news.db, group stories
 cargo run -- evaluate --area nba --limit 10  # prefilter + editor (needs Ollama), approve up to the daily cap
+cargo run -- evaluate --area nba --labelled tests/eval/nba/editor.toml   # editor quality check, no DB writes
 cargo run -- <run|fetch|evaluate|write|verify|kb> [--area <id>]   # later phases
 ```
 

@@ -17,6 +17,17 @@ exclude_words = ["betting", "odds", "fantasy", "sponsored", "apuestas"]
 [classification]
 categories = ["games", "trades", "injuries", "analysis", "records", "draft", "league_business", "discard"]
 
+# One line per category, shown to the editor. Say what belongs and what does not.
+[classification.descriptions]
+games           = "A game that was played: result, decisive plays, standout performances. Not previews or TV listings."
+trades          = "Trades, signings, waivers and contract news, confirmed or attributed to a named reporter."
+injuries        = "Injuries, absences and return dates of players."
+analysis        = "Trends and explanations built on stats (team or player form, tactics). Not opinion columns."
+records         = "On-court statistical milestones and all-time records (career totals, firsts, streaks)."
+draft           = "Draft picks, lottery and prospects with concrete news (not speculative rankings or mock drafts)."
+league_business = "League and team business: owners, finances, labour, donations, competitions, international deals, discipline."
+discard         = "Off-topic (other leagues or sports), promotional, betting, TV listings, gossip, fan anecdotes, old events."
+
 # Allowed writers per category. The editor may pick a subset, never a writer outside the list.
 # "discard" must not be routed.
 [routing]
@@ -40,4 +51,9 @@ rumours = "attributed_only"          # attributed_only | reject | allow
 editor_instructions = """
 Prefer items with verifiable data (stats, results, official confirmations).
 Routine game recaps with nothing remarkable score low.
+Opinion and list formats score 5 or less unless they report new facts: "winners and losers", "player grades",
+"stock up/down", "X things/takeaways", "why X is…", predictions, mock drafts and "landing spots".
+Second-hand versions of a story (a relative's social-media post, a TV clip) score lower than the direct report.
+Events older than a week are not news.
+Our readers are Spanish: Spanish players in the NBA and the NBA–Europe relationship are of special interest.
 """
