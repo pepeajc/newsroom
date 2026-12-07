@@ -511,7 +511,7 @@ CREATE TABLE drafts (
   UNIQUE(story_id, writer_id)
 );
 ```
-Numbered migrations in `src/db.rs` (`PRAGMA user_version`).
+Numbered migrations in `src/db.rs` (`PRAGMA user_version`). Timestamps are stored as TEXT `YYYY-MM-DDTHH:MM:SSZ` (ADR 007).
 
 ---
 
@@ -567,9 +567,9 @@ Each phase ends with: green tests, updated `docs/STATUS.md`, an ADR if decisions
 - [x] `docs/notes/sources-nba.md`.
 
 ### Phase 3 — Persistence and dedup
-- [ ] SQLite + migrations + states.
-- [ ] URL normalisation (strip `utm_*`, trailing `/`, `www`, http/https).
-- [ ] Story grouping by title similarity (also cross-language, using shared detected entities + a 48 h window).
+- [x] SQLite + migrations + states (ADR 007).
+- [x] URL normalisation (strip `utm_*`, trailing `/`, `www`, http/https, `#fragment`).
+- [x] Story grouping by title similarity + a 48 h window (ADR 007). Cross-language via shared KB entities → Phase 5.
 
 ### Phase 4 — Prefilter and Editor agent
 - [ ] Deterministic prefilter.

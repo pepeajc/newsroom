@@ -1,5 +1,5 @@
 //! Fetcher (pipeline steps 1 and 5, docs/PLAN.md §1): source listings and article bodies.
-//! Persistence and dedup come in Phase 3 (`db.rs`, `dedup.rs`).
+//! Persistence and dedup live in `db.rs` and `dedup.rs`.
 
 pub mod extract;
 mod http;
@@ -15,9 +15,7 @@ use jiff::Timestamp;
 /// One entry of a source listing (no body yet).
 #[derive(Debug, Clone)]
 pub struct Item {
-    #[expect(dead_code, reason = "stored by db.rs in Phase 3")]
     pub source: String,
-    #[expect(dead_code, reason = "stored by db.rs in Phase 3")]
     pub language: String,
     pub url: String,
     pub title: String,

@@ -1,0 +1,361 @@
+//! SQLite persistence (`data/news.db`, docs/PLAN.md §8, ADR 007).
+//! Migrations are numbered and tracked with `PRAGMA user_version`; never edit a shipped one,
+//! append a new one instead.
+
+use crate::dedup;
+use crate::fetcher::Item;
+use anyhow::{Context, Result};
+use jiff::{SignedDuration, Timestamp};
+use rusqlite::{Connection, OptionalExtension, params};
+use std::path::Path;
+
+/// Timestamps are stored as `YYYY-MM-DDTHH:MM:SSZ` (UTC) so they sort and compare as text.
+const TS_FORMAT: &str = "%Y-%m-%dT%H:%M:%SZ";
+const NOW_SQL: &str = "(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))";
+
+/// Window around an article's date in which another article may be the same story.
+pub const STORY_WINDOW: SignedDuration = SignedDuration::from_hours(48);
+
+fn migrations() -> Vec<String> {
+    vec![format!(
+        "
+        CREATE TABLE stories (
+          id INTEGER PRIMARY KEY,
+          area TEXT NOT NULL,
+          ref_title TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT {NOW_SQL}
+        );
+        CREATE TABLE articles (
+          id INTEGER PRIMARY KEY,
+          area TEXT NOT NULL,
+          url TEXT NOT NULL,
+          normalized_url TEXT UNIQUE NOT NULL,
+          source TEXT NOT NULL,
+          language TEXT NOT NULL,
+          title TEXT NOT NULL,
+          summary TEXT,
+          body TEXT,
+          published_at TEXT,
+          story_id INTEGER REFERENCES stories(id),
+          state TEXT NOT NULL DEFAULT 'new',
+          error TEXT,
+          created_at TEXT NOT NULL DEFAULT {NOW_SQL}
+        );
+        CREATE INDEX idx_articles_area_state ON articles(area, state);
+        CREATE INDEX idx_articles_story ON articles(story_id);
+        CREATE TABLE evaluations (
+          article_id INTEGER PRIMARY KEY REFERENCES articles(id),
+          model TEXT NOT NULL, score INTEGER, category TEXT,
+          writers TEXT,
+          reason TEXT, prompt_version TEXT,
+          created_at TEXT NOT NULL DEFAULT {NOW_SQL}
+        );
+        CREATE TABLE fact_sheets (
+          story_id INTEGER PRIMARY KEY REFERENCES stories(id),
+          model TEXT NOT NULL, json TEXT NOT NULL,
+          entities TEXT,
+          dropped_facts INTEGER DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT {NOW_SQL}
+        );
+        CREATE TABLE drafts (
+          id INTEGER PRIMARY KEY,
+          story_id INTEGER NOT NULL REFERENCES stories(id),
+          writer_id TEXT NOT NULL, model TEXT NOT NULL,
+          file_path TEXT NOT NULL,
+          verification TEXT NOT NULL,
+          attempts INTEGER DEFAULT 1,
+          report TEXT,
+          duration_s REAL,
+          created_at TEXT NOT NULL DEFAULT {NOW_SQL},
+          UNIQUE(story_id, writer_id)
+        );
+        "
+    )]
+}
+
+/// A story's reference title and its articles as (source, title).
+pub type StoryGroup = (String, Vec<(String, String)>);
+
+pub struct Db {
+    conn: Connection,
+}
+
+/// Outcome of storing one listing item.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Stored {
+    /// URL already known: nothing written.
+    Seen,
+    /// New article that joined an existing story.
+    Joined { article_id: i64, story_id: i64 },
+    /// New article that opened a new story.
+    NewStory { article_id: i64, story_id: i64 },
+}
+
+impl Db {
+    /// Opens (creating parent dirs and the file if needed) and migrates.
+    pub fn open(path: &Path) -> Result<Self> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)
+                .with_context(|| format!("cannot create {}", dir.display()))?;
+        }
+        let conn = Connection::open(path)
+            .with_context(|| format!("cannot open database {}", path.display()))?;
+        Self::init(conn)
+    }
+
+    #[cfg(test)]
+    pub fn open_in_memory() -> Result<Self> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Self> {
+        conn.pragma_update(None, "foreign_keys", true)?;
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        let mut db = Self { conn };
+        db.migrate()?;
+        Ok(db)
+    }
+
+    fn migrate(&mut self) -> Result<()> {
+        let current: i64 = self
+            .conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))?;
+        let current = usize::try_from(current)?;
+        let all = migrations();
+        anyhow::ensure!(
+            current <= all.len(),
+            "database schema v{current} is newer than this binary (v{})",
+            all.len()
+        );
+        for (i, sql) in all.iter().enumerate().skip(current) {
+            let tx = self.conn.transaction()?;
+            tx.execute_batch(sql)
+                .with_context(|| format!("migration {} failed", i + 1))?;
+            tx.pragma_update(None, "user_version", i64::try_from(i + 1)?)?;
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    /// Stores a listing item as a `new` article (unless its normalised URL is known) and
+    /// assigns it to a story: the story of the most similar title within `STORY_WINDOW`
+    /// in the same area, or a new one.
+    pub fn store_item(&mut self, area: &str, item: &Item) -> Result<Stored> {
+        let key = dedup::normalize_url(&item.url);
+        let tx = self.conn.transaction()?;
+        let known: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM articles WHERE normalized_url = ?1",
+                [&key],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if known.is_some() {
+            return Ok(Stored::Seen);
+        }
+
+        let when = item.published_at.unwrap_or_else(Timestamp::now);
+        let from = fmt_ts(when - STORY_WINDOW);
+        let to = fmt_ts(when + STORY_WINDOW);
+        let tokens = dedup::title_tokens(&item.title);
+        let mut best: Option<(usize, i64)> = None;
+        {
+            let mut stmt = tx.prepare_cached(
+                "SELECT title, story_id FROM articles
+                 WHERE area = ?1 AND story_id IS NOT NULL
+                   AND COALESCE(published_at, created_at) BETWEEN ?2 AND ?3",
+            )?;
+            let rows = stmt.query_map(params![area, from, to], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+            })?;
+            for row in rows {
+                let (title, story_id) = row?;
+                let other = dedup::title_tokens(&title);
+                if dedup::similar_titles(&tokens, &other) {
+                    let shared = tokens.intersection(&other).count();
+                    if best.is_none_or(|(s, _)| shared > s) {
+                        best = Some((shared, story_id));
+                    }
+                }
+            }
+        }
+
+        let (story_id, joined) = match best {
+            Some((_, id)) => (id, true),
+            None => {
+                tx.execute(
+                    "INSERT INTO stories (area, ref_title) VALUES (?1, ?2)",
+                    params![area, item.title],
+                )?;
+                (tx.last_insert_rowid(), false)
+            }
+        };
+        tx.execute(
+            "INSERT INTO articles
+               (area, url, normalized_url, source, language, title, summary, published_at, story_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                area,
+                item.url,
+                key,
+                item.source,
+                item.language,
+                item.title,
+                item.summary,
+                item.published_at.map(fmt_ts),
+                story_id
+            ],
+        )?;
+        let article_id = tx.last_insert_rowid();
+        tx.commit()?;
+        Ok(if joined {
+            Stored::Joined {
+                article_id,
+                story_id,
+            }
+        } else {
+            Stored::NewStory {
+                article_id,
+                story_id,
+            }
+        })
+    }
+
+    /// Stories of `area` with more than one article, newest first.
+    pub fn multi_article_stories(&self, area: &str, limit: usize) -> Result<Vec<StoryGroup>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT s.id, s.ref_title FROM stories s
+             JOIN articles a ON a.story_id = s.id
+             WHERE s.area = ?1
+             GROUP BY s.id HAVING COUNT(*) > 1
+             ORDER BY s.id DESC LIMIT ?2",
+        )?;
+        let stories: Vec<(i64, String)> = stmt
+            .query_map(params![area, i64::try_from(limit)?], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut members = self
+            .conn
+            .prepare("SELECT source, title FROM articles WHERE story_id = ?1 ORDER BY id")?;
+        stories
+            .into_iter()
+            .map(|(id, title)| {
+                let arts = members
+                    .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))?
+                    .collect::<rusqlite::Result<_>>()?;
+                Ok((title, arts))
+            })
+            .collect()
+    }
+}
+
+fn fmt_ts(t: Timestamp) -> String {
+    t.strftime(TS_FORMAT).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn item(url: &str, title: &str, published: &str) -> Item {
+        Item {
+            source: "Fixture".into(),
+            language: "en".into(),
+            url: url.into(),
+            title: title.into(),
+            summary: None,
+            published_at: Some(published.parse().unwrap()),
+            body_selector: None,
+        }
+    }
+
+    #[test]
+    fn migrations_are_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("sub/news.db");
+        drop(Db::open(&path).unwrap());
+        let db = Db::open(&path).unwrap();
+        let v: i64 = db
+            .conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .unwrap();
+        assert_eq!(v as usize, migrations().len());
+    }
+
+    #[test]
+    fn same_url_is_stored_once() {
+        let mut db = Db::open_in_memory().unwrap();
+        let a = item(
+            "https://www.x.com/a?utm_source=rss",
+            "Kings fire Doug Christie",
+            "2026-12-06T20:00:00Z",
+        );
+        let b = item(
+            "https://x.com/a/",
+            "Kings fire Doug Christie (updated)",
+            "2026-12-06T21:00:00Z",
+        );
+        assert!(matches!(
+            db.store_item("nba", &a).unwrap(),
+            Stored::NewStory { .. }
+        ));
+        assert_eq!(db.store_item("nba", &b).unwrap(), Stored::Seen);
+    }
+
+    #[test]
+    fn similar_titles_join_a_story_within_the_window() {
+        let mut db = Db::open_in_memory().unwrap();
+        let first = db
+            .store_item(
+                "nba",
+                &item(
+                    "https://a.com/1",
+                    "Kings fire Doug Christie after 2-19 start",
+                    "2026-12-06T20:00:00Z",
+                ),
+            )
+            .unwrap();
+        let Stored::NewStory { story_id, .. } = first else {
+            panic!("{first:?}")
+        };
+        let second = db
+            .store_item(
+                "nba",
+                &item(
+                    "https://b.com/2",
+                    "Source: Kings Fire Doug Christie After 2–19 Start to Season",
+                    "2026-12-07T02:00:00Z",
+                ),
+            )
+            .unwrap();
+        assert!(matches!(second, Stored::Joined { story_id: s, .. } if s == story_id));
+        // Same title three days later: a different story.
+        let later = db
+            .store_item(
+                "nba",
+                &item(
+                    "https://c.com/3",
+                    "Kings fire Doug Christie after 2-19 start",
+                    "2026-12-10T20:00:00Z",
+                ),
+            )
+            .unwrap();
+        assert!(matches!(later, Stored::NewStory { .. }));
+        // Other area: never grouped.
+        let other = db
+            .store_item(
+                "wnba",
+                &item(
+                    "https://d.com/4",
+                    "Kings fire Doug Christie after 2-19 start",
+                    "2026-12-06T20:00:00Z",
+                ),
+            )
+            .unwrap();
+        assert!(matches!(other, Stored::NewStory { .. }));
+        let groups = db.multi_article_stories("nba", 10).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].1.len(), 2);
+    }
+}

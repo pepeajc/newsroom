@@ -1,6 +1,8 @@
 //! `newsroom` CLI entry point. Design: docs/PLAN.md. Current status: docs/STATUS.md.
 
 mod config;
+mod db;
+mod dedup;
 mod fetcher;
 mod writer;
 
@@ -145,9 +147,10 @@ fn main() -> Result<()> {
             bodies,
             full_body,
         } => fetch_dry_run(&cfg, area.as_deref(), bodies, full_body),
-        Command::Fetch { .. } => {
-            bail!("only `fetch --dry-run` exists until persistence lands (Phase 3)")
-        }
+        Command::Fetch {
+            area, bodies: 0, ..
+        } => fetch_store(&cfg, area.as_deref()),
+        Command::Fetch { .. } => bail!("--bodies/--full-body only work with --dry-run"),
         Command::Evaluate { .. } => not_yet(4),
         Command::Write { .. } => not_yet(6),
         Command::Verify { .. } => not_yet(7),
@@ -224,6 +227,60 @@ fn fetch_dry_run(cfg: &Config, area: Option<&str>, bodies: usize, full: bool) ->
             }
         }
     });
+    Ok(())
+}
+
+/// Database file, relative to the repo root (git-ignored).
+const DB_PATH: &str = "data/news.db";
+
+fn fetch_store(cfg: &Config, area: Option<&str>) -> Result<()> {
+    let areas = cfg.selected_areas(area)?;
+    let http = fetcher::Http::new(&cfg.global.scraping)?;
+    let mut db = db::Db::open(&cfg.root.join(DB_PATH))?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    for area in areas {
+        println!("# Area {}", area.id());
+        let results = runtime.block_on(fetcher::fetch_area(&http, area));
+        let (mut new_total, mut joined_total) = (0, 0);
+        for r in results {
+            let items = match r.items {
+                Ok(items) => items,
+                Err(e) => {
+                    println!("- {}: ERROR {e:#}", r.source.name);
+                    continue;
+                }
+            };
+            let (mut new, mut joined, mut seen) = (0, 0, 0);
+            for item in &items {
+                match db.store_item(area.id(), item)? {
+                    db::Stored::Seen => seen += 1,
+                    db::Stored::Joined { .. } => joined += 1,
+                    db::Stored::NewStory { .. } => new += 1,
+                }
+            }
+            println!(
+                "- {}: {} items, {} new ({} joined an existing story), {} already known",
+                r.source.name,
+                items.len(),
+                new + joined,
+                joined,
+                seen
+            );
+            new_total += new + joined;
+            joined_total += joined;
+        }
+        println!("Stored {new_total} new articles, {joined_total} grouped into existing stories.");
+        let groups = db.multi_article_stories(area.id(), 10)?;
+        if !groups.is_empty() {
+            println!("\nLatest multi-source stories:");
+            for (title, arts) in groups {
+                println!("* {title}");
+                for (source, t) in arts {
+                    println!("    - [{source}] {t}");
+                }
+            }
+        }
+    }
     Ok(())
 }
 

@@ -21,8 +21,9 @@ max_items = 40                          # JSON-LD articleBody is clean
 name = "ESPN NBA"
 active = true
 kind = "rss"
-language = "en"                         # English from Spain as of 2026-12-07 (was ESPN Deportes before)
-url = "https://www.espn.com/espn/rss/nba/news"
+language = "en"
+url = "https://www.espn.com/espn/rss/nba/news"   # flips between English and ESPN Deportes (Spanish)
+url_contains = "/nba/story/"            # English stories only: Spanish /basquetbol/ links 404 when the feed flips back; also drops /espn/betting/
 body_selector = "div.article-body p"    # no JSON-LD articleBody
 max_items = 30
 

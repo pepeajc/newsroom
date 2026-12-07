@@ -24,6 +24,7 @@ cargo clippy --all-targets
 cargo run -- config check                    # validate config/, print summary
 cargo run -- write --area nba --writer recap --show-prompt   # inspect an assembled prompt
 cargo run -- fetch --area nba --dry-run --bodies 2 [--full-body]   # live listings + extracted bodies
+cargo run -- fetch --area nba                # store new items in data/news.db, group stories
 cargo run -- <run|fetch|evaluate|write|verify|kb> [--area <id>]   # later phases
 ```
 
@@ -34,7 +35,9 @@ cargo run -- <run|fetch|evaluate|write|verify|kb> [--area <id>]   # later phases
 | config.rs | load + validate `config/global.toml` and `config/areas/*` | 1 |
 | writer.rs | prompt assembly (persona + skills + glossary + faithfulness rules + fact sheet) | 1 / 6 |
 | fetcher/ | http.rs (UA, per-host rate limit, robots.txt), listing.rs (RSS/Atom, HTML links), extract.rs (body: JSON-LD → selector → auto, strips embeds) | 2 |
-| planned | db.rs, ollama.rs, dedup.rs, prefilter.rs, editor.rs, kb.rs, facts.rs, verifier.rs, output.rs | 2–8 |
+| db.rs | SQLite `data/news.db`, migrations (`user_version`), store items + assign stories | 3 |
+| dedup.rs | URL normalisation, title tokens, story similarity (ADR 007) | 3 |
+| planned | ollama.rs, prefilter.rs, editor.rs, kb.rs, facts.rs, verifier.rs, output.rs | 2–8 |
 
 ## Repo layout
 `config/` (global.toml, skills/, areas/<id>/{area,sources,glossary}.toml + writers/) ·
