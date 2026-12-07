@@ -476,7 +476,9 @@ CREATE TABLE articles (
   published_at DATETIME,
   story_id INTEGER REFERENCES stories(id),
   state TEXT NOT NULL DEFAULT 'new',
-    -- new | prefiltered_out | evaluated | discarded | approved | has_body | has_facts | written | error
+    -- new | prefiltered_out | grouped | evaluated | discarded | approved | has_body | has_facts | written | error
+    -- grouped: another article of the same story was evaluated (ADR 008)
+  skip_reason TEXT,                   -- why prefilter/editor dropped it (migration 2)
   error TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
@@ -487,6 +489,8 @@ CREATE TABLE evaluations (
   model TEXT NOT NULL, score INTEGER, category TEXT,
   writers TEXT,                       -- JSON
   reason TEXT, prompt_version TEXT,
+  rumour TEXT,                        -- none | attributed | unattributed (migration 2)
+  approved_at TEXT,                   -- set when the story won a daily slot (migration 2)
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -572,10 +576,10 @@ Each phase ends with: green tests, updated `docs/STATUS.md`, an ADR if decisions
 - [x] Story grouping by title similarity + a 48 h window (ADR 007). Cross-language via shared KB entities → Phase 5.
 
 ### Phase 4 — Prefilter and Editor agent
-- [ ] Deterministic prefilter.
-- [ ] Ollama client (`num_ctx`, JSON Schema, retries, timings).
-- [ ] Batched evaluation on title + summary; validation against area config; rumour policy.
-- [ ] `evaluate --area nba --limit N`.
+- [x] Deterministic prefilter (ADR 008).
+- [x] Ollama client (`num_ctx`, JSON Schema, retries, timings).
+- [x] Batched evaluation on title + summary, one per story; validation against area config; rumour policy; daily cap.
+- [x] `evaluate --area nba --limit N`.
 
 ### Phase 5 — NBA knowledge base
 - [ ] Card format, `relations.toml`, relations with validity.

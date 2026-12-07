@@ -1,0 +1,560 @@
+//! Editor agent (pipeline steps 3–4, docs/PLAN.md §1, ADR 008): deterministic prefilter, then a
+//! small model scores and routes one representative article per story, in batches, with a JSON
+//! Schema. The model only proposes; category, writers and the rumour policy are re-checked here
+//! against the area config, and the daily cap is applied deterministically.
+
+use crate::config::{Area, Config, DISCARD, RumourPolicy};
+use crate::db::{Article, Db, Evaluation, state};
+use crate::ollama::{ChatRequest, Ollama};
+use crate::prefilter;
+use anyhow::{Context, Result};
+use jiff::{SignedDuration, Timestamp, ZonedDateTime};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
+
+pub const EDITOR_PROMPT: &str = "system_prompts/editor.md";
+const SUMMARY_CHARS: usize = 500;
+const RUMOUR_LABELS: [&str; 3] = ["none", "attributed", "unattributed"];
+
+/// The system prompt for an area plus its version tag (a hash: changes whenever the template or
+/// the area's editorial config changes, so evaluations stay traceable).
+pub struct EditorPrompt {
+    pub system: String,
+    pub version: String,
+}
+
+pub fn build_prompt(cfg: &Config, area: &Area) -> Result<EditorPrompt> {
+    let path = cfg.root.join(EDITOR_PROMPT);
+    let template = std::fs::read_to_string(&path)
+        .with_context(|| format!("cannot read {}", path.display()))?;
+    let s = &area.settings;
+    let bullets = |v: &[String]| {
+        if v.is_empty() {
+            "- (none)".to_string()
+        } else {
+            v.iter()
+                .map(|t| format!("- {t}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        }
+    };
+    let routing = s
+        .routing
+        .iter()
+        .map(|(cat, ws)| format!("- {cat}: {}", ws.join(", ")))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let rumours = match s.selection.rumours {
+        RumourPolicy::AttributedOnly => {
+            "acceptable only when attributed to a named source or outlet; label them correctly."
+        }
+        RumourPolicy::Reject => {
+            "we do not publish rumours or unconfirmed reports; label them correctly."
+        }
+        RumourPolicy::Allow => "acceptable; label them correctly.",
+    };
+    let system = template
+        .replace("{{area_name}}", &s.name)
+        .replace("{{output_language}}", &language_name(&s.output_language))
+        .replace("{{categories}}", &s.classification.categories.join(", "))
+        .replace("{{routing}}", &routing)
+        .replace(
+            "{{priority_topics}}",
+            &bullets(&s.selection.priority_topics),
+        )
+        .replace("{{ignore_topics}}", &bullets(&s.selection.ignore_topics))
+        .replace("{{rumours}}", rumours)
+        .replace(
+            "{{editor_instructions}}",
+            s.selection.editor_instructions.trim(),
+        );
+    let version = format!("editor-{:016x}", fnv1a(system.as_bytes()));
+    Ok(EditorPrompt { system, version })
+}
+
+fn language_name(code: &str) -> String {
+    match code {
+        "es" => "Spanish".into(),
+        "en" => "English".into(),
+        other => other.into(),
+    }
+}
+
+fn fnv1a(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// JSON Schema for a batch: one entry per item id, categories and writers as enums.
+pub fn batch_schema(area: &Area, ids: &[i64]) -> Value {
+    let s = &area.settings;
+    let mut writers: Vec<&String> = s.routing.values().flatten().collect();
+    writers.sort();
+    writers.dedup();
+    json!({
+        "type": "object",
+        "required": ["items"],
+        "properties": {"items": {
+            "type": "array", "minItems": ids.len(), "maxItems": ids.len(),
+            "items": {
+                "type": "object",
+                "required": ["id", "category", "relevance", "rumour", "writers", "reason"],
+                "properties": {
+                    "id": {"type": "integer", "enum": ids},
+                    "category": {"type": "string", "enum": s.classification.categories},
+                    "relevance": {"type": "integer", "minimum": 0, "maximum": 10},
+                    "rumour": {"type": "string", "enum": RUMOUR_LABELS},
+                    "writers": {"type": "array", "items": {"type": "string", "enum": writers}},
+                    "reason": {"type": "string"}
+                }
+            }
+        }}
+    })
+}
+
+/// One story as the editor sees it: its representative article and the other outlets.
+#[derive(Debug, Clone)]
+pub struct Candidate {
+    pub article: Article,
+    pub also_reported_by: Vec<String>,
+}
+
+/// Numbered item list for the user message (ids are article ids).
+pub fn render_items(batch: &[Candidate]) -> String {
+    let mut out = String::new();
+    for c in batch {
+        let a = &c.article;
+        let _ = writeln!(out, "[{}] {}", a.id, a.title.trim());
+        let _ = write!(
+            out,
+            "Source: {} ({}) · Published: {}",
+            a.source,
+            a.language,
+            a.when.strftime("%Y-%m-%d %H:%M UTC")
+        );
+        if !c.also_reported_by.is_empty() {
+            let _ = write!(
+                out,
+                " · Also reported by: {}",
+                c.also_reported_by.join(", ")
+            );
+        }
+        out.push('\n');
+        if let Some(summary) = a
+            .summary
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            let short: String = summary.chars().take(SUMMARY_CHARS).collect();
+            let _ = writeln!(out, "Summary: {short}");
+        }
+        out.push('\n');
+    }
+    out
+}
+
+/// A model answer for one item, after validation against the area config.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Verdict {
+    pub category: String,
+    pub score: u8,
+    pub rumour: String,
+    pub writers: Vec<String>,
+    pub reason: String,
+    /// What validation had to fix (e.g. writers outside the routing).
+    pub fixes: Vec<String>,
+}
+
+/// Parses a batch answer. Items the model skipped, duplicated or invented are absent from the map;
+/// invalid entries map to an error.
+pub fn parse_batch(area: &Area, ids: &[i64], answer: &Value) -> HashMap<i64, Result<Verdict>> {
+    let mut out = HashMap::new();
+    let Some(items) = answer.get("items").and_then(Value::as_array) else {
+        return out;
+    };
+    for item in items {
+        let Some(id) = item.get("id").and_then(Value::as_i64) else {
+            continue;
+        };
+        if !ids.contains(&id) || out.contains_key(&id) {
+            continue;
+        }
+        out.insert(id, validate(area, item));
+    }
+    out
+}
+
+fn validate(area: &Area, item: &Value) -> Result<Verdict> {
+    let s = &area.settings;
+    let text = |k: &str| {
+        item.get(k)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
+    let category = text("category");
+    anyhow::ensure!(
+        s.classification.categories.contains(&category),
+        "unknown category {category:?}"
+    );
+    let score = item
+        .get("relevance")
+        .and_then(Value::as_u64)
+        .filter(|n| *n <= 10)
+        .context("relevance missing or outside 0-10")?;
+    let rumour = text("rumour");
+    anyhow::ensure!(
+        RUMOUR_LABELS.contains(&rumour.as_str()),
+        "unknown rumour label {rumour:?}"
+    );
+
+    let allowed = s
+        .routing
+        .get(&category)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let mut fixes = Vec::new();
+    let mut writers: Vec<String> = Vec::new();
+    for w in item
+        .get("writers")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(w) = w.as_str() else { continue };
+        if !allowed.iter().any(|a| a == w) {
+            fixes.push(format!("dropped writer {w:?} (not routed for {category})"));
+        } else if !writers.iter().any(|x| x == w) {
+            writers.push(w.to_string());
+        }
+    }
+    if writers.is_empty()
+        && let Some(first) = allowed.first()
+    {
+        fixes.push(format!("no valid writer; using {first:?}"));
+        writers.push(first.clone());
+    }
+    Ok(Verdict {
+        category,
+        score: u8::try_from(score)?,
+        rumour,
+        writers,
+        reason: text("reason"),
+        fixes,
+    })
+}
+
+/// Deterministic outcome of a verdict: `Err(reason)` → discarded, `Ok(())` → waits for a slot.
+pub fn decide(area: &Area, v: &Verdict) -> std::result::Result<(), String> {
+    let s = &area.settings;
+    if v.category == DISCARD {
+        return Err("editor: discard".into());
+    }
+    match (s.selection.rumours, v.rumour.as_str()) {
+        (RumourPolicy::Reject, "attributed" | "unattributed") => {
+            return Err("rumour (policy: reject)".into());
+        }
+        (RumourPolicy::AttributedOnly, "unattributed") => {
+            return Err("unattributed rumour (policy: attributed_only)".into());
+        }
+        _ => {}
+    }
+    if v.score < s.general.relevance_threshold {
+        return Err(format!(
+            "relevance {} < threshold {}",
+            v.score, s.general.relevance_threshold
+        ));
+    }
+    Ok(())
+}
+
+/// Runs prefilter + editor + daily selection for one area.
+pub async fn run(
+    cfg: &Config,
+    area: &Area,
+    db: &mut Db,
+    ollama: &Ollama,
+    limit: Option<usize>,
+) -> Result<()> {
+    let general = &area.settings.general;
+    let now = Timestamp::now();
+
+    // (3) Prefilter.
+    let mut kept = Vec::new();
+    let mut dropped = 0;
+    for a in db.new_articles(area.id())? {
+        match prefilter::check(
+            &area.settings.prefilter,
+            general.max_age_hours,
+            now,
+            &a.title,
+            a.summary.as_deref(),
+            a.when,
+        ) {
+            Some(why) => {
+                db.set_state(a.id, state::PREFILTERED_OUT, Some(&why.to_string()))?;
+                dropped += 1;
+            }
+            None => kept.push(a),
+        }
+    }
+    println!("Prefilter: {} kept, {dropped} dropped.", kept.len());
+
+    // One candidate per story not judged yet; the other new articles become `grouped`.
+    let mut by_story: BTreeMap<i64, Vec<Article>> = BTreeMap::new();
+    for a in kept {
+        by_story.entry(a.story_id).or_default().push(a);
+    }
+    let mut candidates = Vec::new();
+    for (story_id, mut arts) in by_story {
+        if let Some(judged) = db.story_evaluation(story_id)? {
+            for a in &arts {
+                db.set_state(
+                    a.id,
+                    state::GROUPED,
+                    Some(&format!("story judged via article {judged}")),
+                )?;
+            }
+            continue;
+        }
+        // Representative: the longest summary (more context for the editor), then the oldest.
+        arts.sort_by_key(|a| {
+            (
+                std::cmp::Reverse(a.summary.as_deref().map_or(0, str::len)),
+                a.id,
+            )
+        });
+        let rep = arts.remove(0);
+        let mut also: Vec<String> = arts.iter().map(|a| a.source.clone()).collect();
+        also.retain(|s| *s != rep.source);
+        also.sort();
+        also.dedup();
+        for a in &arts {
+            db.set_state(
+                a.id,
+                state::GROUPED,
+                Some(&format!("story represented by article {}", rep.id)),
+            )?;
+        }
+        candidates.push(Candidate {
+            article: rep,
+            also_reported_by: also,
+        });
+    }
+    // Freshest stories first; --limit caps the number of stories sent to the model.
+    candidates.sort_by_key(|c| std::cmp::Reverse(c.article.when));
+    let total = candidates.len();
+    candidates.truncate(limit.unwrap_or(usize::MAX));
+    println!(
+        "Editor: {} stories to evaluate ({total} pending).",
+        candidates.len()
+    );
+
+    // (4) Editor, in batches.
+    let prompt = build_prompt(cfg, area)?;
+    let model = &cfg.global.models.editor;
+    let (mut ok, mut failed) = (0, 0);
+    for batch in candidates.chunks(general.editor_batch_size.max(1)) {
+        let mut verdicts = ask(area, ollama, model, &prompt, batch).await;
+        for c in batch {
+            let id = c.article.id;
+            // Anything the batch answer lacks is retried alone once.
+            let verdict = match verdicts.remove(&id) {
+                Some(Ok(v)) => Ok(v),
+                _ => ask(area, ollama, model, &prompt, std::slice::from_ref(c))
+                    .await
+                    .remove(&id)
+                    .unwrap_or_else(|| Err(anyhow::anyhow!("no answer for this item"))),
+            };
+            match verdict {
+                Ok(v) => {
+                    let decision = decide(area, &v);
+                    let ev = Evaluation {
+                        model: model.clone(),
+                        score: v.score,
+                        category: v.category.clone(),
+                        writers: v.writers.clone(),
+                        rumour: v.rumour.clone(),
+                        reason: v.reason.clone(),
+                        prompt_version: prompt.version.clone(),
+                    };
+                    let (st, why) = match &decision {
+                        Ok(()) => (state::EVALUATED, None),
+                        Err(why) => (state::DISCARDED, Some(why.as_str())),
+                    };
+                    db.save_evaluation(id, &ev, st, why)?;
+                    ok += 1;
+                    println!(
+                        "  [{:>2}] {:<15} {:<20} {} — {}{}",
+                        v.score,
+                        v.category,
+                        v.writers.join(","),
+                        if decision.is_ok() { "PASS" } else { "drop" },
+                        c.article.title.trim(),
+                        if v.fixes.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" ({})", v.fixes.join("; "))
+                        }
+                    );
+                }
+                Err(e) => {
+                    failed += 1;
+                    println!(
+                        "  [ERR] {} — {e:#} (stays new, retried next run)",
+                        c.article.title.trim()
+                    );
+                }
+            }
+        }
+    }
+    println!("Evaluated {ok}, failed {failed}.");
+
+    // Daily selection: best waiting stories up to the cap (local calendar day).
+    let day_start = ZonedDateTime::now().start_of_day()?.timestamp();
+    let used = db.approved_since(area.id(), day_start)?;
+    let slots = general.max_stories_per_day.saturating_sub(used);
+    let not_before = now - SignedDuration::from_hours(i64::from(general.max_age_hours));
+    let waiting = db.waiting_candidates(area.id(), not_before)?;
+    println!(
+        "\nSelection: {used}/{} approved today, {} waiting.",
+        general.max_stories_per_day,
+        waiting.len()
+    );
+    for (id, score, title) in waiting.into_iter().take(slots) {
+        db.approve(id)?;
+        println!("  APPROVED [{score:>2}] {}", title.trim());
+    }
+    Ok(())
+}
+
+/// One model call; transport or JSON failures yield an empty map (callers retry per item).
+async fn ask(
+    area: &Area,
+    ollama: &Ollama,
+    model: &str,
+    prompt: &EditorPrompt,
+    batch: &[Candidate],
+) -> HashMap<i64, Result<Verdict>> {
+    let ids: Vec<i64> = batch.iter().map(|c| c.article.id).collect();
+    let schema = batch_schema(area, &ids);
+    let user = render_items(batch);
+    let req = ChatRequest {
+        model,
+        system: &prompt.system,
+        user: &user,
+        schema: &schema,
+        temperature: 0.0,
+        max_tokens: 200 + 150 * u32::try_from(batch.len()).unwrap_or(u32::MAX / 150),
+    };
+    match ollama.chat_json(&req).await {
+        Ok(resp) => {
+            tracing::info!(
+                "editor batch of {}: {:.1}s, {} prompt tokens, {:.1} tok/s",
+                batch.len(),
+                resp.timings.seconds(),
+                resp.timings.prompt_eval_count,
+                resp.timings.tokens_per_second()
+            );
+            parse_batch(area, &ids, &resp.json)
+        }
+        Err(e) => {
+            tracing::warn!("editor batch of {} failed: {e:#}", batch.len());
+            HashMap::new()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::Path;
+
+    fn cfg() -> Config {
+        Config::load(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap()
+    }
+
+    #[test]
+    fn prompt_is_filled_from_area_config() {
+        let cfg = cfg();
+        let area = cfg.area("nba").unwrap();
+        let p = build_prompt(&cfg, area).unwrap();
+        assert!(
+            !p.system.contains("{{"),
+            "unfilled placeholder:\n{}",
+            p.system
+        );
+        assert!(p.system.contains("- trades: market"));
+        assert!(p.system.contains("Spanish-language NBA news desk"));
+        assert!(p.version.starts_with("editor-"));
+        assert_eq!(p.version, build_prompt(&cfg, area).unwrap().version);
+    }
+
+    #[test]
+    fn writers_are_clamped_to_routing_and_bad_items_rejected() {
+        let cfg = cfg();
+        let area = cfg.area("nba").unwrap();
+        let answer = json!({"items": [
+            {"id": 1, "category": "games", "relevance": 8, "rumour": "none",
+             "writers": ["recap", "market", "recap"], "reason": "r"},
+            {"id": 2, "category": "trades", "relevance": 9, "rumour": "attributed",
+             "writers": [], "reason": "r"},
+            {"id": 3, "category": "weather", "relevance": 5, "rumour": "none", "writers": [], "reason": "r"},
+            {"id": 4, "category": "games", "relevance": 5, "rumour": "none", "writers": [], "reason": "invented id"},
+            {"id": 1, "category": "discard", "relevance": 0, "rumour": "none", "writers": [], "reason": "duplicate"}
+        ]});
+        let mut out = parse_batch(area, &[1, 2, 3, 5], &answer);
+        let v1 = out.remove(&1).unwrap().unwrap();
+        assert_eq!(v1.writers, ["recap"]);
+        assert_eq!(v1.fixes.len(), 1);
+        assert_eq!(out.remove(&2).unwrap().unwrap().writers, ["market"]);
+        assert!(out.remove(&3).unwrap().is_err());
+        assert!(
+            out.is_empty(),
+            "invented id 4 and missing id 5 must be absent"
+        );
+    }
+
+    #[test]
+    fn decisions_follow_threshold_and_rumour_policy() {
+        let cfg = cfg();
+        let area = cfg.area("nba").unwrap(); // threshold 7, attributed_only
+        let v = |category: &str, score, rumour: &str| Verdict {
+            category: category.into(),
+            score,
+            rumour: rumour.into(),
+            writers: vec![],
+            reason: String::new(),
+            fixes: vec![],
+        };
+        assert!(decide(area, &v("games", 8, "none")).is_ok());
+        assert!(decide(area, &v("trades", 9, "attributed")).is_ok());
+        assert!(decide(area, &v("trades", 9, "unattributed")).is_err());
+        assert!(decide(area, &v("games", 6, "none")).is_err());
+        assert!(decide(area, &v(DISCARD, 10, "none")).is_err());
+    }
+
+    #[test]
+    fn items_render_with_ids_and_other_outlets() {
+        let c = Candidate {
+            article: Article {
+                id: 42,
+                story_id: 1,
+                source: "ESPN".into(),
+                language: "en".into(),
+                title: " Kings fire Christie ".into(),
+                summary: Some("x".repeat(900)),
+                when: "2026-12-07T03:00:00Z".parse().unwrap(),
+            },
+            also_reported_by: vec!["Marca".into()],
+        };
+        let out = render_items(&[c]);
+        assert!(out.starts_with("[42] Kings fire Christie\n"));
+        assert!(out.contains("Published: 2026-12-07 03:00 UTC · Also reported by: Marca"));
+        assert_eq!(out.matches('x').count(), SUMMARY_CHARS);
+    }
+}

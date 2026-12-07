@@ -43,6 +43,14 @@ pub fn normalize_url(raw: &str) -> String {
     format!("{host}{port}{path}{query}")
 }
 
+/// Lowercase with accents removed (NFD minus combining marks): "Dončić" → "doncic".
+pub fn fold(s: &str) -> String {
+    s.nfd()
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .collect::<String>()
+        .to_lowercase()
+}
+
 /// Function words (en/es) that would otherwise make unrelated titles look alike.
 /// Language-generic, not area-specific.
 const STOPWORDS: &[&str] = &[
@@ -61,12 +69,7 @@ const STOPWORDS: &[&str] = &[
 /// 4+ letters that are not stopwords, plus every number (scores and stats are strong signals)
 /// except years (1900–2099), which every season-related title shares.
 pub fn title_tokens(title: &str) -> HashSet<String> {
-    let folded: String = title
-        .nfd()
-        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
-        .collect::<String>()
-        .to_lowercase();
-    folded
+    fold(title)
         .split(|c: char| !c.is_alphanumeric())
         .filter(|w| {
             let numeric = !w.is_empty() && w.chars().all(|c| c.is_ascii_digit());

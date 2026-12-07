@@ -3,7 +3,10 @@
 mod config;
 mod db;
 mod dedup;
+mod editor;
 mod fetcher;
+mod ollama;
+mod prefilter;
 mod writer;
 
 use anyhow::{Result, bail};
@@ -151,7 +154,7 @@ fn main() -> Result<()> {
             area, bodies: 0, ..
         } => fetch_store(&cfg, area.as_deref()),
         Command::Fetch { .. } => bail!("--bodies/--full-body only work with --dry-run"),
-        Command::Evaluate { .. } => not_yet(4),
+        Command::Evaluate { area, limit } => evaluate(&cfg, area.as_deref(), limit),
         Command::Write { .. } => not_yet(6),
         Command::Verify { .. } => not_yet(7),
         Command::Kb { .. } => not_yet(5),
@@ -280,6 +283,18 @@ fn fetch_store(cfg: &Config, area: Option<&str>) -> Result<()> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+fn evaluate(cfg: &Config, area: Option<&str>, limit: Option<usize>) -> Result<()> {
+    let areas = cfg.selected_areas(area)?;
+    let ollama = ollama::Ollama::new(&cfg.global.ollama)?;
+    let mut db = db::Db::open(&cfg.root.join(DB_PATH))?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    for area in areas {
+        println!("# Area {}", area.id());
+        runtime.block_on(editor::run(cfg, area, &mut db, &ollama, limit))?;
     }
     Ok(())
 }

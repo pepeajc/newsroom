@@ -3,10 +3,10 @@
 _Last updated: 2026-12-07_
 
 ## Current phase
-**Phases 0–3 (persistence + dedup): DONE.** Next: Phase 4 (prefilter + editor agent).
+**Phases 0–4 (prefilter + editor agent): DONE.** Next: Phase 5 (NBA knowledge base).
 
 ## Done
-- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–007.
+- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–008.
 - GPU + Ollama ready: kernel 7.0.0-44, NVIDIA 580.196.07, Ollama 0.40.21 detects the P1000 via cuda_v12
   (see `docs/notes/ollama.md`).
 - Phase 0 benchmark (`docs/notes/benchmarks.md`, harness `scripts/bench/bench.py`): models chosen in ADR 005 —
@@ -26,14 +26,20 @@ _Last updated: 2026-12-07_
   `src/dedup.rs` (URL normalisation, title-token story grouping ±48 h; ADR 007). `fetch --area nba` stores new
   items as `new`, groups stories and prints multi-source groups; re-running is a no-op. First real run:
   138 articles, 16 grouped, no wrong merges. ESPN filtered to `/nba/story/` (feed flips to Spanish, see notes).
-- 39 tests green (synthetic fixtures in `tests/fixtures/fetcher/`, wiremock), clippy clean.
+- Phase 4 (ADR 008): `src/prefilter.rs` (age, include/exclude words → `prefiltered_out` + `skip_reason`),
+  `src/ollama.rs` (`/api/chat`, JSON Schema, explicit `num_ctx`, `think:false`, retries, timings),
+  `src/editor.rs` + `system_prompts/editor.md` (one representative per story, others `grouped`; batched
+  scoring/routing; writers clamped to routing; rumour policy + threshold → `discarded`; best `evaluated` →
+  `approved` up to `max_stories_per_day` per local day). DB migration 2. `evaluate --area nba [--limit N]`.
+  First live run: 10 stories in 85 s, all valid JSON, 3 approved (data/news.db now holds them).
+- 50 tests green (synthetic fixtures in `tests/fixtures/fetcher/`, wiremock), clippy clean.
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
-1. Phase 4: `prefilter.rs` (area `[prefilter]` words, `max_age_hours`, max per source → state
-   `prefiltered_out`) and `ollama.rs` + `editor.rs` (batched JSON-schema scoring/routing of `new` items per
-   story → `evaluations`, state `evaluated`/`discarded`/`approved`); `evaluate --area nba [--limit N]`.
-2. Phase 5: cross-language story merge by shared KB entities (ADR 007).
+1. Phase 5: KB card format, alias index, entity linking; cross-language story merge by shared KB entities
+   (ADR 007). Needs the KB data-source decision (see blockers).
+2. Editor quality (ADR 008 follow-up): per-category descriptions in `area.toml`, a small labelled set to
+   tune `system_prompts/editor.md` (seen: a donation filed as `records`, a gossip item scored 8).
 3. Phase 6 follow-ups from ADR 005: drafts run short of `word_range` (adjust prompt or ranges);
    add `subject`/`team`/`scope` to the fact schema.
 

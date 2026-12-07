@@ -17,8 +17,9 @@ const NOW_SQL: &str = "(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))";
 pub const STORY_WINDOW: SignedDuration = SignedDuration::from_hours(48);
 
 fn migrations() -> Vec<String> {
-    vec![format!(
-        "
+    vec![
+        format!(
+            "
         CREATE TABLE stories (
           id INTEGER PRIMARY KEY,
           area TEXT NOT NULL,
@@ -70,7 +71,51 @@ fn migrations() -> Vec<String> {
           UNIQUE(story_id, writer_id)
         );
         "
-    )]
+        ),
+        // Phase 4 (ADR 008): why the prefilter or the editor skipped an article, the editor's
+        // rumour label, and when an evaluation won a daily slot.
+        "
+        ALTER TABLE articles ADD COLUMN skip_reason TEXT;
+        ALTER TABLE evaluations ADD COLUMN rumour TEXT;
+        ALTER TABLE evaluations ADD COLUMN approved_at TEXT;
+        "
+        .to_string(),
+    ]
+}
+
+/// Article states (docs/PLAN.md §8). `grouped`: covered by another article of its story.
+pub mod state {
+    pub const NEW: &str = "new";
+    pub const PREFILTERED_OUT: &str = "prefiltered_out";
+    pub const GROUPED: &str = "grouped";
+    pub const EVALUATED: &str = "evaluated";
+    pub const DISCARDED: &str = "discarded";
+    pub const APPROVED: &str = "approved";
+}
+
+/// An article as the prefilter and the editor see it.
+#[derive(Debug, Clone)]
+pub struct Article {
+    pub id: i64,
+    pub story_id: i64,
+    pub source: String,
+    pub language: String,
+    pub title: String,
+    pub summary: Option<String>,
+    /// `published_at`, or the fetch time when the feed gave no date.
+    pub when: Timestamp,
+}
+
+/// The editor's verdict on one article.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Evaluation {
+    pub model: String,
+    pub score: u8,
+    pub category: String,
+    pub writers: Vec<String>,
+    pub rumour: String,
+    pub reason: String,
+    pub prompt_version: String,
 }
 
 /// A story's reference title and its articles as (source, title).
@@ -250,6 +295,132 @@ impl Db {
     }
 }
 
+impl Db {
+    /// Articles of `area` in state `new`, oldest first.
+    pub fn new_articles(&self, area: &str) -> Result<Vec<Article>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, story_id, source, language, title, summary,
+                    COALESCE(published_at, created_at)
+             FROM articles WHERE area = ?1 AND state = ?2 AND story_id IS NOT NULL
+             ORDER BY 7, id",
+        )?;
+        let rows = stmt.query_map([area, state::NEW], |r| {
+            Ok((
+                Article {
+                    id: r.get(0)?,
+                    story_id: r.get(1)?,
+                    source: r.get(2)?,
+                    language: r.get(3)?,
+                    title: r.get(4)?,
+                    summary: r.get(5)?,
+                    when: Timestamp::UNIX_EPOCH,
+                },
+                r.get::<_, String>(6)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (mut a, when) = row?;
+            a.when = when
+                .parse()
+                .with_context(|| format!("bad timestamp {when:?} on article {}", a.id))?;
+            Ok(a)
+        })
+        .collect()
+    }
+
+    pub fn set_state(&self, article_id: i64, state: &str, reason: Option<&str>) -> Result<()> {
+        self.conn.execute(
+            "UPDATE articles SET state = ?2, skip_reason = ?3 WHERE id = ?1",
+            params![article_id, state, reason],
+        )?;
+        Ok(())
+    }
+
+    /// The evaluated article of a story, if the editor already judged it.
+    pub fn story_evaluation(&self, story_id: i64) -> Result<Option<i64>> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT e.article_id FROM evaluations e JOIN articles a ON a.id = e.article_id
+                 WHERE a.story_id = ?1 LIMIT 1",
+                [story_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Stores the evaluation and moves the article to `state`, atomically.
+    pub fn save_evaluation(
+        &mut self,
+        article_id: i64,
+        ev: &Evaluation,
+        state: &str,
+        reason: Option<&str>,
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT OR REPLACE INTO evaluations
+               (article_id, model, score, category, writers, rumour, reason, prompt_version)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![
+                article_id,
+                ev.model,
+                ev.score,
+                ev.category,
+                serde_json::to_string(&ev.writers)?,
+                ev.rumour,
+                ev.reason,
+                ev.prompt_version
+            ],
+        )?;
+        tx.execute(
+            "UPDATE articles SET state = ?2, skip_reason = ?3 WHERE id = ?1",
+            params![article_id, state, reason],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Evaluations of `area` approved at or after `since`.
+    pub fn approved_since(&self, area: &str, since: Timestamp) -> Result<usize> {
+        let n: i64 = self.conn.query_row(
+            "SELECT COUNT(*) FROM evaluations e JOIN articles a ON a.id = e.article_id
+             WHERE a.area = ?1 AND e.approved_at >= ?2",
+            params![area, fmt_ts(since)],
+            |r| r.get(0),
+        )?;
+        Ok(usize::try_from(n)?)
+    }
+
+    /// Articles of `area` waiting for a slot (state `evaluated`) published at or after
+    /// `not_before`, best score first (newest first on ties): (article_id, score, title).
+    pub fn waiting_candidates(
+        &self,
+        area: &str,
+        not_before: Timestamp,
+    ) -> Result<Vec<(i64, u8, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT a.id, e.score, a.title FROM articles a JOIN evaluations e ON e.article_id = a.id
+             WHERE a.area = ?1 AND a.state = ?3
+               AND COALESCE(a.published_at, a.created_at) >= ?2
+             ORDER BY e.score DESC, COALESCE(a.published_at, a.created_at) DESC",
+        )?;
+        stmt.query_map(params![area, fmt_ts(not_before), state::EVALUATED], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })?
+        .collect::<rusqlite::Result<_>>()
+        .map_err(Into::into)
+    }
+
+    pub fn approve(&self, article_id: i64) -> Result<()> {
+        self.conn.execute(
+            &format!("UPDATE evaluations SET approved_at = {NOW_SQL} WHERE article_id = ?1"),
+            [article_id],
+        )?;
+        self.set_state(article_id, state::APPROVED, None)
+    }
+}
+
 fn fmt_ts(t: Timestamp) -> String {
     t.strftime(TS_FORMAT).to_string()
 }
@@ -357,5 +528,45 @@ mod tests {
         let groups = db.multi_article_stories("nba", 10).unwrap();
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].1.len(), 2);
+    }
+
+    #[test]
+    fn evaluation_flow_and_daily_count() {
+        let mut db = Db::open_in_memory().unwrap();
+        let now = Timestamp::now();
+        let mut it = item(
+            "https://a.com/1",
+            "Kings fire Doug Christie",
+            "2026-12-06T20:00:00Z",
+        );
+        it.published_at = Some(now);
+        db.store_item("nba", &it).unwrap();
+        let arts = db.new_articles("nba").unwrap();
+        assert_eq!(arts.len(), 1);
+        let a = &arts[0];
+        assert_eq!(db.story_evaluation(a.story_id).unwrap(), None);
+        let ev = Evaluation {
+            model: "m".into(),
+            score: 8,
+            category: "games".into(),
+            writers: vec!["recap".into()],
+            rumour: "none".into(),
+            reason: "r".into(),
+            prompt_version: "v".into(),
+        };
+        db.save_evaluation(a.id, &ev, state::EVALUATED, None)
+            .unwrap();
+        assert_eq!(db.story_evaluation(a.story_id).unwrap(), Some(a.id));
+        assert!(db.new_articles("nba").unwrap().is_empty());
+        let hour_ago = now - SignedDuration::from_hours(1);
+        let waiting = db.waiting_candidates("nba", hour_ago).unwrap();
+        assert_eq!(
+            waiting,
+            vec![(a.id, 8, "Kings fire Doug Christie".to_string())]
+        );
+        assert_eq!(db.approved_since("nba", hour_ago).unwrap(), 0);
+        db.approve(a.id).unwrap();
+        assert_eq!(db.approved_since("nba", hour_ago).unwrap(), 1);
+        assert!(db.waiting_candidates("nba", hour_ago).unwrap().is_empty());
     }
 }

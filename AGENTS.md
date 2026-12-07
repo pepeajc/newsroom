@@ -25,6 +25,7 @@ cargo run -- config check                    # validate config/, print summary
 cargo run -- write --area nba --writer recap --show-prompt   # inspect an assembled prompt
 cargo run -- fetch --area nba --dry-run --bodies 2 [--full-body]   # live listings + extracted bodies
 cargo run -- fetch --area nba                # store new items in data/news.db, group stories
+cargo run -- evaluate --area nba --limit 10  # prefilter + editor (needs Ollama), approve up to the daily cap
 cargo run -- <run|fetch|evaluate|write|verify|kb> [--area <id>]   # later phases
 ```
 
@@ -37,7 +38,10 @@ cargo run -- <run|fetch|evaluate|write|verify|kb> [--area <id>]   # later phases
 | fetcher/ | http.rs (UA, per-host rate limit, robots.txt), listing.rs (RSS/Atom, HTML links), extract.rs (body: JSON-LD → selector → auto, strips embeds) | 2 |
 | db.rs | SQLite `data/news.db`, migrations (`user_version`), store items + assign stories | 3 |
 | dedup.rs | URL normalisation, title tokens, story similarity (ADR 007) | 3 |
-| planned | ollama.rs, prefilter.rs, editor.rs, kb.rs, facts.rs, verifier.rs, output.rs | 2–8 |
+| prefilter.rs | deterministic prefilter: age, include/exclude words (ADR 008) | 4 |
+| ollama.rs | `/api/chat` client: JSON Schema `format`, explicit `num_ctx`, `think:false`, retries, timings | 4 |
+| editor.rs | editor agent: one item per story, batched scoring/routing, validation, daily selection (ADR 008) | 4 |
+| planned | kb.rs, facts.rs, verifier.rs, output.rs | 5–8 |
 
 ## Repo layout
 `config/` (global.toml, skills/, areas/<id>/{area,sources,glossary}.toml + writers/) ·
