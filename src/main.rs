@@ -1,6 +1,7 @@
 //! `newsroom` CLI entry point. Design: docs/PLAN.md. Current status: docs/STATUS.md.
 
 mod config;
+mod fetcher;
 mod writer;
 
 use anyhow::{Result, bail};
@@ -37,8 +38,15 @@ enum Command {
     Fetch {
         #[arg(long)]
         area: Option<String>,
+        /// Print what would be stored instead of writing to the database.
         #[arg(long)]
         dry_run: bool,
+        /// With --dry-run: also download and extract the body of the first N items per source.
+        #[arg(long, default_value_t = 0)]
+        bodies: usize,
+        /// With --bodies: print the whole extracted text instead of a preview.
+        #[arg(long)]
+        full_body: bool,
     },
     /// Score and route fetched items with the editor agent.
     Evaluate {
@@ -131,7 +139,15 @@ fn main() -> Result<()> {
             show_prompt: true, ..
         } => bail!("--show-prompt requires --area and --writer"),
         Command::Run { .. } => not_yet(8),
-        Command::Fetch { .. } => not_yet(2),
+        Command::Fetch {
+            area,
+            dry_run: true,
+            bodies,
+            full_body,
+        } => fetch_dry_run(&cfg, area.as_deref(), bodies, full_body),
+        Command::Fetch { .. } => {
+            bail!("only `fetch --dry-run` exists until persistence lands (Phase 3)")
+        }
         Command::Evaluate { .. } => not_yet(4),
         Command::Write { .. } => not_yet(6),
         Command::Verify { .. } => not_yet(7),
@@ -165,6 +181,67 @@ fn config_check(cfg: &Config) -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn fetch_dry_run(cfg: &Config, area: Option<&str>, bodies: usize, full: bool) -> Result<()> {
+    let areas = cfg.selected_areas(area)?;
+    let http = fetcher::Http::new(&cfg.global.scraping)?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    runtime.block_on(async {
+        for area in areas {
+            println!("# Area {}", area.id());
+            let results = fetcher::fetch_area(&http, area).await;
+            if results.is_empty() {
+                println!("(no active sources)");
+            }
+            for r in results {
+                let items = match r.items {
+                    Ok(items) => items,
+                    Err(e) => {
+                        println!("\n## {} — ERROR: {e:#}", r.source.name);
+                        continue;
+                    }
+                };
+                println!(
+                    "\n## {} ({}) — {} items",
+                    r.source.name,
+                    r.source.language,
+                    items.len()
+                );
+                for item in &items {
+                    let date = item
+                        .published_at
+                        .map_or_else(|| "no date".to_string(), |t| t.to_string());
+                    println!("- [{date}] {}\n  {}", item.title, item.url);
+                    if let Some(summary) = &item.summary {
+                        let short: String = summary.chars().take(160).collect();
+                        println!("  > {short}");
+                    }
+                }
+                for item in items.iter().take(bodies) {
+                    print_body(&http, item, full).await;
+                }
+            }
+        }
+    });
+    Ok(())
+}
+
+async fn print_body(http: &fetcher::Http, item: &fetcher::Item, full: bool) {
+    println!("\n### Body: {}", item.title);
+    match fetcher::fetch_body(http, item).await {
+        Ok(ex) => {
+            let limit = if full { usize::MAX } else { 400 };
+            let preview: String = ex.text.chars().take(limit).collect();
+            println!(
+                "method={} chars={} paragraphs={}\n{preview}…",
+                ex.method,
+                ex.text.chars().count(),
+                ex.text.split("\n\n").count()
+            );
+        }
+        Err(e) => println!("ERROR: {e:#}"),
+    }
 }
 
 fn not_yet(phase: u8) -> Result<()> {

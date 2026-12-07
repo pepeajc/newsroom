@@ -1,21 +1,36 @@
-# NBA sources. Real sources are selected in Phase 2 (see docs/notes/sources-nba.md).
-# Placeholders are inactive so nothing is fetched by accident.
+# NBA sources. Selection, quirks and rejected sources: docs/notes/sources-nba.md.
+# Body extraction order: JSON-LD articleBody → body_selector → automatic (src/fetcher/extract.rs).
 
 [[sources]]
-name = "Placeholder English RSS"
-active = false
+name = "Mundo Deportivo NBA"
+active = true
 kind = "rss"
-language = "en"
-url = "https://example.com/nba/feed/"
-body_selector = "div.article-body p"
+language = "es"
+url = "https://www.mundodeportivo.com/rss/baloncesto/nba.xml"
+max_items = 40                          # feed has ~100 items; JSON-LD articleBody is clean
+
+[[sources]]
+name = "Marca NBA"
+active = true
+kind = "rss"
+language = "es"
+url = "https://www.marca.com/rss/baloncesto/nba.xml"   # NOT e00-marca.uecdn.es (stale since 2026-11)
+max_items = 40                          # JSON-LD articleBody is clean
+
+[[sources]]
+name = "ESPN NBA"
+active = true
+kind = "rss"
+language = "en"                         # English from Spain as of 2026-12-07 (was ESPN Deportes before)
+url = "https://www.espn.com/espn/rss/nba/news"
+body_selector = "div.article-body p"    # no JSON-LD articleBody
 max_items = 30
 
 [[sources]]
-name = "Placeholder Spanish HTML"
-active = false
-kind = "html"
-language = "es"
-url = "https://example.es/baloncesto/nba"
-link_selector = "article h2 a"
-body_selector = "div.cuerpo p"
+name = "Yahoo Sports NBA"
+active = true
+kind = "rss"
+language = "en"
+url = "https://sports.yahoo.com/nba/rss/"
+body_selector = "div.content-body > p, div.content-body > h2"   # direct children only: nested h2 = gallery/video modules
 max_items = 30

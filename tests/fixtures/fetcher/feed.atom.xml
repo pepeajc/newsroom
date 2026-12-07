@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Fixture Atom feed</title>
+  <id>urn:fixture:atom</id>
+  <updated>2026-12-07T06:00:00Z</updated>
+  <entry>
+    <title>Gulls extend winning streak</title>
+    <id>urn:fixture:atom:1</id>
+    <link rel="alternate" href="https://news.example/nba/streak.html"/>
+    <updated>2026-12-07T05:00:00Z</updated>
+    <summary>Five wins in a row.</summary>
+  </entry>
+</feed>

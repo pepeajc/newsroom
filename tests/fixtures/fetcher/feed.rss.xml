@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Fixture NBA feed</title>
+    <link>https://news.example/nba</link>
+    <description>Synthetic feed for tests</description>
+    <item>
+      <title>
+        Harbor City Gulls beat Ridge Foxes 112-104
+      </title>
+      <link>https://news.example/nba/2026/12/07/gulls-foxes.html</link>
+      <description><![CDATA[<p>Sam <b>Okafor</b> scored 31 points &amp; had 9 rebounds.</p>]]></description>
+      <pubDate>Mon, 07 Dec 2026 06:10:50 +0000</pubDate>
+    </item>
+    <item>
+      <title>Foxes sign veteran guard</title>
+      <link> https://news.example/nba/2026/12/06/foxes-sign.html </link>
+      <pubDate>Sun, 06 Dec 2026 20:00:00 +0100</pubDate>
+    </item>
+    <item>
+      <title>Third item</title>
+      <link>https://news.example/nba/2026/12/05/third.html</link>
+    </item>
+  </channel>
+</rss>

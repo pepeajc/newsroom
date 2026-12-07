@@ -1,0 +1,347 @@
+//! Full-text extraction from an article page (pipeline step 5, docs/PLAN.md §1).
+//!
+//! Order: JSON-LD `articleBody` → configured `body_selector` → automatic heuristic.
+//! Embedded social posts, captions and scripts are always removed: the facts model
+//! once attributed a 2016 tweet to the current game (docs/notes/benchmarks.md, finding 7).
+
+use anyhow::{Result, anyhow, bail};
+use scraper::{ElementRef, Html, Node, Selector};
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
+/// Bodies shorter than this are treated as "not found" (teasers, paywall stubs).
+pub const MIN_BODY_CHARS: usize = 300;
+
+/// Elements whose content is never article text.
+const STRIP: &str = "script, style, noscript, template, iframe, svg, figcaption, aside, nav, \
+    header, footer, form, button, \
+    blockquote.twitter-tweet, blockquote.instagram-media, blockquote.tiktok-embed, \
+    .twitter-tweet, .tweet-wrapper, .instagram-media, .tiktok-embed, .social-embed";
+
+static STRIP_SEL: LazyLock<Selector> = LazyLock::new(|| sel(STRIP));
+static LD_SEL: LazyLock<Selector> = LazyLock::new(|| sel(r#"script[type="application/ld+json"]"#));
+static P_SEL: LazyLock<Selector> = LazyLock::new(|| sel("p"));
+
+fn sel(s: &str) -> Selector {
+    Selector::parse(s).expect("static selector")
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    JsonLd,
+    Selector,
+    Auto,
+}
+
+impl std::fmt::Display for Method {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Method::JsonLd => "json-ld",
+            Method::Selector => "selector",
+            Method::Auto => "auto",
+        })
+    }
+}
+
+#[derive(Debug)]
+pub struct Extracted {
+    /// Plain text, paragraphs separated by a blank line.
+    pub text: String,
+    pub method: Method,
+}
+
+/// Extracts the article body from a full HTML page.
+pub fn extract(html: &str, body_selector: Option<&str>) -> Result<Extracted> {
+    let doc = Html::parse_document(html);
+
+    if let Some(text) = from_json_ld(&doc).filter(|t| long_enough(t)) {
+        return Ok(Extracted {
+            text,
+            method: Method::JsonLd,
+        });
+    }
+    if let Some(s) = body_selector {
+        let selector =
+            Selector::parse(s).map_err(|e| anyhow!("invalid body_selector '{s}': {e}"))?;
+        let text = from_selector(&doc, &selector);
+        if long_enough(&text) {
+            return Ok(Extracted {
+                text,
+                method: Method::Selector,
+            });
+        }
+    }
+    let text = auto(&doc);
+    if long_enough(&text) {
+        return Ok(Extracted {
+            text,
+            method: Method::Auto,
+        });
+    }
+    bail!(
+        "no article body found (JSON-LD, selector and auto extraction all < {MIN_BODY_CHARS} chars)"
+    )
+}
+
+fn long_enough(text: &str) -> bool {
+    text.chars().count() >= MIN_BODY_CHARS
+}
+
+// ---------------------------------------------------------------- JSON-LD
+
+/// Longest `articleBody` found in any JSON-LD block (broken blocks are skipped).
+fn from_json_ld(doc: &Html) -> Option<String> {
+    let mut best: Option<String> = None;
+    for script in doc.select(&LD_SEL) {
+        let raw: String = script.text().collect();
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(raw.trim()) else {
+            continue;
+        };
+        let mut stack = vec![&value];
+        while let Some(v) = stack.pop() {
+            match v {
+                serde_json::Value::Array(items) => stack.extend(items),
+                serde_json::Value::Object(map) => {
+                    if let Some(serde_json::Value::String(body)) = map.get("articleBody")
+                        && best.as_ref().is_none_or(|b| body.len() > b.len())
+                    {
+                        best = Some(body.clone());
+                    }
+                    stack.extend(map.values());
+                }
+                _ => {}
+            }
+        }
+    }
+    best.map(|body| {
+        if !body.contains('<') {
+            return clean(&body);
+        }
+        // Some sites put HTML inside articleBody.
+        let paragraphs = from_selector(&Html::parse_fragment(&body), &P_SEL);
+        if paragraphs.is_empty() {
+            clean(&fragment_text(&body))
+        } else {
+            paragraphs
+        }
+    })
+}
+
+fn fragment_text(html: &str) -> String {
+    let frag = Html::parse_fragment(html);
+    let mut out = String::new();
+    push_text(frag.root_element(), &mut out);
+    out
+}
+
+// ---------------------------------------------------------------- selector
+
+/// Text of every element matching `selector`, skipping stripped subtrees.
+fn from_selector(doc: &Html, selector: &Selector) -> String {
+    let blocks: Vec<String> = doc
+        .select(selector)
+        .filter(|el| !inside_stripped(el))
+        .map(|el| {
+            let mut s = String::new();
+            push_text(el, &mut s);
+            s
+        })
+        .collect();
+    clean(&blocks.join("\n\n"))
+}
+
+fn inside_stripped(el: &ElementRef) -> bool {
+    STRIP_SEL.matches(el)
+        || el
+            .ancestors()
+            .filter_map(ElementRef::wrap)
+            .any(|a| STRIP_SEL.matches(&a))
+}
+
+/// Appends the visible text of `el`, skipping stripped descendants.
+/// `<br>` and block-level children become line breaks.
+fn push_text(el: ElementRef, out: &mut String) {
+    for child in el.children() {
+        match child.value() {
+            Node::Text(t) => out.push_str(t),
+            Node::Element(e) => {
+                let Some(child_el) = ElementRef::wrap(child) else {
+                    continue;
+                };
+                if STRIP_SEL.matches(&child_el) {
+                    continue;
+                }
+                match e.name() {
+                    "br" => out.push('\n'),
+                    "p" | "div" | "li" | "h1" | "h2" | "h3" | "h4" | "section" => {
+                        out.push_str("\n\n");
+                        push_text(child_el, out);
+                        out.push_str("\n\n");
+                    }
+                    _ => push_text(child_el, out),
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// ---------------------------------------------------------------- auto
+
+/// Readability-style heuristic: the element whose direct `<p>` children hold the
+/// most text is the article; its paragraphs are returned in document order.
+fn auto(doc: &Html) -> String {
+    let paragraphs: Vec<ElementRef> = doc.select(&P_SEL).filter(|p| !inside_stripped(p)).collect();
+    let mut score: HashMap<_, usize> = HashMap::new();
+    for p in &paragraphs {
+        if let Some(parent) = p.parent() {
+            let len = p.text().map(str::len).sum::<usize>();
+            *score.entry(parent.id()).or_default() += len;
+        }
+    }
+    let Some((&best, _)) = score.iter().max_by_key(|(_, len)| **len) else {
+        return String::new();
+    };
+    let blocks: Vec<String> = paragraphs
+        .iter()
+        .filter(|p| p.parent().map(|x| x.id()) == Some(best))
+        .map(|p| {
+            let mut s = String::new();
+            push_text(*p, &mut s);
+            s
+        })
+        .collect();
+    clean(&blocks.join("\n\n"))
+}
+
+// ---------------------------------------------------------------- cleanup
+
+/// Normalises whitespace: one paragraph per blank-line-separated block, single
+/// spaces inside lines, no empty or repeated paragraphs.
+pub fn clean(text: &str) -> String {
+    let mut paragraphs: Vec<String> = Vec::new();
+    for block in text.split("\n\n") {
+        let lines: Vec<String> = block
+            .lines()
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|l| !l.is_empty())
+            .collect();
+        if lines.is_empty() {
+            continue;
+        }
+        let para = lines.join("\n");
+        if !paragraphs.contains(&para) {
+            paragraphs.push(para);
+        }
+    }
+    paragraphs.join("\n\n")
+}
+
+/// Collapses an HTML snippet (feed titles/summaries) into one line of plain text.
+pub fn inline_text(html: &str) -> String {
+    fragment_text(html)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const JSONLD: &str = include_str!("../../tests/fixtures/fetcher/article_jsonld.html");
+    const SELECTOR: &str = include_str!("../../tests/fixtures/fetcher/article_selector.html");
+    const AUTO: &str = include_str!("../../tests/fixtures/fetcher/article_auto.html");
+
+    #[test]
+    fn json_ld_wins_and_is_cleaned() {
+        let ex = extract(JSONLD, Some("div.cuerpo p")).unwrap();
+        assert_eq!(ex.method, Method::JsonLd);
+        assert!(ex.text.starts_with("Los Harbor City Gulls vencieron"));
+        assert!(ex.text.contains("\n\nSam Okafor fue"));
+        assert!(ex.text.contains(" Los Foxes encadenan"), "{}", ex.text);
+        assert!(!ex.text.contains("scraped from HTML"));
+    }
+
+    #[test]
+    fn selector_strips_embeds_captions_and_scripts() {
+        let ex = extract(SELECTOR, Some("div.article-body p")).unwrap();
+        assert_eq!(ex.method, Method::Selector);
+        let t = &ex.text;
+        assert!(t.starts_with("The Harbor City Gulls beat"));
+        assert!(t.contains("Sam Okafor led all scorers"));
+        assert!(t.contains("three straight\nand dropped"));
+        for bad in [
+            "43 PTS",
+            "Photo agency",
+            "tracking",
+            "Site header",
+            "Copyright",
+        ] {
+            assert!(!t.contains(bad), "'{bad}' leaked into: {t}");
+        }
+        assert_eq!(t.matches("\n\n").count(), 2, "{t}");
+    }
+
+    #[test]
+    fn selector_on_container_also_strips_embeds() {
+        let ex = extract(SELECTOR, Some("div.article-body")).unwrap();
+        assert!(!ex.text.contains("43 PTS"));
+        assert!(!ex.text.contains("tracking"));
+        assert!(ex.text.contains("Leo Brandt"));
+    }
+
+    #[test]
+    fn short_json_ld_falls_back_to_auto() {
+        let ex = extract(AUTO, None).unwrap();
+        assert_eq!(ex.method, Method::Auto);
+        assert!(ex.text.starts_with("The Harbor City Gulls"));
+        assert!(ex.text.contains("difficult road trip"));
+        for bad in ["Instagram", "Most read", "Copyright", "Too short"] {
+            assert!(!ex.text.contains(bad), "'{bad}' leaked into: {}", ex.text);
+        }
+    }
+
+    #[test]
+    fn auto_works_without_selector_on_selector_page() {
+        let ex = extract(SELECTOR, None).unwrap();
+        assert_eq!(ex.method, Method::Auto);
+        assert!(!ex.text.contains("43 PTS"));
+    }
+
+    #[test]
+    fn empty_page_is_an_error() {
+        assert!(extract("<html><body><p>Hi</p></body></html>", None).is_err());
+    }
+
+    #[test]
+    fn invalid_selector_is_an_error() {
+        let err = extract(SELECTOR, Some("div[")).unwrap_err();
+        assert!(err.to_string().contains("invalid body_selector"));
+    }
+
+    #[test]
+    fn json_ld_body_with_html() {
+        let body = "<p>".to_string()
+            + &"Primer párrafo con datos. ".repeat(10)
+            + "</p><p>"
+            + &"Segundo párrafo. ".repeat(10)
+            + "</p>";
+        let page = format!(
+            r#"<html><head><script type="application/ld+json">{}</script></head></html>"#,
+            serde_json::json!({"@type": "NewsArticle", "articleBody": body})
+        );
+        let ex = extract(&page, None).unwrap();
+        assert_eq!(ex.method, Method::JsonLd);
+        assert!(!ex.text.contains("<p>"));
+        assert_eq!(ex.text.matches("\n\n").count(), 1);
+    }
+
+    #[test]
+    fn inline_text_decodes_and_collapses() {
+        assert_eq!(
+            inline_text("<p>Sam <b>Okafor</b>\n scored &amp; won</p>"),
+            "Sam Okafor scored & won"
+        );
+    }
+}

@@ -466,6 +466,25 @@ impl Area {
                     src.name
                 ));
             }
+            if src.language.trim().is_empty() {
+                err(format!("source '{}': language must not be empty", src.name));
+            }
+            if src.max_items == 0 {
+                err(format!("source '{}': max_items must be > 0", src.name));
+            }
+            for (key, value) in [
+                ("link_selector", &src.link_selector),
+                ("body_selector", &src.body_selector),
+            ] {
+                if let Some(v) = value
+                    && let Err(e) = scraper::Selector::parse(v)
+                {
+                    err(format!(
+                        "source '{}': {key} '{v}' is not a valid CSS selector: {e}",
+                        src.name
+                    ));
+                }
+            }
         }
         errors
     }
@@ -588,11 +607,25 @@ mod tests {
     #[test]
     fn html_source_requires_link_selector() {
         let tmp = temp_repo();
-        edit(
-            &tmp.path().join("config/areas/nba/sources.toml"),
-            r#"link_selector = "article h2 a""#,
-            "",
-        );
+        add_source(tmp.path(), r#"kind = "html""#);
         assert!(load_err(tmp.path()).contains("requires link_selector"));
+    }
+
+    #[test]
+    fn detects_invalid_css_selector() {
+        let tmp = temp_repo();
+        add_source(tmp.path(), "kind = \"rss\"\nbody_selector = \"div[\"");
+        assert!(load_err(tmp.path()).contains("not a valid CSS selector"));
+    }
+
+    /// Appends an inactive source with the given extra keys to the nba area.
+    fn add_source(root: &Path, extra: &str) {
+        let path = root.join("config/areas/nba/sources.toml");
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str(&format!(
+            "\n[[sources]]\nname = \"Test source\"\nactive = false\nlanguage = \"en\"\n\
+             url = \"https://example.com/feed\"\n{extra}\n"
+        ));
+        fs::write(&path, text).unwrap();
     }
 }

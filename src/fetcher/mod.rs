@@ -1,0 +1,119 @@
+//! Fetcher (pipeline steps 1 and 5, docs/PLAN.md §1): source listings and article bodies.
+//! Persistence and dedup come in Phase 3 (`db.rs`, `dedup.rs`).
+
+pub mod extract;
+mod http;
+mod listing;
+
+pub use http::Http;
+
+use crate::config::{Area, Source, SourceKind};
+use anyhow::Result;
+use extract::Extracted;
+use jiff::Timestamp;
+
+/// One entry of a source listing (no body yet).
+#[derive(Debug, Clone)]
+pub struct Item {
+    #[expect(dead_code, reason = "stored by db.rs in Phase 3")]
+    pub source: String,
+    #[expect(dead_code, reason = "stored by db.rs in Phase 3")]
+    pub language: String,
+    pub url: String,
+    pub title: String,
+    pub summary: Option<String>,
+    pub published_at: Option<Timestamp>,
+    /// Copied from the source so the body can be extracted later without the config.
+    pub body_selector: Option<String>,
+}
+
+/// Listing result of one source; a failing source never aborts the others.
+pub struct SourceResult<'a> {
+    pub source: &'a Source,
+    pub items: Result<Vec<Item>>,
+}
+
+/// Fetches every active source of `area` concurrently (rate-limited per host by `http`).
+pub async fn fetch_area<'a>(http: &Http, area: &'a Area) -> Vec<SourceResult<'a>> {
+    let tasks = area
+        .sources
+        .iter()
+        .filter(|s| s.active)
+        .map(|source| async move {
+            SourceResult {
+                source,
+                items: fetch_source(http, source).await,
+            }
+        });
+    futures::future::join_all(tasks).await
+}
+
+pub async fn fetch_source(http: &Http, src: &Source) -> Result<Vec<Item>> {
+    let body = http.get_text(&src.url).await?;
+    match src.kind {
+        SourceKind::Rss => listing::parse_feed(src, &body),
+        SourceKind::Html => listing::parse_listing(src, &src.url, &body),
+    }
+}
+
+/// Downloads an article page and extracts its body.
+pub async fn fetch_body(http: &Http, item: &Item) -> Result<Extracted> {
+    let html = http.get_text(&item.url).await?;
+    extract::extract(&html, item.body_selector.as_deref())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::Scraping;
+    use wiremock::matchers::{method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    #[tokio::test]
+    async fn feed_then_body_end_to_end() {
+        let server = MockServer::start().await;
+        let feed = include_str!("../../tests/fixtures/fetcher/feed.rss.xml")
+            .replace("https://news.example", &server.uri());
+        let routes = [
+            (
+                "/robots.txt",
+                "User-agent: *\nDisallow: /private/\n".to_string(),
+            ),
+            ("/feed.xml", feed),
+            (
+                "/nba/2026/12/07/gulls-foxes.html",
+                include_str!("../../tests/fixtures/fetcher/article_selector.html").into(),
+            ),
+        ];
+        for (p, body) in routes {
+            Mock::given(method("GET"))
+                .and(path(p))
+                .respond_with(ResponseTemplate::new(200).set_body_string(body))
+                .mount(&server)
+                .await;
+        }
+        let http = Http::new(&Scraping {
+            user_agent: "TestBot/1.0".into(),
+            delay_between_requests_ms: 0,
+            respect_robots_txt: true,
+        })
+        .unwrap();
+        let src = Source {
+            name: "Fixture".into(),
+            active: true,
+            kind: SourceKind::Rss,
+            language: "en".into(),
+            url: format!("{}/feed.xml", server.uri()),
+            link_selector: None,
+            body_selector: Some("div.article-body p".into()),
+            max_items: 30,
+        };
+        let items = fetch_source(&http, &src).await.unwrap();
+        assert_eq!(items.len(), 3);
+        let body = fetch_body(&http, &items[0]).await.unwrap();
+        assert_eq!(body.method, extract::Method::Selector);
+        assert!(body.text.contains("Sam Okafor led all scorers"));
+        // Not mocked → 404 is reported per item, not a panic.
+        assert!(fetch_body(&http, &items[1]).await.is_err());
+    }
+}

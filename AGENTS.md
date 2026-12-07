@@ -23,6 +23,7 @@ cargo test                                   # unit tests (use real config/ + te
 cargo clippy --all-targets
 cargo run -- config check                    # validate config/, print summary
 cargo run -- write --area nba --writer recap --show-prompt   # inspect an assembled prompt
+cargo run -- fetch --area nba --dry-run --bodies 2 [--full-body]   # live listings + extracted bodies
 cargo run -- <run|fetch|evaluate|write|verify|kb> [--area <id>]   # later phases
 ```
 
@@ -32,7 +33,8 @@ cargo run -- <run|fetch|evaluate|write|verify|kb> [--area <id>]   # later phases
 | main.rs | clap CLI, dispatch | 1 |
 | config.rs | load + validate `config/global.toml` and `config/areas/*` | 1 |
 | writer.rs | prompt assembly (persona + skills + glossary + faithfulness rules + fact sheet) | 1 / 6 |
-| planned | db.rs, ollama.rs, fetcher/, dedup.rs, prefilter.rs, editor.rs, kb.rs, facts.rs, verifier.rs, output.rs | 2–8 |
+| fetcher/ | http.rs (UA, per-host rate limit, robots.txt), listing.rs (RSS/Atom, HTML links), extract.rs (body: JSON-LD → selector → auto, strips embeds) | 2 |
+| planned | db.rs, ollama.rs, dedup.rs, prefilter.rs, editor.rs, kb.rs, facts.rs, verifier.rs, output.rs | 2–8 |
 
 ## Repo layout
 `config/` (global.toml, skills/, areas/<id>/{area,sources,glossary}.toml + writers/) ·

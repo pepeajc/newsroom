@@ -447,7 +447,7 @@ Fact sheet format (JSON Schema enforced in Ollama):
 
 ## 7. Dependencies (added with `cargo add` at current versions)
 
-`tokio`, `reqwest` (json, gzip), `feed-rs`, `scraper`, a readability-style extraction crate (evaluated in Phase 2), `rusqlite` (bundled), `serde`, `serde_json`, `toml`, `chrono`, `anyhow`, `clap` (derive), `tracing` + `tracing-subscriber`, `url`, `aho-corasick`, `strsim`, `unicode-normalization`, `sha2`, `csv`.
+`tokio`, `reqwest` (json, gzip), `feed-rs`, `scraper`, `texting_robots`, `futures`, `rusqlite` (bundled), `serde`, `serde_json`, `toml`, `jiff` (ADR 006: replaces `chrono`; no readability crate), `anyhow`, `clap` (derive), `tracing` + `tracing-subscriber`, `url`, `aho-corasick`, `strsim`, `unicode-normalization`, `sha2`, `csv`.
 Tests: `insta` (snapshots) and `wiremock` (fake feeds and Ollama).
 
 ---
@@ -559,11 +559,11 @@ Each phase ends with: green tests, updated `docs/STATUS.md`, an ADR if decisions
 - [x] Prompt assembler (persona + skills + glossary + faithfulness rules); `write --show-prompt`.
 
 ### Phase 2 — Fetcher
-- [ ] Select 4–6 NBA sources (English and Spanish), checking robots.txt and paywalls.
-- [ ] RSS (`feed-rs`) and HTML (`scraper`) in parallel with per-domain rate limit, robots.txt, User-Agent.
-- [ ] Full text: CSS selector → automatic extraction → cleanup.
-- [ ] Fixtures in `tests/fixtures/`; `fetch --area nba --dry-run`.
-- [ ] `docs/notes/sources-nba.md`.
+- [x] Select 4–6 NBA sources (English and Spanish), checking robots.txt and paywalls.
+- [x] RSS (`feed-rs`) and HTML (`scraper`) in parallel with per-domain rate limit, robots.txt, User-Agent.
+- [x] Full text: JSON-LD `articleBody` → CSS selector → automatic extraction → cleanup (ADR 006).
+- [x] Fixtures in `tests/fixtures/`; `fetch --area nba --dry-run`.
+- [x] `docs/notes/sources-nba.md`.
 
 ### Phase 3 — Persistence and dedup
 - [ ] SQLite + migrations + states.
