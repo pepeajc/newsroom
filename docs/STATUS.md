@@ -39,12 +39,13 @@ _Last updated: 2026-12-07_
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
-1. Phase 5: KB card format, alias index, entity linking; cross-language story merge by shared KB entities
-   (ADR 007). Needs the KB data-source decision (see blockers).
+1. Phase 5 (NBA KB): follow `docs/notes/phase5-plan.md` step by step. Start with step 1 (terms of use of
+   NBA.com / ESPN, Wikidata policy) and ADR 009. Sources agreed: Wikidata for import, NBA.com (fallback ESPN)
+   for compare-only roster validation.
 2. Phase 6 follow-ups from ADR 005: drafts run short of `word_range` (adjust prompt or ranges);
    add `subject`/`team`/`scope` to the fact schema.
 
 ## Blockers / open questions
 - More sources (Fox Sports etc.): deferred by the user on 2026-12-07; current 5 sources are enough to start.
   Revisit after real use (see `docs/notes/sources-nba.md`).
-- Structured data source for the KB player import (Phase 5) — to decide, check terms of use.
+- KB sources agreed (2026-12-07, see `docs/notes/phase5-plan.md`); terms of use still to be read before ADR 009.

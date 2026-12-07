@@ -590,7 +590,10 @@ Each phase ends with: green tests, updated `docs/STATUS.md`, an ADR if decisions
 - [ ] Alias index (Aho-Corasick) with ambiguous aliases and nicknames.
 - [ ] Temporal graph and 1–2 hop paths.
 - [ ] `kb validate`, `kb search`, `kb import` (CSV).
-- [ ] Initial load: 30 teams + ~60 players + coaches; ADR on the data source.
+- [ ] Initial load: 30 teams + ~60 players + coaches; ADR on the data source (Wikidata, ADR 009).
+- [ ] `kb check-rosters`: compare-only validation of active rosters against NBA.com (fallback ESPN) → `_proposals/`.
+- [ ] Cross-language story merge by shared KB entities.
+Step-by-step plan: `docs/notes/phase5-plan.md`.
 
 ### Phase 6 — Facts and Writers
 - [ ] Facts agent with JSON Schema, translation and evidence checks.

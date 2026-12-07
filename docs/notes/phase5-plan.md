@@ -1,0 +1,45 @@
+# Phase 5 plan — NBA knowledge base
+
+Agreed with the user on 2026-12-07; to be executed in a new session. Design: `docs/PLAN.md` §5.
+Decisions below go into **ADR 009** (KB data sources) once the terms of use are checked (step 1).
+
+## Data sources (agreed)
+- **Import: Wikidata** (CC0, official SPARQL endpoint / dumps, no scraping). Gives name, en/es labels and
+  aliases, birth date, nationality, position, teams with start/end dates, NBA.com and Basketball-Reference ids.
+  Weak point: current team can lag after a trade.
+- **Validation of active rosters: NBA.com (primary), ESPN (fallback).** Compare only — never copy data into
+  cards, never edit cards. Checked 2026-12-07 with our UA:
+  - NBA.com `https://www.nba.com/team/<team_id>/<slug>` → 200; robots.txt allows `/team/` (disallows `/api/`,
+    `/stats/events/`, `/<team>/node/`). Roster in the page's `__NEXT_DATA__` JSON (`"roster":[…]`), accented
+    names ("Luka Dončić"). Earlier 403s were on other paths.
+  - ESPN `https://www.espn.com/nba/team/roster/_/name/<abbr>` → 200; robots.txt allows it. Roster in embedded
+    JSON (`"athletes":[…]`), unaccented names.
+- Rejected: Basketball-Reference (terms restrict automated extraction/reuse), stats.nba.com API (undocumented,
+  `/api/` disallowed), ESPN hidden JSON API (no clear licence), Wikipedia text (CC BY-SA), Kaggle (mixed
+  licences, stale). balldontlie (free API key) kept as an option if Wikidata's current team is too stale.
+- The Claude-in-Chrome extension is not part of the pipeline (needs the user's browser and presence); at most
+  for one-off manual checks.
+
+## Steps
+1. **Terms of use**: read NBA.com and ESPN terms (web fetch) for the compare-only use; confirm Wikidata CC0 /
+   query service usage policy (UA, rate). If one site forbids it, keep the other. Write ADR 009.
+2. **Card format + `src/kb.rs`**: parse `+++` TOML front matter (`deny_unknown_fields`), kinds team / player /
+   coach, relations with `since`/`until`, `kb/relations.toml` kinds and inverses. Team cards get optional
+   `roster_url` (validation only). Fixtures in `tests/fixtures/kb/`.
+3. **`kb validate`**: unique ids, relation targets exist, alias duplicated across cards, overlapping validity
+   (a player on two teams at once), unknown relation kinds.
+4. **Alias index** (Aho-Corasick, `dedup::fold`, whole words): name + aliases + nicknames; ambiguous aliases
+   only with context. **`kb search "<text>"`** prints entities and 1–2 hop relations valid on a date.
+5. **Teams**: 30 cards (generated skeleton + manual review of aliases in es/en, ambiguous ones like "LA").
+   Coaches: 30, by hand or from Wikidata.
+6. **Import**: `scripts/kb/wikidata_players.py` (SPARQL → CSV, polite UA, one query) and
+   `kb import --area nba <file.csv>` → cards (never overwrites a reviewed card; writes new ones, reports
+   diffs). Start with ~60 prominent players (+ every Spanish player), then grow. Manual review of nicknames.
+7. **`kb check-rosters --area nba`**: fetch the 30 roster pages through the fetcher (robots.txt, per-host rate
+   limit), extract names via area config (e.g. `[kb.roster_check]`: JSON location + name field per source,
+   no NBA in src/), match with fold + aliases, report to `kb/_proposals/nba/rosters-<date>.md`:
+   team mismatch, roster player without card, card active on a team that no longer lists them.
+   Later: weekly inside `run` (Phase 8).
+8. **Cross-language story merge** by shared KB entities (ADR 007 follow-up) and re-run the editor eval
+   (`docs/notes/editor-eval.md`): the Ayesha Curry second-hand item should now group with the ESPN report.
+9. Tests, clippy, PLAN §5 / STATUS / AGENTS module map, commit.
