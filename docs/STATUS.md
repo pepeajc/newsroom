@@ -18,10 +18,11 @@ _Last updated: 2026-12-07_
 - `config.rs`: loads `global.toml` + every `config/areas/<id>/` (skips `_*`), strict TOML, cross-file validation.
 - NBA area: 8 categories, 4 writers (recap, analyst, market, explainer), glossary, real sources (see Phase 2 below).
 - `_template` area, shared skills, `system_prompts/faithfulness_rules.md`, `kb/relations.toml`.
-- Phase 2: 4 active NBA sources (Mundo Deportivo, Marca, ESPN, Yahoo; AS rejected) in `sources.toml`;
+- Phase 2: 5 active NBA sources (Mundo Deportivo, Marca, ESPN, Yahoo, Sports Illustrated; rejected ones with
+  reasons in `docs/notes/sources-nba.md`) in `sources.toml`; optional `url_contains` filter for site-wide feeds;
   `src/fetcher/` (per-host rate limit, robots.txt, RSS/Atom/HTML listings, body extraction JSON-LD → selector →
-  auto with embed stripping; ADR 006). `fetch --area nba --dry-run [--bodies N] [--full-body]` works on all 4.
-- 29 tests green (synthetic fixtures in `tests/fixtures/fetcher/`, wiremock), clippy clean.
+  auto with embed stripping; ADR 006). `fetch --area nba --dry-run [--bodies N] [--full-body]` works on all 5.
+- 31 tests green (synthetic fixtures in `tests/fixtures/fetcher/`, wiremock), clippy clean.
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
@@ -32,4 +33,7 @@ _Last updated: 2026-12-07_
    add `subject`/`team`/`scope` to the fact schema.
 
 ## Blockers / open questions
+- Fox Sports NBA: only working feed is the `api.foxsports.com/v2/content/optimized-rss?partnerKey=…&tags=fs/nba`
+  URL advertised in the section page's `<link rel="alternate">`. Waiting for the user's OK to use it
+  (articles have a clean JSON-LD `articleBody`).
 - Structured data source for the KB player import (Phase 5) — to decide, check terms of use.

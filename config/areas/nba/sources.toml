@@ -34,3 +34,13 @@ language = "en"
 url = "https://sports.yahoo.com/nba/rss/"
 body_selector = "div.content-body > p, div.content-body > h2"   # direct children only: nested h2 = gallery/video modules
 max_items = 30
+
+[[sources]]
+name = "Sports Illustrated NBA"
+active = true
+kind = "rss"
+language = "en"
+url = "https://www.si.com/feed"         # site-wide (~90 items, all sports); no NBA-only feed exists
+url_contains = "/nba/"                  # ~15 NBA items per fetch
+body_selector = "div.article-content p, div.article-content h2"   # no JSON-LD articleBody
+max_items = 30

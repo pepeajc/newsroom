@@ -258,6 +258,7 @@ kind = "rss"
 language = "en"
 url = "https://example.com/nba/feed/"   # the feed URL, not the homepage
 body_selector = "div.article-body p"    # optional; automatic extraction if missing
+url_contains = "/nba/"                  # optional; keep only matching URLs (site-wide feeds)
 max_items = 30
 
 [[sources]]

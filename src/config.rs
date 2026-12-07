@@ -158,6 +158,8 @@ pub struct Source {
     pub url: String,
     pub link_selector: Option<String>,
     pub body_selector: Option<String>,
+    /// Keep only items whose URL contains this substring (e.g. a site-wide feed filtered to `/nba/`).
+    pub url_contains: Option<String>,
     #[serde(default = "default_max_items")]
     pub max_items: usize,
 }
@@ -472,6 +474,16 @@ impl Area {
             if src.max_items == 0 {
                 err(format!("source '{}': max_items must be > 0", src.name));
             }
+            if src
+                .url_contains
+                .as_deref()
+                .is_some_and(|f| f.trim().is_empty())
+            {
+                err(format!(
+                    "source '{}': url_contains must not be empty",
+                    src.name
+                ));
+            }
             for (key, value) in [
                 ("link_selector", &src.link_selector),
                 ("body_selector", &src.body_selector),
@@ -616,6 +628,13 @@ mod tests {
         let tmp = temp_repo();
         add_source(tmp.path(), "kind = \"rss\"\nbody_selector = \"div[\"");
         assert!(load_err(tmp.path()).contains("not a valid CSS selector"));
+    }
+
+    #[test]
+    fn rejects_empty_url_contains() {
+        let tmp = temp_repo();
+        add_source(tmp.path(), "kind = \"rss\"\nurl_contains = \" \"");
+        assert!(load_err(tmp.path()).contains("url_contains must not be empty"));
     }
 
     /// Appends an inactive source with the given extra keys to the nba area.

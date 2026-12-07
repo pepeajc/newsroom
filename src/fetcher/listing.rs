@@ -27,7 +27,8 @@ pub fn parse_feed(src: &Source, body: &str) -> Result<Vec<Item>> {
                 .or(e.links.first())?;
             let url = link.href.trim().to_string();
             let title = inline_text(&e.title?.content);
-            if url.is_empty() || title.is_empty() || !seen.insert(url.clone()) {
+            if url.is_empty() || title.is_empty() || !wanted(src, &url) || !seen.insert(url.clone())
+            {
                 return None;
             }
             let summary = e
@@ -65,7 +66,10 @@ pub fn parse_listing(src: &Source, page_url: &str, body: &str) -> Result<Vec<Ite
                 .split_whitespace()
                 .collect::<Vec<_>>()
                 .join(" ");
-            if title.is_empty() || !matches!(url.scheme(), "http" | "https") {
+            if title.is_empty()
+                || !matches!(url.scheme(), "http" | "https")
+                || !wanted(src, url.as_str())
+            {
                 return None;
             }
             seen.insert(url.to_string())
@@ -74,6 +78,11 @@ pub fn parse_listing(src: &Source, page_url: &str, body: &str) -> Result<Vec<Ite
         .take(src.max_items)
         .collect();
     Ok(items)
+}
+
+/// Applies the source's optional `url_contains` filter.
+fn wanted(src: &Source, url: &str) -> bool {
+    src.url_contains.as_deref().is_none_or(|f| url.contains(f))
 }
 
 fn item(
@@ -108,6 +117,7 @@ mod tests {
             url: "https://news.example/nba/".into(),
             link_selector: Some("article h2 a".into()),
             body_selector: None,
+            url_contains: None,
             max_items,
         }
     }
@@ -151,6 +161,22 @@ mod tests {
             parse_feed(&source(SourceKind::Rss, 2), RSS).unwrap().len(),
             2
         );
+    }
+
+    #[test]
+    fn url_contains_filters_before_max_items() {
+        let mut src = source(SourceKind::Rss, 1);
+        src.url_contains = Some("/12/06/".into());
+        let items = parse_feed(&src, RSS).unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            items[0].url,
+            "https://news.example/nba/2026/12/06/foxes-sign.html"
+        );
+        let mut src = source(SourceKind::Html, 30);
+        src.url_contains = Some("/12/07/".into());
+        let items = parse_listing(&src, "https://news.example/nba/", LISTING).unwrap();
+        assert_eq!(items.len(), 1);
     }
 
     #[test]
