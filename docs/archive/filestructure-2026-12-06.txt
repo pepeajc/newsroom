@@ -1,0 +1,106 @@
+# Repo file tree at the end of Phase 1 (2026-12-06), kept as a baseline for a retrospective.
+
+|-- .claude
+    |-- commands
+        |-- wrap-up.md
+|-- .gitignore
+|-- .opencode
+    |-- commands
+        |-- wrap-up.md
+|-- AGENTS.md
+|-- Cargo.lock
+|-- Cargo.toml
+|-- CLAUDE.md
+|-- config
+    |-- areas
+        |-- _template
+            |-- area.toml
+            |-- glossary.toml
+            |-- sources.toml
+            |-- writers
+                |-- profiles.toml
+                |-- prompts
+                    |-- generalist.md
+                |-- skills
+                    |-- .gitkeep
+        |-- nba
+            |-- area.toml
+            |-- glossary.toml
+            |-- sources.toml
+            |-- writers
+                |-- profiles.toml
+                |-- prompts
+                    |-- analyst.md
+                    |-- explainer.md
+                    |-- market.md
+                    |-- recap.md
+                |-- skills
+                    |-- game_recap.md
+                    |-- stats_table.md
+    |-- global.toml
+    |-- skills
+        |-- absolute_dates.md
+        |-- rigorous_tone.md
+        |-- seo_blog_structure.md
+        |-- source_attribution.md
+|-- docs
+    |-- archive
+        |-- plan-v1-es.md
+    |-- decisions
+        |-- 000-template.md
+        |-- 001-strict-grounding-fact-sheet.md
+        |-- 002-multi-area-by-configuration.md
+        |-- 003-english-repo-spanish-output.md
+        |-- 004-agent-instructions-for-claude-code-and-opencode.md
+        |-- 005-models-and-fact-sheet-rules.md
+        |-- 006-fetcher-design.md
+    |-- notes
+        |-- benchmarks.md
+        |-- dev-environment.md
+        |-- new-area.md
+        |-- ollama.md
+        |-- sources-nba.md
+    |-- PLAN.md
+    |-- STATUS.md
+|-- kb
+    |-- _proposals
+        |-- .gitkeep
+    |-- common
+        |-- .gitkeep
+    |-- nba
+        |-- coaches
+            |-- .gitkeep
+        |-- executives
+            |-- .gitkeep
+        |-- players
+            |-- .gitkeep
+        |-- teams
+            |-- .gitkeep
+    |-- README.md
+    |-- relations.toml
+|-- LICENSE
+|-- README.md
+|-- scripts
+    |-- bench
+        |-- bench.py
+|-- src
+    |-- config.rs
+    |-- fetcher
+        |-- extract.rs
+        |-- http.rs
+        |-- listing.rs
+        |-- mod.rs
+    |-- main.rs
+    |-- writer.rs
+|-- system_prompts
+    |-- faithfulness_rules.md
+|-- tests
+    |-- fixtures
+        |-- .gitkeep
+        |-- fetcher
+            |-- article_auto.html
+            |-- article_jsonld.html
+            |-- article_selector.html
+            |-- feed.atom.xml
+            |-- feed.rss.xml
+            |-- listing.html
