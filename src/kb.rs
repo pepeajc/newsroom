@@ -340,7 +340,7 @@ pub struct Issue {
     pub message: String,
 }
 
-fn is_slug(s: &str) -> bool {
+pub(crate) fn is_slug(s: &str) -> bool {
     !s.is_empty()
         && s.split('-').all(|p| {
             !p.is_empty()
@@ -356,7 +356,7 @@ fn is_acronym(term: &str) -> bool {
 }
 
 /// Lookup key of a term: accent-free, and lowercase unless it is an acronym.
-fn term_key(term: &str) -> String {
+pub(crate) fn term_key(term: &str) -> String {
     let t = strip_accents(term.trim());
     if is_acronym(&t) { t } else { t.to_lowercase() }
 }

@@ -34,7 +34,14 @@ MEM, MIL, NOP, ORL, POR, SAC, WAS). The user decided to take **only the current 
 NBA.com team page (`HEADCOACH` / `coaches` in the page data) for all 30 coach cards, cited per card as
 `[source: NBA.com team page <url>, checked <date>]`. Everything else on a coach card (Wikidata id, nationality,
 birth date, start date) still comes from Wikidata; when Wikidata's coach differs from NBA.com, `since` is left
-empty rather than guessed. Rosters (players) stay compare-only as above.
+empty rather than guessed.
+
+## Amendment 2026-12-08 (2) — current player team from NBA.com rosters
+Wikidata cannot give a player's current team (P54 stints often have no end date). The user decided that the
+**current team of each player** (`plays_for`, no `since`) is taken from the NBA.com roster on each team page,
+cited as `[source: NBA.com roster page <url>, checked <date>]`; identity fields still come from Wikidata.
+This replaces "rosters stay compare-only" for the initial load; later changes (trades) are still only
+reported by the roster check, never applied automatically. Details: ADR 011.
 
 ## Alternatives considered
 - Basketball-Reference: terms restrict automated extraction and reuse.

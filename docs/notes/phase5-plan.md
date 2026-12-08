@@ -38,11 +38,13 @@ matching: **ADR 010**. Progress: steps 1–5 done (2026-12-08).
    other fields from Wikidata; common surnames ambiguous. Sean Sweeney has no reliable Wikidata item.
    Known gap: two ambiguous terms for the same single entity ("Bucks de Jenkins", "Spurs … San Antonio") do not
    support each other; player cards will add most of the missing context.
-6. **Import**: `scripts/kb/wikidata_players.py` (SPARQL → CSV, one query; Wikimedia UA policy needs a contact
-   URL/e-mail in the UA → use the repo URL `https://github.com/pepeajc/newsroom` (agreed 2026-12-08, same as
-   Cargo.toml `repository`); no e-mail) and
-   `kb import --area nba <file.csv>` → cards (never overwrites a reviewed card; writes new ones, reports
-   diffs). Start with ~60 prominent players (+ every Spanish player), then grow. Manual review of nicknames.
+6. ✅ **Import** (done 2026-12-08, ADR 011): `scripts/kb/nba_players.py` reads the 30 NBA.com rosters
+   (`roster_url`) and joins Wikidata on the NBA.com player id (P3647) → `data/kb-import/nba-players-<date>.json`;
+   `kb import --area nba <file.json> [--dry-run]` writes new cards, never edits existing ones, reports diffs,
+   shared aliases and review notes to `kb/_proposals/nba/import-<date>.md`. All 525 current players imported
+   (all matched on Wikidata). JSON instead of CSV (lists map 1:1 to cards). Surnames always ambiguous.
+   Pending by hand: nicknames/acronyms listed in the report (Greek Freak, Wemby, SGA, KAT…), 3 conflicting
+   birth dates, ~220 cards without position.
 7. **`kb check-rosters --area nba`**: fetch the 30 roster pages through the fetcher (robots.txt, per-host rate
    limit), extract names via area config (e.g. `[kb.roster_check]`: JSON location + name field per source,
    no NBA in src/), match with fold + aliases, report to `kb/_proposals/nba/rosters-<date>.md`:

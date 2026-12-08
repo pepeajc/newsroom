@@ -6,6 +6,7 @@ mod dedup;
 mod editor;
 mod fetcher;
 mod kb;
+mod kb_import;
 mod ollama;
 mod prefilter;
 mod writer;
@@ -107,10 +108,14 @@ enum KbCommand {
         #[arg(long)]
         date: Option<String>,
     },
+    /// Create cards from a JSON import file (ADR 011). Never edits existing cards.
     Import {
         file: PathBuf,
         #[arg(long)]
         area: String,
+        /// Print the report without writing cards.
+        #[arg(long)]
+        dry_run: bool,
     },
     Proposals {
         #[arg(long)]
@@ -185,6 +190,14 @@ fn main() -> Result<()> {
         Command::Kb {
             command: KbCommand::Search { text, area, date },
         } => kb_search(&cfg, area.as_deref(), &text, date.as_deref()),
+        Command::Kb {
+            command:
+                KbCommand::Import {
+                    file,
+                    area,
+                    dry_run,
+                },
+        } => kb_import(&cfg, &area, &file, dry_run),
         Command::Kb { .. } => not_yet(5),
     }
 }
@@ -373,6 +386,15 @@ fn kb_validate(cfg: &Config, area: Option<&str>) -> Result<()> {
         bail!("{errors} KB error(s)");
     }
     println!("KB OK");
+    Ok(())
+}
+
+fn kb_import(cfg: &Config, area: &str, file: &std::path::Path, dry_run: bool) -> Result<()> {
+    let area = cfg.area(area)?;
+    let today = jiff::ZonedDateTime::now().date();
+    if kb_import::run(&cfg.root, area.id(), file, today, dry_run)?.is_some() {
+        kb_validate(cfg, Some(area.id()))?;
+    }
     Ok(())
 }
 

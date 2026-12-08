@@ -3,11 +3,11 @@
 _Last updated: 2026-12-08_
 
 ## Current phase
-**Phases 0–4: DONE. Phase 5 (NBA knowledge base): steps 1–5 of `docs/notes/phase5-plan.md` done** (ADRs 009, 010,
-`src/kb.rs`, `kb validate`, `kb search`; 30 team + 30 coach cards in `kb/nba/`). Next: player import (step 6).
+**Phases 0–4: DONE. Phase 5 (NBA knowledge base): steps 1–6 of `docs/notes/phase5-plan.md` done** (ADRs 009–011,
+`src/kb.rs`, `src/kb_import.rs`; 30 team + 30 coach + 525 player cards in `kb/nba/`). Next: `kb check-rosters` (step 7).
 
 ## Done
-- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–010.
+- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–011.
 - GPU + Ollama ready: kernel 7.0.0-44, NVIDIA 580.196.07, Ollama 0.40.21 detects the P1000 via cuda_v12
   (see `docs/notes/ollama.md`).
 - Phase 0 benchmark (`docs/notes/benchmarks.md`, harness `scripts/bench/bench.py`): models chosen in ADR 005 —
@@ -45,16 +45,22 @@ _Last updated: 2026-12-08_
 - Phase 5 step 5: 30 team cards (Wikidata ids, es/en aliases, ambiguous cities/codes/common-word nicknames,
   NBA.com `roster_url`) and 30 head-coach cards (names from NBA.com per ADR 009 amendment, rest from Wikidata;
   9 without `since`). `kb validate --area nba` clean.
-- 61 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
+- Phase 5 step 6 (ADR 011, ADR 009 amendment 2): `scripts/kb/nba_players.py` (NBA.com rosters for the current
+  team + Wikidata identity joined on the NBA.com player id) → JSON; `kb import --area <id> <file> [--dry-run]`
+  creates cards, never edits existing ones, makes shared aliases ambiguous, reports to
+  `kb/_proposals/<area>/import-<date>.md`. 525 player cards imported, `kb validate` clean, re-import is a no-op.
+- 64 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
-1. Phase 5 step 6: `scripts/kb/wikidata_players.py` + `kb import` (UA contact = the repo URL
-   `https://github.com/pepeajc/newsroom`, agreed 2026-12-08), then 7, 8 of `docs/notes/phase5-plan.md`.
-   Open idea: let two different ambiguous terms with the same single candidate confirm each other (ADR 010).
+1. Phase 5 step 7 (`kb check-rosters`), then 8 of `docs/notes/phase5-plan.md`. By hand: nicknames/acronyms
+   from `kb/_proposals/nba/import-2026-12-08.md` (Greek Freak, Wemby, SGA, KAT…).
+   Open idea: let two different ambiguous terms with the same single candidate confirm each other (ADR 010);
+   headlines with a bare surname ("Wembanyama domina en San Antonio") stay unresolved until then.
 2. Phase 6 follow-ups from ADR 005: drafts run short of `word_range` (adjust prompt or ranges);
    add `subject`/`team`/`scope` to the fact schema.
 
 ## Blockers / open questions
+- Player cards hold NBA.com-derived team membership: keep the repo private, or re-source before publishing (ADR 011).
 - More sources (Fox Sports etc.): deferred by the user on 2026-12-07; current 5 sources are enough to start.
   Revisit after real use (see `docs/notes/sources-nba.md`).

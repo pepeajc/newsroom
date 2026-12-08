@@ -404,7 +404,7 @@ until = "2025-02-06"
 ### Initial NBA load (Phase 5)
 Hand-writing ~30 teams and ~450 players is not viable. Plan:
 - **Teams (30)**: generated template + manual review.
-- **Players**: `kb import --area nba <file.csv>` generates cards from a CSV (name, aliases, team, position, nationality, draft date…). The structured data source (and its terms of use) is decided in an ADR. Start with the ~60 most prominent players and grow.
+- **Players**: `scripts/kb/nba_players.py` (NBA.com rosters + Wikidata identity) writes a JSON file; `kb import --area nba <file.json>` generates cards from it and never edits existing ones (ADRs 009, 011). Every current roster is imported (525 players on 2026-12-08).
 - Nicknames and ambiguous aliases are reviewed by hand: they drive precision the most.
 
 ### Maintenance
@@ -590,8 +590,8 @@ Each phase ends with: green tests, updated `docs/STATUS.md`, an ADR if decisions
 - [x] Card format, `relations.toml`, relations with validity (ADR 010).
 - [x] Alias index (Aho-Corasick) with ambiguous aliases and nicknames.
 - [x] Temporal graph and 1–2 hop paths.
-- [ ] `kb validate`, `kb search` (done), `kb import` (CSV).
-- [ ] Initial load: 30 teams + ~60 players + coaches; ADR on the data source (Wikidata, ADR 009).
+- [x] `kb validate`, `kb search`, `kb import` (JSON, ADR 011).
+- [x] Initial load: 30 teams + 525 players + 30 coaches (ADRs 009, 011).
 - [ ] `kb check-rosters`: compare-only validation of active rosters against NBA.com → `_proposals/` (ESPN dropped: Disney terms forbid automated access, ADR 009).
 - [ ] Cross-language story merge by shared KB entities.
 Step-by-step plan: `docs/notes/phase5-plan.md`.

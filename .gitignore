@@ -5,3 +5,4 @@
 *.db-journal
 .env
 .claude/settings.local.json
+filestructure.txt
