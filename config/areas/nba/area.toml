@@ -57,3 +57,20 @@ Second-hand versions of a story (a relative's social-media post, a TV clip) scor
 Events older than a week are not news.
 Our readers are Spanish: Spanish players in the NBA and the NBA–Europe relationship are of special interest.
 """
+
+# `kb check-rosters` (ADR 009, ADR 012): compare-only check of each team card's `roster_url`.
+# NBA.com only: adding a host requires reading its terms first (ADR 009).
+[kb.roster_check]
+allowed_hosts = ["www.nba.com"]
+json_selector = "script#__NEXT_DATA__"
+
+[[kb.roster_check.lists]]
+relation = "plays_for"
+pointer = "/props/pageProps/team/roster"
+name_field = "PLAYER"
+
+[[kb.roster_check.lists]]
+relation = "coaches"
+pointer = "/props/pageProps/team/coaches"
+name_field = "COACH_NAME"
+filter = { COACH_TYPE = ["Head Coach", "Interim Head Coach"] }

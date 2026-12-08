@@ -25,3 +25,14 @@ priority_topics = []
 ignore_topics = ["Clickbait", "Advertorials"]
 rumours = "attributed_only"
 editor_instructions = ""
+
+# Optional: `kb check-rosters` (ADR 012). Team cards need `roster_url`; read the site's terms first (ADR 009).
+# [kb.roster_check]
+# allowed_hosts = ["www.example.com"]
+# json_selector = "script#__NEXT_DATA__"   # element whose text is the page's JSON
+#
+# [[kb.roster_check.lists]]
+# relation = "plays_for"                   # kind from kb/relations.toml
+# pointer = "/props/pageProps/team/roster" # JSON Pointer to the array
+# name_field = "PLAYER"
+# filter = { STATUS = ["active"] }         # optional: keep entries whose field is one of the values

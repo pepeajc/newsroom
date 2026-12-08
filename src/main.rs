@@ -7,6 +7,7 @@ mod editor;
 mod fetcher;
 mod kb;
 mod kb_import;
+mod kb_rosters;
 mod ollama;
 mod prefilter;
 mod writer;
@@ -117,6 +118,12 @@ enum KbCommand {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Compare the KB with each team card's public roster page (ADR 012). Writes a report to
+    /// kb/_proposals/<area>/; never edits cards.
+    CheckRosters {
+        #[arg(long)]
+        area: String,
+    },
     Proposals {
         #[arg(long)]
         area: Option<String>,
@@ -198,6 +205,9 @@ fn main() -> Result<()> {
                     dry_run,
                 },
         } => kb_import(&cfg, &area, &file, dry_run),
+        Command::Kb {
+            command: KbCommand::CheckRosters { area },
+        } => kb_check_rosters(&cfg, &area),
         Command::Kb { .. } => not_yet(5),
     }
 }
@@ -395,6 +405,23 @@ fn kb_import(cfg: &Config, area: &str, file: &std::path::Path, dry_run: bool) ->
     if kb_import::run(&cfg.root, area.id(), file, today, dry_run)?.is_some() {
         kb_validate(cfg, Some(area.id()))?;
     }
+    Ok(())
+}
+
+fn kb_check_rosters(cfg: &Config, area: &str) -> Result<()> {
+    let area = cfg.area(area)?;
+    let Some(rc) = &area.settings.kb.roster_check else {
+        bail!("area '{}' has no [kb.roster_check] in area.toml", area.id());
+    };
+    let http = fetcher::Http::new(&cfg.global.scraping)?;
+    let today = jiff::ZonedDateTime::now().date();
+    tokio::runtime::Runtime::new()?.block_on(kb_rosters::run(
+        &cfg.root,
+        area.id(),
+        rc,
+        &http,
+        today,
+    ))?;
     Ok(())
 }
 

@@ -1,7 +1,7 @@
 # Phase 5 plan — NBA knowledge base
 
 Agreed with the user on 2026-12-07. Design: `docs/PLAN.md` §5. Data sources: **ADR 009**; card format and
-matching: **ADR 010**. Progress: steps 1–5 done (2026-12-08).
+matching: **ADR 010**. Progress: steps 1–7 done (2026-12-08).
 
 ## Data sources (agreed)
 - **Import: Wikidata** (CC0, official SPARQL endpoint / dumps, no scraping). Gives name, en/es labels and
@@ -45,11 +45,14 @@ matching: **ADR 010**. Progress: steps 1–5 done (2026-12-08).
    (all matched on Wikidata). JSON instead of CSV (lists map 1:1 to cards). Surnames always ambiguous.
    Pending by hand: nicknames/acronyms listed in the report (Greek Freak, Wemby, SGA, KAT…), 3 conflicting
    birth dates, ~220 cards without position.
-7. **`kb check-rosters --area nba`**: fetch the 30 roster pages through the fetcher (robots.txt, per-host rate
+7. ✅ **`kb check-rosters --area nba`** (done 2026-12-08, ADR 012): fetch the 30 roster pages through the fetcher (robots.txt, per-host rate
    limit), extract names via area config (e.g. `[kb.roster_check]`: JSON location + name field per source,
    no NBA in src/), match with fold + aliases, report to `kb/_proposals/nba/rosters-<date>.md`:
    team mismatch, roster player without card, card active on a team that no longer lists them.
    Later: weekly inside `run` (Phase 8).
+   Done as `[kb.roster_check]` in `area.toml` (allowed hosts, JSON selector, lists with JSON Pointer, name
+   field, value filter, relation). First run: 30/30 pages, 525 players + 30 head coaches, no differences
+   (interim head coaches need `Interim Head Coach` in the filter).
 8. **Cross-language story merge** by shared KB entities (ADR 007 follow-up) and re-run the editor eval
    (`docs/notes/editor-eval.md`): the Ayesha Curry second-hand item should now group with the ESPN report.
 9. Tests, clippy, PLAN §5 / STATUS / AGENTS module map, commit.

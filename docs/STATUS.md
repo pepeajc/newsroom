@@ -3,11 +3,12 @@
 _Last updated: 2026-12-08_
 
 ## Current phase
-**Phases 0–4: DONE. Phase 5 (NBA knowledge base): steps 1–6 of `docs/notes/phase5-plan.md` done** (ADRs 009–011,
-`src/kb.rs`, `src/kb_import.rs`; 30 team + 30 coach + 525 player cards in `kb/nba/`). Next: `kb check-rosters` (step 7).
+**Phases 0–4: DONE. Phase 5 (NBA knowledge base): steps 1–7 of `docs/notes/phase5-plan.md` done** (ADRs 009–012,
+`src/kb.rs`, `src/kb_import.rs`, `src/kb_rosters.rs`; 30 team + 30 coach + 525 player cards in `kb/nba/`).
+Next: cross-language story merge by KB entities (step 8).
 
 ## Done
-- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–011.
+- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–012.
 - GPU + Ollama ready: kernel 7.0.0-44, NVIDIA 580.196.07, Ollama 0.40.21 detects the P1000 via cuda_v12
   (see `docs/notes/ollama.md`).
 - Phase 0 benchmark (`docs/notes/benchmarks.md`, harness `scripts/bench/bench.py`): models chosen in ADR 005 —
@@ -49,11 +50,16 @@ _Last updated: 2026-12-08_
   team + Wikidata identity joined on the NBA.com player id) → JSON; `kb import --area <id> <file> [--dry-run]`
   creates cards, never edits existing ones, makes shared aliases ambiguous, reports to
   `kb/_proposals/<area>/import-<date>.md`. 525 player cards imported, `kb validate` clean, re-import is a no-op.
-- 64 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
+- Phase 5 step 7 (ADR 012): `kb check-rosters --area <id>` (`src/kb_rosters.rs`) reads each team card's
+  `roster_url` through the fetcher, extracts names as configured in `[kb.roster_check]` (`area.toml`: allowed
+  hosts, JSON selector, lists with JSON Pointer / name field / value filter / relation), matches them against
+  card names and aliases and writes `kb/_proposals/<area>/rosters-<date>.md` (team mismatch, no card, several
+  cards, current on card but not listed, pages not checked). Compare-only. First run: 30/30 pages, no differences.
+- 70 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
-1. Phase 5 step 7 (`kb check-rosters`), then 8 of `docs/notes/phase5-plan.md`. By hand: nicknames/acronyms
+1. Phase 5 step 8 of `docs/notes/phase5-plan.md` (cross-language story merge by KB entities + editor eval re-run), then 9. By hand: nicknames/acronyms
    from `kb/_proposals/nba/import-2026-12-08.md` (Greek Freak, Wemby, SGA, KAT…).
    Open idea: let two different ambiguous terms with the same single candidate confirm each other (ADR 010);
    headlines with a bare surname ("Wembanyama domina en San Antonio") stay unresolved until then.

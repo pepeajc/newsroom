@@ -86,6 +86,42 @@ pub struct AreaSettings {
     /// category -> writers allowed to cover it
     pub routing: BTreeMap<String, Vec<String>>,
     pub selection: Selection,
+    /// KB tools for this area (optional).
+    #[serde(default)]
+    pub kb: AreaKb,
+}
+
+#[derive(Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct AreaKb {
+    pub roster_check: Option<RosterCheck>,
+}
+
+/// `kb check-rosters` (ADR 009, ADR 012): read the names listed on each team card's `roster_url`
+/// and compare them with the cards. Compare-only: nothing is copied into cards.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RosterCheck {
+    /// Hosts a `roster_url` may point to. Adding one requires reading its terms first (ADR 009).
+    pub allowed_hosts: Vec<String>,
+    /// CSS selector of the element whose text is the page's JSON data (e.g. `script#__NEXT_DATA__`).
+    pub json_selector: String,
+    pub lists: Vec<RosterList>,
+}
+
+/// One list of people on the page and the relation that should link them to the team.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RosterList {
+    /// Relation kind from `kb/relations.toml` (subject = person, object = team).
+    pub relation: String,
+    /// JSON Pointer (RFC 6901) to the array of entries.
+    pub pointer: String,
+    /// Field of each entry holding the person's name.
+    pub name_field: String,
+    /// Keep only entries whose field equals one of the values (e.g. coach types).
+    #[serde(default)]
+    pub filter: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -306,11 +342,39 @@ impl Config {
         for area in &self.areas {
             errors.extend(area.validate(&common));
         }
+        errors.extend(self.validate_roster_relations());
         if errors.is_empty() {
             Ok(())
         } else {
             bail!("invalid configuration:\n  - {}", errors.join("\n  - "))
         }
+    }
+}
+
+impl Config {
+    /// Cross-file rule: every `kb.roster_check` relation is a kind in `kb/relations.toml`.
+    fn validate_roster_relations(&self) -> Vec<String> {
+        let lists: Vec<(&str, &str)> = self
+            .areas
+            .iter()
+            .filter_map(|a| a.settings.kb.roster_check.as_ref().map(|rc| (a.id(), rc)))
+            .flat_map(|(id, rc)| rc.lists.iter().map(move |l| (id, l.relation.as_str())))
+            .collect();
+        if lists.is_empty() {
+            return Vec::new();
+        }
+        let path = self.root.join("kb").join("relations.toml");
+        let kinds: toml::Table = match read_toml(&path) {
+            Ok(k) => k,
+            Err(e) => return vec![format!("kb.roster_check needs {}: {e:#}", path.display())],
+        };
+        lists
+            .into_iter()
+            .filter(|(_, rel)| !kinds.contains_key(*rel))
+            .map(|(id, rel)| {
+                format!("area '{id}': kb.roster_check relation '{rel}' is not in kb/relations.toml")
+            })
+            .collect()
     }
 }
 
@@ -508,6 +572,38 @@ impl Area {
                 }
             }
         }
+        if let Some(rc) = &s.kb.roster_check {
+            if rc.allowed_hosts.is_empty() {
+                err("kb.roster_check.allowed_hosts must not be empty".into());
+            }
+            if let Err(e) = scraper::Selector::parse(&rc.json_selector) {
+                err(format!(
+                    "kb.roster_check.json_selector '{}' is not a valid CSS selector: {e}",
+                    rc.json_selector
+                ));
+            }
+            if rc.lists.is_empty() {
+                err("kb.roster_check.lists must not be empty".into());
+            }
+            let mut relations = HashSet::new();
+            for l in &rc.lists {
+                if !relations.insert(l.relation.as_str()) {
+                    err(format!(
+                        "kb.roster_check.lists: relation '{}' is listed twice",
+                        l.relation
+                    ));
+                }
+                if !l.pointer.is_empty() && !l.pointer.starts_with('/') {
+                    err(format!(
+                        "kb.roster_check.lists: pointer '{}' must be empty or start with '/'",
+                        l.pointer
+                    ));
+                }
+                if l.name_field.trim().is_empty() {
+                    err("kb.roster_check.lists: name_field must not be empty".into());
+                }
+            }
+        }
         errors
     }
 }
@@ -556,6 +652,12 @@ mod tests {
     fn temp_repo() -> tempfile::TempDir {
         let tmp = tempfile::tempdir().unwrap();
         copy_dir(&repo_root().join("config"), &tmp.path().join("config"));
+        fs::create_dir_all(tmp.path().join("kb")).unwrap();
+        fs::copy(
+            repo_root().join("kb/relations.toml"),
+            tmp.path().join("kb/relations.toml"),
+        )
+        .unwrap();
         tmp
     }
 
@@ -658,6 +760,32 @@ mod tests {
         let tmp = temp_repo();
         add_source(tmp.path(), "kind = \"rss\"\nurl_contains = \" \"");
         assert!(load_err(tmp.path()).contains("url_contains must not be empty"));
+    }
+
+    #[test]
+    fn roster_check_relation_must_exist() {
+        let tmp = temp_repo();
+        edit(
+            &tmp.path().join("config/areas/nba/area.toml"),
+            r#"relation = "coaches""#,
+            r#"relation = "trains""#,
+        );
+        assert!(load_err(tmp.path()).contains("relation 'trains' is not in kb/relations.toml"));
+    }
+
+    #[test]
+    fn roster_check_rejects_bad_pointer_and_selector() {
+        let tmp = temp_repo();
+        let area = tmp.path().join("config/areas/nba/area.toml");
+        edit(&area, r#"pointer = "/props"#, r#"pointer = "props"#);
+        edit(
+            &area,
+            r#"json_selector = "script#__NEXT_DATA__""#,
+            r#"json_selector = "script[""#,
+        );
+        let e = load_err(tmp.path());
+        assert!(e.contains("must be empty or start with '/'"), "{e}");
+        assert!(e.contains("json_selector 'script[' is not a valid"), "{e}");
     }
 
     /// Appends an inactive source with the given extra keys to the nba area.
