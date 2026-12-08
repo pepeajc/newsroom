@@ -43,5 +43,6 @@ nationality, position) is good and CC0. NBA.com team pages already back the coac
 - 525 player cards in `kb/nba/players/` (`kb validate` clean). Nicknames are added by hand from the report.
 - Re-running the script + import is safe: existing cards are only diffed. Trades are not applied
   automatically; `kb check-rosters` (step 7) will list them for a human.
-- Cards now hold NBA.com-derived team membership; NBA.com's terms forbid republishing its content, so the
-  repository must stay private or these facts must be re-sourced before publishing it.
+- Cards now hold NBA.com-derived team membership; NBA.com's terms forbid republishing its content. Decision
+  (user, 2026-12-08): area KB data (`kb/<area>/`, `kb/_proposals/<area>/`) is git-ignored and kept local;
+  it may later live in a separate private repo. The code repo only versions `kb/relations.toml`, `kb/common/`.

@@ -61,6 +61,7 @@ _Last updated: 2026-12-08_
    add `subject`/`team`/`scope` to the fact schema.
 
 ## Blockers / open questions
-- Player cards hold NBA.com-derived team membership: keep the repo private, or re-source before publishing (ADR 011).
+- Area KB data (`kb/nba/`, `kb/_proposals/nba/`) is local only (git-ignored, ADR 011); back it up / move it to a
+  private repo when ready. A fresh clone has no NBA cards.
 - More sources (Fox Sports etc.): deferred by the user on 2026-12-07; current 5 sources are enough to start.
   Revisit after real use (see `docs/notes/sources-nba.md`).

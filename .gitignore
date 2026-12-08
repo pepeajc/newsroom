@@ -6,3 +6,8 @@
 .env
 .claude/settings.local.json
 filestructure.txt
+# Area KB data (cards, proposals) stays local; it may go to a private repo later (ADR 011)
+/kb/*/
+!/kb/common/
+!/kb/_proposals/
+/kb/_proposals/*/

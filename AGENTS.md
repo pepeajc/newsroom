@@ -53,7 +53,7 @@ cargo run -- <run|write|verify> [--area <id>]   # later phases
 ## Repo layout
 `config/` (global.toml, skills/, areas/<id>/{area,sources,glossary}.toml + writers/) ·
 `kb/` (cards, relations.toml) · `system_prompts/` (faithfulness_rules.md, …) · `tests/fixtures/` ·
-`data/` and `output/` are git-ignored.
+`data/`, `output/` and the area KB data (`kb/<area>/`, `kb/_proposals/<area>/`) are git-ignored (local only).
 
 ## Agent tooling (Claude Code + opencode)
 This file is the single source of agent instructions. `CLAUDE.md` only imports it (`@AGENTS.md`); opencode reads it directly.
