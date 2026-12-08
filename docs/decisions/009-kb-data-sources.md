@@ -28,6 +28,14 @@ Terms read on 2026-12-08.
 - If NBA.com changes its terms or starts blocking us, roster validation is done by hand (or with
   balldontlie's free API after reading its terms); the KB still works without it.
 
+## Amendment 2026-12-08 — current head coaches from NBA.com
+When the 30 coach cards were built, Wikidata's current head coach was stale for 9 of 30 teams (CHI, DAL,
+MEM, MIL, NOP, ORL, POR, SAC, WAS). The user decided to take **only the current head coach's name** from the
+NBA.com team page (`HEADCOACH` / `coaches` in the page data) for all 30 coach cards, cited per card as
+`[source: NBA.com team page <url>, checked <date>]`. Everything else on a coach card (Wikidata id, nationality,
+birth date, start date) still comes from Wikidata; when Wikidata's coach differs from NBA.com, `since` is left
+empty rather than guessed. Rosters (players) stay compare-only as above.
+
 ## Alternatives considered
 - Basketball-Reference: terms restrict automated extraction and reuse.
 - stats.nba.com / NBA.com `/api/`: undocumented, disallowed by robots.txt.

@@ -3,8 +3,8 @@
 _Last updated: 2026-12-08_
 
 ## Current phase
-**Phases 0–4: DONE. Phase 5 (NBA knowledge base): steps 1–4 of `docs/notes/phase5-plan.md` done** (ADRs 009, 010,
-`src/kb.rs`, `kb validate`, `kb search`). KB is still empty: next is loading teams.
+**Phases 0–4: DONE. Phase 5 (NBA knowledge base): steps 1–5 of `docs/notes/phase5-plan.md` done** (ADRs 009, 010,
+`src/kb.rs`, `kb validate`, `kb search`; 30 team + 30 coach cards in `kb/nba/`). Next: player import (step 6).
 
 ## Done
 - Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–010.
@@ -42,13 +42,16 @@ _Last updated: 2026-12-08_
   Aho-Corasick alias index (all-caps terms case-sensitive, ambiguous aliases resolved by related mentions on the
   date), 1–2 hop temporal paths. CLI `kb validate [--area]`, `kb search "<text>" [--area] [--date]`.
   Fixtures in `tests/fixtures/kb/demo/` (real team names, fictional people).
+- Phase 5 step 5: 30 team cards (Wikidata ids, es/en aliases, ambiguous cities/codes/common-word nicknames,
+  NBA.com `roster_url`) and 30 head-coach cards (names from NBA.com per ADR 009 amendment, rest from Wikidata;
+  9 without `since`). `kb validate --area nba` clean.
 - 61 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
-1. Phase 5 step 5: 30 team cards (`kb/nba/teams/`, es/en aliases, ambiguous ones like "LA"/"Los Angeles",
-   `roster_url` to NBA.com) + 30 head coaches; `kb validate --area nba` clean. Then step 6 (Wikidata import;
-   UA contact = the repo URL `https://github.com/pepeajc/newsroom`, agreed 2026-12-08), 7, 8 of `docs/notes/phase5-plan.md`.
+1. Phase 5 step 6: `scripts/kb/wikidata_players.py` + `kb import` (UA contact = the repo URL
+   `https://github.com/pepeajc/newsroom`, agreed 2026-12-08), then 7, 8 of `docs/notes/phase5-plan.md`.
+   Open idea: let two different ambiguous terms with the same single candidate confirm each other (ADR 010).
 2. Phase 6 follow-ups from ADR 005: drafts run short of `word_range` (adjust prompt or ranges);
    add `subject`/`team`/`scope` to the fact schema.
 

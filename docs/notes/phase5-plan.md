@@ -1,7 +1,7 @@
 # Phase 5 plan — NBA knowledge base
 
 Agreed with the user on 2026-12-07. Design: `docs/PLAN.md` §5. Data sources: **ADR 009**; card format and
-matching: **ADR 010**. Progress: steps 1–4 done (2026-12-08).
+matching: **ADR 010**. Progress: steps 1–5 done (2026-12-08).
 
 ## Data sources (agreed)
 - **Import: Wikidata** (CC0, official SPARQL endpoint / dumps, no scraping). Gives name, en/es labels and
@@ -30,8 +30,14 @@ matching: **ADR 010**. Progress: steps 1–4 done (2026-12-08).
    (a player on two teams at once), unknown relation kinds.
 4. ✅ **Alias index** (Aho-Corasick, `dedup::fold`, whole words): name + aliases + nicknames; ambiguous aliases
    only with context. **`kb search "<text>"`** prints entities and 1–2 hop relations valid on a date.
-5. **Teams**: 30 cards (generated skeleton + manual review of aliases in es/en, ambiguous ones like "LA").
+5. ✅ **Teams**: 30 cards (generated skeleton + manual review of aliases in es/en, ambiguous ones like "LA").
    Coaches: 30, by hand or from Wikidata.
+   Done 2026-12-08: teams from Wikidata (id, conference via division) + NBA.com `roster_url`; aliases reviewed
+   by hand (cities, most 3-letter codes and common-word nicknames — Nets, Heat, Magic, Thunder, Bucks, Spurs —
+   are `ambiguous_aliases`). Coaches: names from NBA.com (ADR 009 amendment, Wikidata stale for 9 teams),
+   other fields from Wikidata; common surnames ambiguous. Sean Sweeney has no reliable Wikidata item.
+   Known gap: two ambiguous terms for the same single entity ("Bucks de Jenkins", "Spurs … San Antonio") do not
+   support each other; player cards will add most of the missing context.
 6. **Import**: `scripts/kb/wikidata_players.py` (SPARQL → CSV, one query; Wikimedia UA policy needs a contact
    URL/e-mail in the UA → use the repo URL `https://github.com/pepeajc/newsroom` (agreed 2026-12-08, same as
    Cargo.toml `repository`); no e-mail) and
