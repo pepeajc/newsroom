@@ -5,6 +5,7 @@ mod db;
 mod dedup;
 mod editor;
 mod fetcher;
+mod kb;
 mod ollama;
 mod prefilter;
 mod writer;
@@ -92,14 +93,19 @@ enum Command {
 
 #[derive(Subcommand)]
 enum KbCommand {
+    /// Check cards: ids, relations, aliases, overlapping validity, fact sources.
     Validate {
         #[arg(long)]
         area: Option<String>,
     },
+    /// Show the entities a text mentions and the relations between them on a date.
     Search {
         text: String,
         #[arg(long)]
         area: Option<String>,
+        /// Date the relations must be valid on (YYYY-MM-DD; default: today).
+        #[arg(long)]
+        date: Option<String>,
     },
     Import {
         file: PathBuf,
@@ -173,6 +179,12 @@ fn main() -> Result<()> {
         Command::Evaluate { area, limit, .. } => evaluate(&cfg, area.as_deref(), limit),
         Command::Write { .. } => not_yet(6),
         Command::Verify { .. } => not_yet(7),
+        Command::Kb {
+            command: KbCommand::Validate { area },
+        } => kb_validate(&cfg, area.as_deref()),
+        Command::Kb {
+            command: KbCommand::Search { text, area, date },
+        } => kb_search(&cfg, area.as_deref(), &text, date.as_deref()),
         Command::Kb { .. } => not_yet(5),
     }
 }
@@ -330,6 +342,86 @@ async fn print_body(http: &fetcher::Http, item: &fetcher::Item, full: bool) {
         }
         Err(e) => println!("ERROR: {e:#}"),
     }
+}
+
+fn kb_validate(cfg: &Config, area: Option<&str>) -> Result<()> {
+    let mut errors = 0;
+    for area in cfg.selected_areas(area)? {
+        let kb = kb::Kb::load(&cfg.root, area.id())?;
+        let counts: Vec<String> = kb::Kind::ALL
+            .iter()
+            .map(|k| format!("{} {}", kb.count(*k), k.dir()))
+            .collect();
+        println!(
+            "# Area {}: {} cards ({})",
+            area.id(),
+            kb.cards.len(),
+            counts.join(", ")
+        );
+        for i in kb.validate() {
+            let tag = match i.severity {
+                kb::Severity::Error => {
+                    errors += 1;
+                    "ERROR"
+                }
+                kb::Severity::Warning => "warn ",
+            };
+            println!("{tag} {}: {}", i.card, i.message);
+        }
+    }
+    if errors > 0 {
+        bail!("{errors} KB error(s)");
+    }
+    println!("KB OK");
+    Ok(())
+}
+
+fn kb_search(cfg: &Config, area: Option<&str>, text: &str, date: Option<&str>) -> Result<()> {
+    let date = match date {
+        Some(d) => d
+            .parse()
+            .map_err(|e| anyhow::anyhow!("--date '{d}': {e}"))?,
+        None => jiff::ZonedDateTime::now().date(),
+    };
+    for area in cfg.selected_areas(area)? {
+        let kb = kb::Kb::load(&cfg.root, area.id())?;
+        let index = kb::AliasIndex::build(&kb)?;
+        let scan = index.scan(&kb, text, date);
+        println!(
+            "# Area {} on {date}: {} entities",
+            area.id(),
+            scan.mentions.len()
+        );
+        for m in &scan.mentions {
+            let c = &kb.cards[m.card];
+            println!(
+                "- {} ({}, {}) ×{} via {}{}  [updated {}]",
+                c.name,
+                c.kind,
+                c.id,
+                m.count,
+                m.terms.join(", "),
+                if m.via_context { " (context)" } else { "" },
+                c.updated
+            );
+        }
+        for (term, candidates) in &scan.unresolved {
+            let names: Vec<&str> = candidates
+                .iter()
+                .map(|&i| kb.cards[i].id.as_str())
+                .collect();
+            println!("- unresolved ambiguous '{term}': {}", names.join(" | "));
+        }
+        let ids: Vec<usize> = scan.mentions.iter().map(|m| m.card).collect();
+        let paths = kb.paths(&ids, date);
+        if !paths.is_empty() {
+            println!("Relations:");
+            for p in paths {
+                println!("  {}", kb.describe_path(&p));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn not_yet(phase: u8) -> Result<()> {

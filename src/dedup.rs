@@ -43,12 +43,16 @@ pub fn normalize_url(raw: &str) -> String {
     format!("{host}{port}{path}{query}")
 }
 
-/// Lowercase with accents removed (NFD minus combining marks): "Dončić" → "doncic".
-pub fn fold(s: &str) -> String {
+/// Accents removed, case kept (NFD minus combining marks): "Dončić" → "Doncic".
+pub fn strip_accents(s: &str) -> String {
     s.nfd()
         .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
-        .collect::<String>()
-        .to_lowercase()
+        .collect()
+}
+
+/// Lowercase with accents removed: "Dončić" → "doncic".
+pub fn fold(s: &str) -> String {
+    strip_accents(s).to_lowercase()
 }
 
 /// Function words (en/es) that would otherwise make unrelated titles look alike.

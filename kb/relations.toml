@@ -1,22 +1,59 @@
-# Relation kinds between KB entities and their inverses. See docs/PLAN.md §5.
-# symmetric = true means the relation is its own inverse.
+# Relation kinds between KB entities. See docs/PLAN.md §5; parsed by src/kb.rs.
+# Cards only use the keys below; inverse names are generated when reading the graph.
+#
+# inverse   = name of the relation seen from the target
+# symmetric = true: the relation is its own inverse
+# derived   = true: computed, never written in cards
+# subject / object = entity kinds allowed on each side (team, player, coach, executive); empty = any
+# tense     = "current" (no `until` allowed) | "past" (`until` required)
+# exclusive = group name: one entity's relations in the same group must not overlap in time
+#             (a player is on one team at a time)
 
 [plays_for]
 inverse = "has_player"
+subject = ["player"]
+object = ["team"]
+tense = "current"
+exclusive = "team_membership"
+
 [played_for]
 inverse = "had_player"
+subject = ["player"]
+object = ["team"]
+tense = "past"
+exclusive = "team_membership"
+
 [coaches]
 inverse = "coached_by"
+subject = ["coach"]
+object = ["team"]
+tense = "current"
+exclusive = "head_coach"
+
 [coached]
 inverse = "was_coached_by"
+subject = ["coach"]
+object = ["team"]
+tense = "past"
+exclusive = "head_coach"
+
 [executive_of]
 inverse = "has_executive"
+subject = ["executive"]
+object = ["team"]
+
 [traded_to]
 inverse = "received_via_trade"
+subject = ["player"]
+object = ["team"]
+
 [agent_of]
 inverse = "represented_by"
+object = ["player", "coach"]
+
 [partner_of]
 symmetric = true
+
 [teammate_of]
 symmetric = true
-derived = true        # computed from plays_for on the same team at the same date, never written in cards
+derived = true        # same current team on the same date; the graph finds it as a 2-hop path

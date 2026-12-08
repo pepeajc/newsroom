@@ -1,12 +1,13 @@
 # Status
 
-_Last updated: 2026-12-07_
+_Last updated: 2026-12-08_
 
 ## Current phase
-**Phases 0–4 (prefilter + editor agent) + editor quality pass: DONE.** Next: Phase 5 (NBA knowledge base).
+**Phases 0–4: DONE. Phase 5 (NBA knowledge base): steps 1–4 of `docs/notes/phase5-plan.md` done** (ADRs 009, 010,
+`src/kb.rs`, `kb validate`, `kb search`). KB is still empty: next is loading teams.
 
 ## Done
-- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–008.
+- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–010.
 - GPU + Ollama ready: kernel 7.0.0-44, NVIDIA 580.196.07, Ollama 0.40.21 detects the P1000 via cuda_v12
   (see `docs/notes/ollama.md`).
 - Phase 0 benchmark (`docs/notes/benchmarks.md`, harness `scripts/bench/bench.py`): models chosen in ADR 005 —
@@ -35,17 +36,22 @@ _Last updated: 2026-12-07_
 - Editor quality (ADR 008 follow-up): `[classification.descriptions]`, relevance rubric, format rules in
   `editor_instructions`; labelled set `tests/eval/nba/editor.toml` + `evaluate --labelled` → category 29→33/35,
   outcome 23→26/27 (`docs/notes/editor-eval.md`).
-- 51 tests green (synthetic fixtures in `tests/fixtures/fetcher/`, wiremock), clippy clean.
+- Phase 5 so far: terms read → ADR 009 (Wikidata CC0 import; roster check against NBA.com only, ESPN dropped
+  because the Disney terms forbid automated access). ADR 010 + `src/kb.rs`: strict cards, rules in
+  `kb/relations.toml` (subject/object kinds, tense, exclusive groups), partial dates with `[since, until)`,
+  Aho-Corasick alias index (all-caps terms case-sensitive, ambiguous aliases resolved by related mentions on the
+  date), 1–2 hop temporal paths. CLI `kb validate [--area]`, `kb search "<text>" [--area] [--date]`.
+  Fixtures in `tests/fixtures/kb/demo/` (real team names, fictional people).
+- 61 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
-1. Phase 5 (NBA KB): follow `docs/notes/phase5-plan.md` step by step. Start with step 1 (terms of use of
-   NBA.com / ESPN, Wikidata policy) and ADR 009. Sources agreed: Wikidata for import, NBA.com (fallback ESPN)
-   for compare-only roster validation.
+1. Phase 5 step 5: 30 team cards (`kb/nba/teams/`, es/en aliases, ambiguous ones like "LA"/"Los Angeles",
+   `roster_url` to NBA.com) + 30 head coaches; `kb validate --area nba` clean. Then step 6 (Wikidata import;
+   UA contact = the repo URL `https://github.com/pepeajc/newsroom`, agreed 2026-12-08), 7, 8 of `docs/notes/phase5-plan.md`.
 2. Phase 6 follow-ups from ADR 005: drafts run short of `word_range` (adjust prompt or ranges);
    add `subject`/`team`/`scope` to the fact schema.
 
 ## Blockers / open questions
 - More sources (Fox Sports etc.): deferred by the user on 2026-12-07; current 5 sources are enough to start.
   Revisit after real use (see `docs/notes/sources-nba.md`).
-- KB sources agreed (2026-12-07, see `docs/notes/phase5-plan.md`); terms of use still to be read before ADR 009.

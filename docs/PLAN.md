@@ -348,7 +348,7 @@ Markdown cards with TOML front matter (`+++`), versioned in git. Content in Engl
 id = "los-angeles-lakers"
 kind = "team"
 name = "Los Angeles Lakers"
-aliases = ["Lakers", "LA Lakers", "Los Ángeles Lakers"]
+aliases = ["Lakers", "LA Lakers"]          # matching ignores accents and case
 ambiguous_aliases = ["Los Angeles", "LA"]   # shared with the Clippers: only with context
 conference = "West"
 updated = 2026-12-01
@@ -391,11 +391,12 @@ until = "2025-02-06"
 **Card content rules**
 - **Stable** data (draft, career path, awards, records, nationality). Season stats expire quickly: either omit them or date them, and the writer must present them as dated.
 - Every fact has a date and a source.
-- `kb/relations.toml` defines kinds and inverses: `plays_for` ↔ `has_player`, `coaches` ↔ `coached_by`, `played_for`, `traded_to`, `teammate_of` (derived: same current team), `agent_of`, `partner_of`…
+- `kb/relations.toml` defines kinds and inverses (`plays_for` ↔ `has_player`, `coaches` ↔ `coached_by`, `played_for`, `traded_to`, `agent_of`, `partner_of`…) and their rules: allowed subject/object kinds, `tense` (current/past), `exclusive` groups (no overlapping validity). `teammate_of` is derived (2-hop path through the team), never written. Details: ADR 010.
+- Strict front matter: kind-specific fields (`conference`, `roster_url` teams; `position` players), optional `wikidata` id, `since`/`until` as `YYYY[-MM[-DD]]`, validity `[since, until)`.
 
 ### How it is used (step 6, no LLM)
 1. **Alias index** (Aho-Corasick) over name, aliases and nicknames of the area's cards + `common/`.
-2. Scan the text → mentioned entities. Ambiguous aliases count only with context (another related entity or a context keyword). Whole-word, accent-insensitive matching.
+2. Scan the text → mentioned entities. Whole-word, accent-insensitive; case-insensitive except all-caps terms ("LA"), which match case-sensitively. Ambiguous aliases count only with context: the candidate related to the most unambiguous mentions on the story's date wins (ADR 010).
 3. **Relations with temporal validity**: only relations valid on the story's date count. For every pair of mentioned entities, find 1–2 hop paths (e.g. *A plays_for Lakers* + *B coaches Lakers* ⇒ "B is A's coach"; *A* and *C* `plays_for` the same team ⇒ teammates).
 4. Card and character budget (in `global.toml`), prioritising the most mentioned entities.
 5. If S contradicts K (typical: a recent trade), **S wins**; the contradiction goes to the report and to `_proposals/` so the card gets updated.
@@ -586,12 +587,12 @@ Each phase ends with: green tests, updated `docs/STATUS.md`, an ADR if decisions
 - [x] `evaluate --area nba --limit N`.
 
 ### Phase 5 — NBA knowledge base
-- [ ] Card format, `relations.toml`, relations with validity.
-- [ ] Alias index (Aho-Corasick) with ambiguous aliases and nicknames.
-- [ ] Temporal graph and 1–2 hop paths.
-- [ ] `kb validate`, `kb search`, `kb import` (CSV).
+- [x] Card format, `relations.toml`, relations with validity (ADR 010).
+- [x] Alias index (Aho-Corasick) with ambiguous aliases and nicknames.
+- [x] Temporal graph and 1–2 hop paths.
+- [ ] `kb validate`, `kb search` (done), `kb import` (CSV).
 - [ ] Initial load: 30 teams + ~60 players + coaches; ADR on the data source (Wikidata, ADR 009).
-- [ ] `kb check-rosters`: compare-only validation of active rosters against NBA.com (fallback ESPN) → `_proposals/`.
+- [ ] `kb check-rosters`: compare-only validation of active rosters against NBA.com → `_proposals/` (ESPN dropped: Disney terms forbid automated access, ADR 009).
 - [ ] Cross-language story merge by shared KB entities.
 Step-by-step plan: `docs/notes/phase5-plan.md`.
 

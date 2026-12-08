@@ -27,7 +27,9 @@ cargo run -- fetch --area nba --dry-run --bodies 2 [--full-body]   # live listin
 cargo run -- fetch --area nba                # store new items in data/news.db, group stories
 cargo run -- evaluate --area nba --limit 10  # prefilter + editor (needs Ollama), approve up to the daily cap
 cargo run -- evaluate --area nba --labelled tests/eval/nba/editor.toml   # editor quality check, no DB writes
-cargo run -- <run|fetch|evaluate|write|verify|kb> [--area <id>]   # later phases
+cargo run -- kb validate --area nba          # check KB cards
+cargo run -- kb search --area nba "<text>" [--date YYYY-MM-DD]   # entities + relations step 6 would see
+cargo run -- <run|write|verify> [--area <id>]   # later phases
 ```
 
 ## Module map (src/)
@@ -42,7 +44,8 @@ cargo run -- <run|fetch|evaluate|write|verify|kb> [--area <id>]   # later phases
 | prefilter.rs | deterministic prefilter: age, include/exclude words (ADR 008) | 4 |
 | ollama.rs | `/api/chat` client: JSON Schema `format`, explicit `num_ctx`, `think:false`, retries, timings | 4 |
 | editor.rs | editor agent: one item per story, batched scoring/routing, validation, daily selection (ADR 008) | 4 |
-| planned | kb.rs, facts.rs, verifier.rs, output.rs | 5–8 |
+| kb.rs | KB cards (strict front matter), `kb/relations.toml` rules, `validate`, alias index (Aho-Corasick), temporal graph + 1–2 hop paths (ADR 010) | 5 |
+| planned | facts.rs, verifier.rs, output.rs | 6–8 |
 
 ## Repo layout
 `config/` (global.toml, skills/, areas/<id>/{area,sources,glossary}.toml + writers/) ·
