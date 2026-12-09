@@ -1,14 +1,14 @@
 # Status
 
-_Last updated: 2026-12-08_
+_Last updated: 2026-12-09_
 
 ## Current phase
-**Phases 0–4: DONE. Phase 5 (NBA knowledge base): steps 1–7 of `docs/notes/phase5-plan.md` done** (ADRs 009–012,
+**Phases 0–4: DONE. Phase 5 (NBA knowledge base): steps 1–8 of `docs/notes/phase5-plan.md` done** (ADRs 009–013,
 `src/kb.rs`, `src/kb_import.rs`, `src/kb_rosters.rs`; 30 team + 30 coach + 525 player cards in `kb/nba/`).
-Next: cross-language story merge by KB entities (step 8).
+Next: step 9 (close Phase 5), then Phase 6.
 
 ## Done
-- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–012.
+- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–013.
 - GPU + Ollama ready: kernel 7.0.0-44, NVIDIA 580.196.07, Ollama 0.40.21 detects the P1000 via cuda_v12
   (see `docs/notes/ollama.md`).
 - Phase 0 benchmark (`docs/notes/benchmarks.md`, harness `scripts/bench/bench.py`): models chosen in ADR 005 —
@@ -55,14 +55,17 @@ Next: cross-language story merge by KB entities (step 8).
   hosts, JSON selector, lists with JSON Pointer / name field / value filter / relation), matches them against
   card names and aliases and writes `kb/_proposals/<area>/rosters-<date>.md` (team mismatch, no card, several
   cards, current on card but not listed, pages not checked). Compare-only. First run: 30/30 pages, no differences.
-- 70 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
+- Phase 5 step 8 (ADR 013): leftover ambiguous terms confirm each other in `AliasIndex::scan` ("Los Spurs
+  pierden sin Wembanyama" now tags both); `fetch` groups stories in two tiers — title tokens (ADR 007), then
+  KB entities (`kb::Tagger`, `dedup::same_event`: ≥ 2 shared teams or ≥ 3 shared entities, ±24 h). Replay of
+  236 real titles: 8 new merges, all right, 2 es↔en. The Ayesha Curry second-hand item stays apart (not safe).
+- 73 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
-1. Phase 5 step 8 of `docs/notes/phase5-plan.md` (cross-language story merge by KB entities + editor eval re-run), then 9. By hand: nicknames/acronyms
-   from `kb/_proposals/nba/import-2026-12-08.md` (Greek Freak, Wemby, SGA, KAT…).
-   Open idea: let two different ambiguous terms with the same single candidate confirm each other (ADR 010);
-   headlines with a bare surname ("Wembanyama domina en San Antonio") stay unresolved until then.
+1. Phase 5 step 9 (commit). By hand: nicknames/acronyms from `kb/_proposals/nba/import-2026-12-08.md`
+   (Greek Freak, Wemby, SGA, KAT…). Second-hand items (Ayesha Curry case): add a cue to the editor prompt,
+   then re-run `evaluate --labelled` (ADR 013).
 2. Phase 6 follow-ups from ADR 005: drafts run short of `word_range` (adjust prompt or ranges);
    add `subject`/`team`/`scope` to the fact schema.
 

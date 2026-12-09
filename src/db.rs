@@ -4,6 +4,7 @@
 
 use crate::dedup;
 use crate::fetcher::Item;
+use crate::kb::Tagger;
 use anyhow::{Context, Result};
 use jiff::{SignedDuration, Timestamp};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -15,6 +16,8 @@ const NOW_SQL: &str = "(strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))";
 
 /// Window around an article's date in which another article may be the same story.
 pub const STORY_WINDOW: SignedDuration = SignedDuration::from_hours(48);
+/// Window of the entity tier (ADR 013): previews come ~1.5 days before the recap of the game.
+pub const ENTITY_WINDOW: SignedDuration = SignedDuration::from_hours(24);
 
 fn migrations() -> Vec<String> {
     vec![
@@ -184,8 +187,9 @@ impl Db {
 
     /// Stores a listing item as a `new` article (unless its normalised URL is known) and
     /// assigns it to a story: the story of the most similar title within `STORY_WINDOW`
-    /// in the same area, or a new one.
-    pub fn store_item(&mut self, area: &str, item: &Item) -> Result<Stored> {
+    /// in the same area (ADR 007); else, with a `tagger`, the story sharing the most KB entities
+    /// within `ENTITY_WINDOW` (`dedup::same_event`, ADR 013); else a new one.
+    pub fn store_item(&mut self, area: &str, item: &Item, tagger: Option<&Tagger>) -> Result<Stored> {
         let key = dedup::normalize_url(&item.url);
         let tx = self.conn.transaction()?;
         let known: Option<i64> = tx
@@ -203,18 +207,27 @@ impl Db {
         let from = fmt_ts(when - STORY_WINDOW);
         let to = fmt_ts(when + STORY_WINDOW);
         let tokens = dedup::title_tokens(&item.title);
+        let date = when.in_tz("UTC").map(|z| z.date())?;
+        let entities = tagger.map(|t| t.entities(&item.title, date));
+        let near = when - ENTITY_WINDOW..=when + ENTITY_WINDOW;
+        // Tier 1: title tokens (ADR 007). Tier 2, only when tier 1 finds nothing: KB entities.
         let mut best: Option<(usize, i64)> = None;
+        let mut best_entities: Option<(usize, i64)> = None;
         {
             let mut stmt = tx.prepare_cached(
-                "SELECT title, story_id FROM articles
+                "SELECT title, story_id, COALESCE(published_at, created_at) FROM articles
                  WHERE area = ?1 AND story_id IS NOT NULL
                    AND COALESCE(published_at, created_at) BETWEEN ?2 AND ?3",
             )?;
             let rows = stmt.query_map(params![area, from, to], |r| {
-                Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
             })?;
             for row in rows {
-                let (title, story_id) = row?;
+                let (title, story_id, at) = row?;
                 let other = dedup::title_tokens(&title);
                 if dedup::similar_titles(&tokens, &other) {
                     let shared = tokens.intersection(&other).count();
@@ -222,8 +235,17 @@ impl Db {
                         best = Some((shared, story_id));
                     }
                 }
+                if let (Some(t), Some(mine)) = (tagger, &entities)
+                    && best.is_none()
+                    && at.parse::<Timestamp>().is_ok_and(|at| near.contains(&at))
+                    && let Some(shared) = dedup::same_event(mine, &t.entities(&title, date))
+                    && best_entities.is_none_or(|(s, _)| shared > s)
+                {
+                    best_entities = Some((shared, story_id));
+                }
             }
         }
+        let best = best.or(best_entities);
 
         let (story_id, joined) = match best {
             Some((_, id)) => (id, true),
@@ -468,10 +490,10 @@ mod tests {
             "2026-12-06T21:00:00Z",
         );
         assert!(matches!(
-            db.store_item("nba", &a).unwrap(),
+            db.store_item("nba", &a, None).unwrap(),
             Stored::NewStory { .. }
         ));
-        assert_eq!(db.store_item("nba", &b).unwrap(), Stored::Seen);
+        assert_eq!(db.store_item("nba", &b, None).unwrap(), Stored::Seen);
     }
 
     #[test]
@@ -485,6 +507,7 @@ mod tests {
                     "Kings fire Doug Christie after 2-19 start",
                     "2026-12-06T20:00:00Z",
                 ),
+                None,
             )
             .unwrap();
         let Stored::NewStory { story_id, .. } = first else {
@@ -498,6 +521,7 @@ mod tests {
                     "Source: Kings Fire Doug Christie After 2–19 Start to Season",
                     "2026-12-07T02:00:00Z",
                 ),
+                None,
             )
             .unwrap();
         assert!(matches!(second, Stored::Joined { story_id: s, .. } if s == story_id));
@@ -510,6 +534,7 @@ mod tests {
                     "Kings fire Doug Christie after 2-19 start",
                     "2026-12-10T20:00:00Z",
                 ),
+                None,
             )
             .unwrap();
         assert!(matches!(later, Stored::NewStory { .. }));
@@ -522,12 +547,56 @@ mod tests {
                     "Kings fire Doug Christie after 2-19 start",
                     "2026-12-06T20:00:00Z",
                 ),
+                None,
             )
             .unwrap();
         assert!(matches!(other, Stored::NewStory { .. }));
         let groups = db.multi_article_stories("nba", 10).unwrap();
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].1.len(), 2);
+    }
+
+    #[test]
+    fn entity_tier_groups_the_same_game_across_languages() {
+        let kb = crate::kb::Kb::load_from(
+            Path::new("kb/relations.toml"),
+            &[std::path::PathBuf::from("tests/fixtures/kb/demo")],
+        )
+        .unwrap();
+        let tagger = Tagger::new(kb).unwrap();
+        let mut db = Db::open_in_memory().unwrap();
+        let mut store = |url: &str, title: &str, at: &str| {
+            db.store_item("nba", &item(url, title, at), Some(&tagger))
+                .unwrap()
+        };
+        let Stored::NewStory { story_id, .. } = store(
+            "https://a.com/1",
+            "Clippers stun Lakers at the buzzer",
+            "2026-12-06T05:00:00Z",
+        ) else {
+            panic!()
+        };
+        // No shared title token, same two teams 15 h later: same story.
+        let es = store(
+            "https://b.com/2",
+            "104-103: los Clippers sorprenden a los Lakers sobre la bocina",
+            "2026-12-06T20:00:00Z",
+        );
+        assert!(matches!(es, Stored::Joined { story_id: s, .. } if s == story_id), "{es:?}");
+        // A player and his team are not enough.
+        let solo = store(
+            "https://c.com/3",
+            "Ñandú Pérez, a la espera con los Lakers",
+            "2026-12-06T21:00:00Z",
+        );
+        assert!(matches!(solo, Stored::NewStory { .. }), "{solo:?}");
+        // Same teams 38 h after the last article (beyond ENTITY_WINDOW): the next game.
+        let next = store(
+            "https://d.com/4",
+            "Lakers host Clippers again",
+            "2026-12-08T11:00:00Z",
+        );
+        assert!(matches!(next, Stored::NewStory { .. }), "{next:?}");
     }
 
     #[test]
@@ -540,7 +609,7 @@ mod tests {
             "2026-12-06T20:00:00Z",
         );
         it.published_at = Some(now);
-        db.store_item("nba", &it).unwrap();
+        db.store_item("nba", &it, None).unwrap();
         let arts = db.new_articles("nba").unwrap();
         assert_eq!(arts.len(), 1);
         let a = &arts[0];

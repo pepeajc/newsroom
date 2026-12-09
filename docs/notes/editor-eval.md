@@ -18,6 +18,7 @@ outcome is fine. Non-news formats (opinion, speculative lists, mock drafts) also
 - The 4B model follows explicit negative descriptions ("not donations", "not mock drafts") well; a bare
   category name is not enough.
 - With the rubric, opinion/list pieces fall to 0-4 and mostly go to `discard`, which is the desired outcome.
-- Second-hand versions of a story still score as the story itself; grouping (Phase 5 cross-language merge,
-  better title matching) is the real fix, since the direct report wins the representative slot.
+- Second-hand versions of a story still score as the story itself. Entity grouping (ADR 013) does not catch
+  the Ayesha Curry case (only {Warriors, Curry} shared with the ESPN report, too weak to merge safely), so the
+  fix belongs to the editor (a second-hand cue in the prompt) or a later semantic dedup.
 - Re-run the set after any change to `editor.md`, area descriptions or `editor_instructions`, and after a model change.

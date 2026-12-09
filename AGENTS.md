@@ -42,12 +42,12 @@ cargo run -- <run|write|verify> [--area <id>]   # later phases
 | config.rs | load + validate `config/global.toml` and `config/areas/*` | 1 |
 | writer.rs | prompt assembly (persona + skills + glossary + faithfulness rules + fact sheet) | 1 / 6 |
 | fetcher/ | http.rs (UA, per-host rate limit, robots.txt), listing.rs (RSS/Atom, HTML links), extract.rs (body: JSON-LD → selector → auto, strips embeds) | 2 |
-| db.rs | SQLite `data/news.db`, migrations (`user_version`), store items + assign stories | 3 |
-| dedup.rs | URL normalisation, title tokens, story similarity (ADR 007) | 3 |
+| db.rs | SQLite `data/news.db`, migrations (`user_version`), store items + assign stories (tokens, then KB entities) | 3 / 5 |
+| dedup.rs | URL normalisation, title tokens, story similarity (ADR 007), entity tier `same_event` (ADR 013) | 3 / 5 |
 | prefilter.rs | deterministic prefilter: age, include/exclude words (ADR 008) | 4 |
 | ollama.rs | `/api/chat` client: JSON Schema `format`, explicit `num_ctx`, `think:false`, retries, timings | 4 |
 | editor.rs | editor agent: one item per story, batched scoring/routing, validation, daily selection (ADR 008) | 4 |
-| kb.rs | KB cards (strict front matter), `kb/relations.toml` rules, `validate`, alias index (Aho-Corasick), temporal graph + 1–2 hop paths (ADR 010) | 5 |
+| kb.rs | KB cards (strict front matter), `kb/relations.toml` rules, `validate`, alias index (Aho-Corasick), temporal graph + 1–2 hop paths (ADR 010), `Tagger` for story grouping (ADR 013) | 5 |
 | kb_import.rs | `kb import`: JSON records → new cards (never edits existing), shared aliases → ambiguous, report (ADR 011) | 5 |
 | kb_rosters.rs | `kb check-rosters`: team `roster_url` pages → names via area `[kb.roster_check]` → mismatch report, compare-only (ADR 012) | 5 |
 | planned | facts.rs, verifier.rs, output.rs | 6–8 |

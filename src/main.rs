@@ -294,6 +294,12 @@ fn fetch_store(cfg: &Config, area: Option<&str>) -> Result<()> {
     let runtime = tokio::runtime::Runtime::new()?;
     for area in areas {
         println!("# Area {}", area.id());
+        // KB entities group the same story across languages (ADR 013); no KB → titles only.
+        let tagger = if cfg.root.join("kb").join(area.id()).is_dir() {
+            Some(kb::Tagger::new(kb::Kb::load(&cfg.root, area.id())?)?)
+        } else {
+            None
+        };
         let results = runtime.block_on(fetcher::fetch_area(&http, area));
         let (mut new_total, mut joined_total) = (0, 0);
         for r in results {
@@ -306,7 +312,7 @@ fn fetch_store(cfg: &Config, area: Option<&str>) -> Result<()> {
             };
             let (mut new, mut joined, mut seen) = (0, 0, 0);
             for item in &items {
-                match db.store_item(area.id(), item)? {
+                match db.store_item(area.id(), item, tagger.as_ref())? {
                     db::Stored::Seen => seen += 1,
                     db::Stored::Joined { .. } => joined += 1,
                     db::Stored::NewStory { .. } => new += 1,

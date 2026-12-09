@@ -20,7 +20,7 @@ entity detection needs the KB (Phase 5). Tuned on 155 real titles from the 5 NBA
   Same story ⇔ ≥ 3 shared tokens **and** shared/smaller-set ≥ 0.5, against articles of the same area dated
   within ±48 h (`published_at`, else `created_at`). Best match (most shared tokens) wins; else a new story.
 - Cross-language grouping by **KB entities is deferred to Phase 5**; meanwhile names and scores already group
-  some es/en pairs.
+  some es/en pairs. Done in ADR 013 as a second tier (shared teams/entities, ±24 h) after this rule.
 
 ## Consequences
 - On the sample: 16 correct groups, 0 wrong merges at these thresholds. 0.6 overlap missed obvious pairs

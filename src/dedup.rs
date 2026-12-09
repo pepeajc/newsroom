@@ -1,7 +1,7 @@
 //! Normalisation and dedup (pipeline step 2, docs/PLAN.md §1, ADR 007).
 //! - `normalize_url`: the key that makes the same article fetched twice a no-op.
-//! - `similar_titles`: groups the same story across sources (same-language titles; cross-language
-//!   grouping needs KB entities and lands with Phase 5).
+//! - `similar_titles`: groups the same story across sources by title tokens.
+//! - `same_event`: second tier, groups by shared KB entities, also across languages (ADR 013).
 
 use std::collections::HashSet;
 use unicode_normalization::UnicodeNormalization;
@@ -101,6 +101,23 @@ pub fn similar_titles(a: &HashSet<String>, b: &HashSet<String>) -> bool {
     smaller > 0 && shared >= MIN_SHARED && shared as f64 / smaller as f64 >= MIN_OVERLAP
 }
 
+/// KB entities found in a title (card indexes), teams also listed apart.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Entities {
+    pub all: HashSet<usize>,
+    pub teams: HashSet<usize>,
+}
+
+/// Same event by KB entities (ADR 013), only tried when no title matches by tokens:
+/// ≥ 2 shared teams (two teams in the news within a day ≈ their game) or ≥ 3 shared entities.
+/// One player and his team is never enough: it matches every piece about that player.
+/// Returns the number of shared entities, the strength of the match.
+pub fn same_event(a: &Entities, b: &Entities) -> Option<usize> {
+    let teams = a.teams.intersection(&b.teams).count();
+    let shared = a.all.intersection(&b.all).count();
+    (teams >= 2 || shared >= 3).then_some(shared)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -176,5 +193,23 @@ mod tests {
             "NBA: Todos los acuerdos de la temporada 2026-27",
             "NBA: Las siete grandes sorpresas de la temporada 2026-27"
         ));
+    }
+
+    fn ents(all: &[usize], teams: &[usize]) -> Entities {
+        Entities {
+            all: all.iter().chain(teams).copied().collect(),
+            teams: teams.iter().copied().collect(),
+        }
+    }
+
+    #[test]
+    fn same_event_needs_two_teams_or_three_entities() {
+        // Two teams (1, 2) ≈ their game, whatever the language of the titles.
+        assert_eq!(same_event(&ents(&[], &[1, 2]), &ents(&[7], &[1, 2])), Some(2));
+        // A player (7) and his team (1): every piece about him shares that.
+        assert_eq!(same_event(&ents(&[7], &[1]), &ents(&[7], &[1, 3])), None);
+        // Three shared entities, one team.
+        assert_eq!(same_event(&ents(&[7, 8], &[1]), &ents(&[7, 8], &[1])), Some(3));
+        assert_eq!(same_event(&Entities::default(), &Entities::default()), None);
     }
 }

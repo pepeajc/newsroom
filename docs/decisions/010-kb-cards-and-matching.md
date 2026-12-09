@@ -26,6 +26,7 @@ hand and by `kb import`, so the format must be strict and checkable.
 - **Ambiguous aliases need context**: each candidate is scored by the number of distinct unambiguous mentions
   related to it on the story's date; the best positive score wins (ties keep all). With no related
   candidate, one already named in the text is accepted; otherwise the term is reported as unresolved.
+  Since ADR 013, leftover ambiguous terms may also confirm each other before being reported.
 - **Graph**: relations valid on a date plus inverses; paths of 1–2 edges between mentioned entities
   (teammates and "his coach" are 2-hop paths through the team, so `teammate_of` is never stored).
 

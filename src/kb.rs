@@ -4,7 +4,7 @@
 //! Cards live in `kb/<area>/<kind dir>/<id>.md` and `kb/common/<kind dir>/<id>.md`: TOML front matter
 //! between `+++` lines, then Markdown facts. Nothing here knows about a specific area.
 
-use crate::dedup::strip_accents;
+use crate::dedup::{Entities, strip_accents};
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder, MatchKind};
 use anyhow::{Context, Result, bail};
 use jiff::civil::Date;
@@ -686,6 +686,30 @@ struct Owner {
     ambiguous: bool,
 }
 
+/// A loaded KB and its alias index: tags titles with entities for story grouping (ADR 013).
+pub struct Tagger {
+    pub kb: Kb,
+    pub index: AliasIndex,
+}
+
+impl Tagger {
+    pub fn new(kb: Kb) -> Result<Self> {
+        let index = AliasIndex::build(&kb)?;
+        Ok(Self { kb, index })
+    }
+
+    pub fn entities(&self, text: &str, date: Date) -> Entities {
+        let mut e = Entities::default();
+        for m in self.index.scan(&self.kb, text, date).mentions {
+            e.all.insert(m.card);
+            if self.kb.cards[m.card].kind == Kind::Team {
+                e.teams.insert(m.card);
+            }
+        }
+        e
+    }
+}
+
 /// Aho-Corasick over every card term. Matching is accent-insensitive, whole-word, and
 /// case-insensitive except for acronyms ([`is_acronym`]).
 pub struct AliasIndex {
@@ -806,7 +830,7 @@ impl AliasIndex {
                 .map(|o| o.card)
                 .collect();
             if direct.is_empty() {
-                ambiguous.push((term, owners));
+                ambiguous.push((s, e, owners));
             } else {
                 for c in direct {
                     add(c, term, false, &mut order);
@@ -819,16 +843,22 @@ impl AliasIndex {
         // by name is accepted; otherwise the term stays unresolved.
         let anchors: HashSet<usize> = order.iter().copied().collect();
         let mut links: HashMap<usize, HashSet<usize>> = HashMap::new();
+        let mut related: HashSet<(usize, usize)> = HashSet::new();
         if !ambiguous.is_empty() {
             for e in kb.edges_on(date) {
-                if anchors.contains(&e.from) && e.from != e.to {
+                if e.from == e.to {
+                    continue;
+                }
+                related.insert((e.from, e.to));
+                if anchors.contains(&e.from) {
                     links.entry(e.to).or_default().insert(e.from);
                 }
             }
         }
         let score = |c: usize| links.get(&c).map_or(0, HashSet::len);
-        let mut unresolved = Vec::new();
-        for (term, owners) in ambiguous {
+        let mut pending = Vec::new();
+        for (s, e, owners) in ambiguous {
+            let term = &hay[s..e];
             let best = owners.iter().map(|o| score(o.card)).max().unwrap_or(0);
             let ok: Vec<usize> = owners
                 .iter()
@@ -841,6 +871,39 @@ impl AliasIndex {
                     }
                 })
                 .collect();
+            if ok.is_empty() {
+                pending.push((s, e, owners));
+            }
+            for c in ok {
+                add(c, term, true, &mut order);
+            }
+        }
+
+        // Ambiguous terms still without context may confirm each other (ADR 013): a candidate
+        // counts if another, different term left over names the same single card ("San Antonio …
+        // Spurs") or a card related to it on `date` ("Spurs … Wembanyama"). Terms separated only
+        // by spaces are skipped: they are likely one name without a card ("Magic Johnson").
+        let mut unresolved = Vec::new();
+        for (i, &(s, e, owners)) in pending.iter().enumerate() {
+            let term = &hay[s..e];
+            let supports = |c: usize| {
+                pending.iter().enumerate().any(|(j, &(s2, e2, others))| {
+                    if j == i {
+                        return false;
+                    }
+                    let gap = if e <= s2 { &hay[e..s2] } else { &hay[e2..s] };
+                    if gap.trim().is_empty() || hay[s2..e2].eq_ignore_ascii_case(term) {
+                        return false;
+                    }
+                    let shared: Vec<usize> = owners
+                        .iter()
+                        .filter(|o| others.iter().any(|x| x.card == o.card))
+                        .map(|o| o.card)
+                        .collect();
+                    shared == [c] || others.iter().any(|x| related.contains(&(c, x.card)))
+                })
+            };
+            let ok: Vec<usize> = owners.iter().map(|o| o.card).filter(|&c| supports(c)).collect();
             if ok.is_empty() {
                 unresolved.push((term.to_string(), owners.iter().map(|o| o.card).collect()));
             }
@@ -1094,6 +1157,37 @@ conference = "West""#,
         // Acronyms are case-sensitive: Spanish "la" is not "LA".
         let s = idx.scan(&kb, "Demo Guard brilla en la victoria", d);
         assert_eq!(ids(&kb, &s), ["demo-guard"]);
+    }
+
+    #[test]
+    fn ambiguous_terms_confirm_each_other() {
+        let mut all = fixture_kb().cards;
+        all.push(card(
+            "d/players/demo-wing.md",
+            r#"id = "demo-wing"
+kind = "player"
+name = "Demo Wing"
+ambiguous_aliases = ["Wing"]
+[[relations]]
+kind = "plays_for"
+target = "los-angeles-lakers"
+since = "2024""#,
+        ));
+        let kb = Kb::from_cards(all, fixture_kb().kinds);
+        let idx = AliasIndex::build(&kb).unwrap();
+        let d = day("2026-12-01");
+        // No direct anchor, but the two leftover terms are related on the date.
+        let s = idx.scan(&kb, "Wing shines again in LA", d);
+        assert_eq!(ids(&kb, &s), ["demo-wing", "los-angeles-lakers"]);
+        assert!(s.unresolved.is_empty());
+        // Two terms naming the same pair of cards confirm nothing.
+        let s = idx.scan(&kb, "From Los Angeles to LA", d);
+        assert!(s.mentions.is_empty(), "{:?}", s.mentions);
+        // Adjacent terms are likely one name without a card; a repeated term is not support.
+        let s = idx.scan(&kb, "LA Wing", d);
+        assert!(s.mentions.is_empty(), "{:?}", s.mentions);
+        let s = idx.scan(&kb, "Wing, Wing and more", d);
+        assert!(s.mentions.is_empty(), "{:?}", s.mentions);
     }
 
     #[test]

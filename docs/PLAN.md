@@ -410,6 +410,7 @@ Hand-writing ~30 teams and ~450 players is not viable. Plan:
 ### Maintenance
 - `kb validate`: unique ids, existing relation targets, aliases duplicated across cards, overlapping validity (a player on two teams at once).
 - `kb search "<text>"`: shows detected entities and relations (debugging).
+- `kb check-rosters --area <id>`: reads each team card's `roster_url` (where the names are: `[kb.roster_check]` in `area.toml`), compares with the cards and writes `_proposals/<area>/rosters-<date>.md` (trades, missing cards, people no longer listed). Compare-only (ADRs 009, 012); weekly inside `run` in Phase 8.
 - `kb proposals`: from fact sheets, generates suggestions (trades, new facts, frequent entities without a card). **Never** edits cards automatically.
 
 ---
@@ -578,7 +579,7 @@ Each phase ends with: green tests, updated `docs/STATUS.md`, an ADR if decisions
 ### Phase 3 — Persistence and dedup
 - [x] SQLite + migrations + states (ADR 007).
 - [x] URL normalisation (strip `utm_*`, trailing `/`, `www`, http/https, `#fragment`).
-- [x] Story grouping by title similarity + a 48 h window (ADR 007). Cross-language via shared KB entities → Phase 5.
+- [x] Story grouping by title similarity + a 48 h window (ADR 007). Cross-language via shared KB entities → Phase 5 (ADR 013).
 
 ### Phase 4 — Prefilter and Editor agent
 - [x] Deterministic prefilter (ADR 008).
@@ -592,8 +593,8 @@ Each phase ends with: green tests, updated `docs/STATUS.md`, an ADR if decisions
 - [x] Temporal graph and 1–2 hop paths.
 - [x] `kb validate`, `kb search`, `kb import` (JSON, ADR 011).
 - [x] Initial load: 30 teams + 525 players + 30 coaches (ADRs 009, 011).
-- [ ] `kb check-rosters`: compare-only validation of active rosters against NBA.com → `_proposals/` (ESPN dropped: Disney terms forbid automated access, ADR 009).
-- [ ] Cross-language story merge by shared KB entities.
+- [x] `kb check-rosters`: compare-only validation of active rosters against NBA.com → `_proposals/` (ESPN dropped: Disney terms forbid automated access, ADR 009; design ADR 012).
+- [x] Cross-language story merge by shared KB entities: second tier after title tokens (ADR 013).
 Step-by-step plan: `docs/notes/phase5-plan.md`.
 
 ### Phase 6 — Facts and Writers

@@ -53,6 +53,9 @@ matching: **ADR 010**. Progress: steps 1–7 done (2026-12-08).
    Done as `[kb.roster_check]` in `area.toml` (allowed hosts, JSON selector, lists with JSON Pointer, name
    field, value filter, relation). First run: 30/30 pages, 525 players + 30 head coaches, no differences
    (interim head coaches need `Interim Head Coach` in the filter).
-8. **Cross-language story merge** by shared KB entities (ADR 007 follow-up) and re-run the editor eval
-   (`docs/notes/editor-eval.md`): the Ayesha Curry second-hand item should now group with the ESPN report.
+8. ✅ **Cross-language story merge** by shared KB entities (done 2026-12-09, ADR 013): second tier in
+   `Db::store_item` after the token rule, same story ⇔ ≥ 2 shared teams or ≥ 3 shared entities within ±24 h;
+   leftover ambiguous terms confirm each other in `AliasIndex::scan`. Replay of 236 titles: 8 new merges, all
+   right, 2 across languages. The Ayesha Curry item is **not** grouped with the ESPN report (same language,
+   only {Warriors, Curry} shared: not safe); the editor eval scores items one by one, so it is unchanged.
 9. Tests, clippy, PLAN §5 / STATUS / AGENTS module map, commit.
