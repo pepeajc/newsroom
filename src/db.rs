@@ -96,6 +96,7 @@ pub mod state {
     pub const APPROVED: &str = "approved";
     pub const HAS_BODY: &str = "has_body";
     pub const HAS_FACTS: &str = "has_facts";
+    pub const WRITTEN: &str = "written";
 }
 
 /// An article as the prefilter and the editor see it.
@@ -124,6 +125,18 @@ pub struct Approved {
     /// Stored by an earlier run that failed after the download.
     pub body: Option<String>,
     pub state: String,
+}
+
+/// A story ready for the writers: its fact sheet and the routed writers without a draft yet.
+#[derive(Debug, Clone)]
+pub struct ToWrite {
+    pub article_id: i64,
+    pub story_id: i64,
+    pub title: String,
+    pub url: String,
+    pub source: String,
+    pub writers: Vec<String>,
+    pub sheet: String,
 }
 
 /// The editor's verdict on one article.
@@ -206,7 +219,12 @@ impl Db {
     /// assigns it to a story: the story of the most similar title within `STORY_WINDOW`
     /// in the same area (ADR 007); else, with a `tagger`, the story sharing the most KB entities
     /// within `ENTITY_WINDOW` (`dedup::same_event`, ADR 013); else a new one.
-    pub fn store_item(&mut self, area: &str, item: &Item, tagger: Option<&Tagger>) -> Result<Stored> {
+    pub fn store_item(
+        &mut self,
+        area: &str,
+        item: &Item,
+        tagger: Option<&Tagger>,
+    ) -> Result<Stored> {
         let key = dedup::normalize_url(&item.url);
         let tx = self.conn.transaction()?;
         let known: Option<i64> = tx
@@ -528,17 +546,76 @@ impl Db {
         Ok(())
     }
 
-    /// Read by the writers (Phase 6 step 3).
-    #[allow(dead_code)]
-    pub fn fact_sheet(&self, story_id: i64) -> Result<Option<String>> {
-        self.conn
-            .query_row(
-                "SELECT json FROM fact_sheets WHERE story_id = ?1",
-                [story_id],
-                |r| r.get(0),
-            )
-            .optional()
+    /// Stories with a fact sheet, best score first, with the writers the editor chose.
+    pub fn stories_to_write(&self, area: &str) -> Result<Vec<ToWrite>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT a.id, a.story_id, a.title, a.url, a.source, e.writers, fs.json
+             FROM articles a
+             JOIN evaluations e ON e.article_id = a.id
+             JOIN fact_sheets fs ON fs.story_id = a.story_id
+             WHERE a.area = ?1 AND a.state IN (?2, ?3)
+             ORDER BY e.score DESC, a.id",
+        )?;
+        let rows = stmt.query_map(params![area, state::HAS_FACTS, state::WRITTEN], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, i64>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, Option<String>>(5)?,
+                r.get::<_, String>(6)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (article_id, story_id, title, url, source, writers, sheet) = row?;
+            let writers: Vec<String> = match writers {
+                Some(w) => serde_json::from_str(&w)?,
+                None => Vec::new(),
+            };
+            let done = self.draft_writers(story_id)?;
+            Ok(ToWrite {
+                article_id,
+                story_id,
+                title,
+                url,
+                source,
+                writers: writers.into_iter().filter(|w| !done.contains(w)).collect(),
+                sheet,
+            })
+        })
+        .collect()
+    }
+
+    fn draft_writers(&self, story_id: i64) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT writer_id FROM drafts WHERE story_id = ?1")?;
+        let rows = stmt.query_map([story_id], |r| r.get(0))?;
+        rows.collect::<std::result::Result<_, _>>()
             .map_err(Into::into)
+    }
+
+    /// Records a draft (verification `pending`) and marks the article `written`.
+    pub fn save_draft(
+        &self,
+        article_id: i64,
+        story_id: i64,
+        writer_id: &str,
+        model: &str,
+        file_path: &str,
+        seconds: f64,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO drafts (story_id, writer_id, model, file_path, verification, duration_s)
+             VALUES (?1, ?2, ?3, ?4, 'pending', ?5)",
+            params![story_id, writer_id, model, file_path, seconds],
+        )?;
+        self.conn.execute(
+            "UPDATE articles SET state = ?2, error = NULL WHERE id = ?1",
+            params![article_id, state::WRITTEN],
+        )?;
+        Ok(())
     }
 
     pub fn approve(&self, article_id: i64) -> Result<()> {
@@ -667,7 +744,11 @@ mod tests {
     fn approved_article_gets_body_then_fact_sheet() {
         let mut db = Db::open_in_memory().unwrap();
         let now = Timestamp::now();
-        let mut it = item("https://a.com/1", "Kings fire Doug Christie", "2026-12-06T20:00:00Z");
+        let mut it = item(
+            "https://a.com/1",
+            "Kings fire Doug Christie",
+            "2026-12-06T20:00:00Z",
+        );
         it.published_at = Some(now);
         db.store_item("nba", &it, None).unwrap();
         let a = db.new_articles("nba").unwrap().remove(0);
@@ -675,12 +756,13 @@ mod tests {
             model: "m".into(),
             score: 8,
             category: "trades".into(),
-            writers: vec![],
+            writers: vec!["recap".into(), "analyst".into()],
             rumour: "none".into(),
             reason: "r".into(),
             prompt_version: "v".into(),
         };
-        db.save_evaluation(a.id, &ev, state::EVALUATED, None).unwrap();
+        db.save_evaluation(a.id, &ev, state::EVALUATED, None)
+            .unwrap();
         assert!(db.approved_articles("nba").unwrap().is_empty());
         db.approve(a.id).unwrap();
         let todo = db.approved_articles("nba").unwrap();
@@ -690,10 +772,17 @@ mod tests {
         let todo = db.approved_articles("nba").unwrap();
         assert_eq!(todo[0].body.as_deref(), Some("body text"));
         assert_eq!(todo[0].state, state::HAS_BODY);
-        assert_eq!(db.fact_sheet(a.story_id).unwrap(), None);
-        db.save_fact_sheet(a.story_id, a.id, "m", "{}", "[]", 2).unwrap();
-        assert_eq!(db.fact_sheet(a.story_id).unwrap().as_deref(), Some("{}"));
+        assert!(db.stories_to_write("nba").unwrap().is_empty());
+        db.save_fact_sheet(a.story_id, a.id, "m", "{}", "[]", 2)
+            .unwrap();
         assert!(db.approved_articles("nba").unwrap().is_empty());
+        let w = db.stories_to_write("nba").unwrap();
+        assert_eq!((w.len(), w[0].sheet.as_str()), (1, "{}"));
+        assert_eq!(w[0].writers, ["recap", "analyst"]);
+        db.save_draft(a.id, a.story_id, "recap", "m", "output/x.md", 1.0)
+            .unwrap();
+        let w = db.stories_to_write("nba").unwrap();
+        assert_eq!(w[0].writers, ["analyst"]);
     }
 
     #[test]
@@ -722,7 +811,10 @@ mod tests {
             "104-103: los Clippers sorprenden a los Lakers sobre la bocina",
             "2026-12-06T20:00:00Z",
         );
-        assert!(matches!(es, Stored::Joined { story_id: s, .. } if s == story_id), "{es:?}");
+        assert!(
+            matches!(es, Stored::Joined { story_id: s, .. } if s == story_id),
+            "{es:?}"
+        );
         // A player and his team are not enough.
         let solo = store(
             "https://c.com/3",

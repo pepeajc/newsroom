@@ -240,7 +240,8 @@ fn number_tokens(text: &str) -> Vec<String> {
     while i < chars.len() {
         if chars[i].is_ascii_digit() {
             let start = i;
-            while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.' || chars[i] == ',')
+            while i < chars.len()
+                && (chars[i].is_ascii_digit() || chars[i] == '.' || chars[i] == ',')
             {
                 i += 1;
             }
@@ -390,7 +391,10 @@ pub fn build_sheet(answer: &Value, input: &Input) -> Result<Built> {
             drop("evidence too long");
         } else if !source.contains(&evidence) {
             drop("evidence is not a literal span of the article");
-        } else if !matches!(f.kind.as_str(), "datum" | "statement" | "rumour" | "context") {
+        } else if !matches!(
+            f.kind.as_str(),
+            "datum" | "statement" | "rumour" | "context"
+        ) {
             drop("unknown kind");
         } else if matches!(f.kind.as_str(), "statement" | "rumour")
             && f.attribution.as_deref().is_none_or(|a| a.trim().is_empty())
@@ -474,11 +478,7 @@ pub fn build_sheet(answer: &Value, input: &Input) -> Result<Built> {
 /// (a wrong date is an invention; a missing one only costs a "recently").
 fn plausible_date(s: &str, published: Timestamp) -> Option<String> {
     let date: Date = s.trim().parse().ok()?;
-    let at = date
-        .at(12, 0, 0, 0)
-        .in_tz("UTC")
-        .ok()?
-        .timestamp();
+    let at = date.at(12, 0, 0, 0).in_tz("UTC").ok()?.timestamp();
     let near = published - DATE_WINDOW_BEFORE..=published + DATE_WINDOW_AFTER;
     near.contains(&at).then(|| date.to_string())
 }
@@ -498,7 +498,10 @@ pub async fn run(
     let mut todo = db.approved_articles(area.id())?;
     let total = todo.len();
     todo.truncate(limit.unwrap_or(usize::MAX));
-    println!("Facts: {} stories to process ({total} pending).", todo.len());
+    println!(
+        "Facts: {} stories to process ({total} pending).",
+        todo.len()
+    );
     if todo.is_empty() {
         return Ok(());
     }
@@ -506,7 +509,20 @@ pub async fn run(
     let schema = schema();
     let model = &cfg.global.models.facts;
     for a in todo {
-        match one(area, db, ollama, http, tagger, &cfg.global.kb, &system, &schema, model, &a).await {
+        match one(
+            area,
+            db,
+            ollama,
+            http,
+            tagger,
+            &cfg.global.kb,
+            &system,
+            &schema,
+            model,
+            &a,
+        )
+        .await
+        {
             Ok(()) => {}
             Err(e) => {
                 db.set_error(a.id, &format!("{e:#}"))?;
@@ -579,7 +595,10 @@ async fn one(
         .await?;
     let mut built = build_sheet(&answer.json, &input)?;
     if built.sheet.facts.is_empty() {
-        bail!("no fact survived the checks ({} dropped)", built.dropped.len());
+        bail!(
+            "no fact survived the checks ({} dropped)",
+            built.dropped.len()
+        );
     }
     // K facts: what the KB knows about the entities on the story's date (ADR 015).
     let day = built
@@ -657,7 +676,10 @@ mod tests {
         let a = sheet(
             vec![
                 fact("Curry anotó 28 puntos.", "Stephen Curry scored 28 points"),
-                fact("Los Warriors ganaron 112-108.", "beat the Pelicans 112-108 on Monday"),
+                fact(
+                    "Los Warriors ganaron 112-108.",
+                    "beat the Pelicans 112-108 on Monday",
+                ),
             ],
             vec![],
             "2026-12-07",
@@ -680,7 +702,10 @@ mod tests {
                 // Literal evidence but a number that is not in the article.
                 fact("Curry anotó 30 puntos.", "Stephen Curry scored 28 points"),
                 // Number written the other way (28.5 / 28,5) is fine; here 1.000 = 1,000.
-                fact("Su partido número 1.000 es la próxima semana.", "The 1,000th game of his career is next week"),
+                fact(
+                    "Su partido número 1.000 es la próxima semana.",
+                    "The 1,000th game of his career is next week",
+                ),
                 // Too short to prove anything.
                 fact("Algo.", "he"),
             ],
@@ -692,7 +717,10 @@ mod tests {
         assert_eq!(kept, ["Su partido número 1.000 es la próxima semana."]);
         let reasons: Vec<&str> = built.dropped.iter().map(|d| d.reason.as_str()).collect();
         assert!(reasons[0].contains("literal span"), "{reasons:?}");
-        assert!(reasons[1].contains("numbers not in the article: 30"), "{reasons:?}");
+        assert!(
+            reasons[1].contains("numbers not in the article: 30"),
+            "{reasons:?}"
+        );
         assert!(reasons[2].contains("no evidence"), "{reasons:?}");
     }
 
@@ -700,7 +728,10 @@ mod tests {
     fn number_in_the_article_but_outside_own_evidence_is_flagged() {
         // 14 is in the article ("14-9") but not in the evidence the fact cites.
         let a = sheet(
-            vec![fact("Curry anotó 28 puntos y los Warriors tienen 14 victorias.", "Stephen Curry scored 28 points")],
+            vec![fact(
+                "Curry anotó 28 puntos y los Warriors tienen 14 victorias.",
+                "Stephen Curry scored 28 points",
+            )],
             vec![],
             "",
         );
@@ -711,11 +742,18 @@ mod tests {
 
     #[test]
     fn statements_and_rumours_need_attribution() {
-        let mut rumour = fact("Curry llegará a 1.000 partidos.", "The 1,000th game of his career is next week");
+        let mut rumour = fact(
+            "Curry llegará a 1.000 partidos.",
+            "The 1,000th game of his career is next week",
+        );
         rumour["kind"] = json!("rumour");
         let mut attributed = rumour.clone();
         attributed["attribution"] = json!("ESPN");
-        let built = build_sheet(&sheet(vec![rumour, attributed], vec![], ""), &input(ARTICLE)).unwrap();
+        let built = build_sheet(
+            &sheet(vec![rumour, attributed], vec![], ""),
+            &input(ARTICLE),
+        )
+        .unwrap();
         assert_eq!(built.sheet.facts.len(), 1);
         assert_eq!(built.sheet.facts[0].attribution.as_deref(), Some("ESPN"));
         assert!(built.dropped[0].reason.contains("without attribution"));
@@ -737,8 +775,14 @@ mod tests {
     #[test]
     fn event_date_must_be_close_to_publication() {
         let p: Timestamp = "2026-12-08T10:00:00Z".parse().unwrap();
-        assert_eq!(plausible_date("2026-12-07", p).as_deref(), Some("2026-12-07"));
-        assert_eq!(plausible_date("2026-12-01", p).as_deref(), Some("2026-12-01"));
+        assert_eq!(
+            plausible_date("2026-12-07", p).as_deref(),
+            Some("2026-12-07")
+        );
+        assert_eq!(
+            plausible_date("2026-12-01", p).as_deref(),
+            Some("2026-12-01")
+        );
         assert_eq!(plausible_date("2026-11-20", p), None, "too old");
         assert_eq!(plausible_date("2027-01-01", p), None, "in the future");
         assert_eq!(plausible_date("2026-02-30", p), None, "not a date");
@@ -747,7 +791,10 @@ mod tests {
 
     #[test]
     fn numbers_ignore_dates_and_accept_other_spellings() {
-        assert_eq!(number_tokens("112-108 on 2026-12-04, 28.5%"), ["112", "108", "28.5"]);
+        assert_eq!(
+            number_tokens("112-108 on 2026-12-04, 28.5%"),
+            ["112", "108", "28.5"]
+        );
         let article = number_set("He scored 28.5 and 1,000 and two blocks", true);
         assert!(unsupported_numbers("28,5 puntos, 1.000 y 2 tapones", &article).is_empty());
         assert_eq!(unsupported_numbers("29 puntos", &article), ["29"]);
@@ -773,7 +820,11 @@ mod tests {
     #[test]
     fn schema_has_no_ids_and_enums() {
         let s = schema();
-        assert!(s["properties"]["facts"]["items"]["properties"].get("id").is_none());
+        assert!(
+            s["properties"]["facts"]["items"]["properties"]
+                .get("id")
+                .is_none()
+        );
         assert_eq!(s["properties"]["facts"]["maxItems"], MAX_FACTS);
     }
 }

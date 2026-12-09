@@ -1,11 +1,17 @@
 //! Writer agents: prompt assembly (persona + skills + glossary + faithfulness rules + fact sheet).
 //!
-//! Generation itself arrives in Phase 6. See docs/PLAN.md §1 step 8 and §4.E.
+//! `write` runs the writers the editor chose for every story with a fact sheet (ADR 016).
+//! See docs/PLAN.md §1 step 8 and §4.E.
 
 use crate::config::{Area, Config, WriterProfile};
-use anyhow::{Context, Result};
+use crate::db::{Db, ToWrite};
+use crate::facts::FactSheet;
+use crate::ollama::{ChatRequest, Ollama};
+use anyhow::{Context, Result, bail};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+
+pub const OUTPUT_DIR: &str = "output";
 
 /// Mandatory rules appended to every writer prompt; cannot be disabled per profile.
 pub const FAITHFULNESS_RULES: &str = "system_prompts/faithfulness_rules.md";
@@ -56,6 +62,233 @@ pub fn assemble_prompt(
     Ok(out)
 }
 
+/// What the writer sees of the sheet: no evidence, URLs or checker flags (they cost context and the
+/// writer must not copy source wording). K facts keep their date so the rules can require dating them.
+pub fn writer_view(sheet: &FactSheet) -> String {
+    let facts: Vec<serde_json::Value> = sheet
+        .facts
+        .iter()
+        .map(|f| {
+            let mut v = serde_json::json!({
+                "id": f.id, "kind": f.kind, "origin": f.origin, "text": f.text,
+                "subject": f.subject, "scope": f.scope,
+            });
+            if let Some(a) = &f.attribution {
+                v["attribution"] = a.clone().into();
+            }
+            if let Some(d) = &f.date {
+                v["date"] = d.clone().into();
+            }
+            v
+        })
+        .collect();
+    serde_json::to_string_pretty(&serde_json::json!({
+        "factual_headline": sheet.factual_headline,
+        "event_date": sheet.event_date,
+        "facts": facts,
+        "quotes": sheet.quotes,
+    }))
+    .unwrap_or_default()
+}
+
+/// Splits the model's answer into headline (`# …` first line) and body.
+pub fn split_draft(text: &str) -> (Option<String>, String) {
+    let t = text.trim();
+    match t.split_once('\n') {
+        Some((first, rest)) if first.starts_with("# ") => (
+            Some(first.trim_start_matches('#').trim().to_string()),
+            rest.trim().to_string(),
+        ),
+        _ => (None, t.to_string()),
+    }
+}
+
+pub fn word_count(s: &str) -> usize {
+    s.split_whitespace().count()
+}
+
+fn slug(s: &str) -> String {
+    let mut out = String::new();
+    for c in s.chars().flat_map(|c| c.to_lowercase()) {
+        let c = match c {
+            'á' | 'à' | 'ä' => 'a',
+            'é' | 'è' | 'ë' => 'e',
+            'í' | 'ï' => 'i',
+            'ó' | 'ò' | 'ö' => 'o',
+            'ú' | 'ü' => 'u',
+            'ñ' => 'n',
+            c => c,
+        };
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    out.trim_end_matches('-').chars().take(60).collect()
+}
+
+fn q(s: &str) -> String {
+    serde_json::to_string(s).unwrap_or_default()
+}
+
+/// Markdown file with front matter (sources, writer, model, verification `pending`).
+#[allow(clippy::too_many_arguments)]
+fn render(
+    area: &Area,
+    job: &ToWrite,
+    writer: &WriterProfile,
+    sheet: &FactSheet,
+    title: &str,
+    body: &str,
+    words: usize,
+    now: &str,
+) -> String {
+    format!(
+        "---\ntitle: {}\narea: {}\nlanguage: {}\nwriter: {}\nmodel: {}\nstatus: draft\nverification: pending\n\
+         generated: {}\nevent_date: {}\nwords: {}\nsources:\n  - name: {}\n    url: {}\n---\n\n# {}\n\n{}\n",
+        q(title),
+        area.id(),
+        area.settings.output_language,
+        writer.id,
+        q(&writer.model),
+        now,
+        sheet.event_date.as_deref().unwrap_or("null"),
+        words,
+        q(&job.source),
+        q(&job.url),
+        title,
+        body
+    )
+}
+
+/// Writes every pending (story, writer) pair of the area. Jobs are grouped by model so Ollama does
+/// not reload weights between drafts.
+pub async fn run(
+    cfg: &Config,
+    area: &Area,
+    db: &Db,
+    ollama: &Ollama,
+    only_writer: Option<&str>,
+    limit: Option<usize>,
+) -> Result<()> {
+    if let Some(w) = only_writer {
+        area.writer(w)?;
+    }
+    let mut jobs: Vec<(&WriterProfile, ToWrite)> = Vec::new();
+    for story in db.stories_to_write(area.id())? {
+        for w in &story.writers {
+            if only_writer.is_some_and(|o| o != w) {
+                continue;
+            }
+            match area.writer(w) {
+                Ok(profile) => jobs.push((profile, story.clone())),
+                Err(e) => println!("  [skip] {} — {e:#}", story.title.trim()),
+            }
+        }
+    }
+    jobs.truncate(limit.unwrap_or(usize::MAX));
+    jobs.sort_by(|a, b| a.0.model.cmp(&b.0.model));
+    println!("Write: {} drafts to generate.", jobs.len());
+    let now = jiff::ZonedDateTime::now();
+    let dir = PathBuf::from(OUTPUT_DIR)
+        .join(area.id())
+        .join(now.date().to_string());
+    for (writer, job) in jobs {
+        match one(
+            cfg,
+            area,
+            db,
+            ollama,
+            writer,
+            &job,
+            &dir,
+            &now.timestamp().to_string(),
+        )
+        .await
+        {
+            Ok(()) => {}
+            Err(e) => {
+                db.set_error(job.article_id, &format!("{e:#}"))?;
+                println!(
+                    "  [ERR] {} / {} — {e:#} (retried next run)",
+                    job.title.trim(),
+                    writer.id
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn one(
+    cfg: &Config,
+    area: &Area,
+    db: &Db,
+    ollama: &Ollama,
+    writer: &WriterProfile,
+    job: &ToWrite,
+    dir: &Path,
+    now: &str,
+) -> Result<()> {
+    let sheet: FactSheet =
+        serde_json::from_str(&job.sheet).context("stored fact sheet is invalid")?;
+    let system = assemble_prompt(cfg, area, writer, Some(&writer_view(&sheet)))?;
+    let max_tokens = (writer.word_range[1] * 2 + 300).min(3000);
+    let (text, timings) = ollama
+        .chat_text(&ChatRequest {
+            model: &writer.model,
+            system: &system,
+            user: "Write the article now. First line: the headline as \"# Headline\". Then the body.",
+            schema: &serde_json::Value::Null,
+            temperature: writer.temperature,
+            max_tokens,
+        })
+        .await?;
+    let (title, body) = split_draft(&text);
+    if body.is_empty() {
+        bail!("{} returned an empty draft", writer.model);
+    }
+    let title = title.unwrap_or_else(|| sheet.factual_headline.clone());
+    let words = word_count(&body);
+    let path = dir.join(format!(
+        "{}-{}--{}.md",
+        job.story_id,
+        slug(&title),
+        writer.id
+    ));
+    fs::create_dir_all(dir)?;
+    fs::write(
+        &path,
+        render(area, job, writer, &sheet, &title, &body, words, now),
+    )?;
+    db.save_draft(
+        job.article_id,
+        job.story_id,
+        &writer.id,
+        &writer.model,
+        &path.to_string_lossy(),
+        timings.seconds(),
+    )?;
+    let [min, max] = writer.word_range;
+    let range = if (words as u32) < min {
+        " (BELOW range)"
+    } else if (words as u32) > max {
+        " (ABOVE range)"
+    } else {
+        ""
+    };
+    println!(
+        "  [ok] {} / {} — {words} words{range}, {:.0}s → {}",
+        job.title.trim(),
+        writer.id,
+        timings.seconds(),
+        path.display()
+    );
+    Ok(())
+}
+
 /// Human-readable language name for prompts (models follow names better than codes).
 pub fn language_name(code: &str) -> &str {
     match code {
@@ -77,6 +310,45 @@ fn read(path: &Path) -> Result<String> {
 mod tests {
     use super::*;
     use std::path::PathBuf;
+
+    #[test]
+    fn headline_is_split_from_the_body() {
+        let (t, b) = split_draft("# Gran noche\n\nTexto.");
+        assert_eq!(t.as_deref(), Some("Gran noche"));
+        assert_eq!(b, "Texto.");
+        assert_eq!(split_draft("Sin título").0, None);
+        assert_eq!(
+            slug("¡Gran noche en Nueva York!"),
+            "gran-noche-en-nueva-york"
+        );
+    }
+
+    #[test]
+    fn writer_view_hides_evidence_and_urls() {
+        use crate::facts::Fact;
+        let sheet = FactSheet {
+            factual_headline: "H".into(),
+            event_date: None,
+            facts: vec![Fact {
+                id: "k1".into(),
+                kind: "datum".into(),
+                text: "t".into(),
+                subject: "s".into(),
+                team: String::new(),
+                scope: "career".into(),
+                origin: "K".into(),
+                evidence: "SECRET-EVIDENCE".into(),
+                attribution: None,
+                source_url: "http://x".into(),
+                numbers_outside_evidence: vec![],
+                entity: Some("e".into()),
+                date: Some("2024".into()),
+            }],
+            quotes: vec![],
+        };
+        let v = writer_view(&sheet);
+        assert!(v.contains("\"date\": \"2024\"") && !v.contains("SECRET") && !v.contains("http"));
+    }
 
     #[test]
     fn prompt_contains_all_parts_in_order() {

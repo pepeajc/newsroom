@@ -931,7 +931,11 @@ impl AliasIndex {
                     shared == [c] || others.iter().any(|x| related.contains(&(c, x.card)))
                 })
             };
-            let ok: Vec<usize> = owners.iter().map(|o| o.card).filter(|&c| supports(c)).collect();
+            let ok: Vec<usize> = owners
+                .iter()
+                .map(|o| o.card)
+                .filter(|&c| supports(c))
+                .collect();
             if ok.is_empty() {
                 unresolved.push((term.to_string(), owners.iter().map(|o| o.card).collect()));
             }

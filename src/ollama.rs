@@ -94,36 +94,7 @@ impl Ollama {
     /// Sends one chat request and parses the content as JSON. Thinking is disabled; models
     /// that reject the `think` flag are retried without it.
     pub async fn chat_json(&self, req: &ChatRequest<'_>) -> Result<ChatResponse> {
-        let mut body = json!({
-            "model": req.model,
-            "stream": false,
-            "think": false,
-            "keep_alive": self.keep_alive,
-            "format": req.schema,
-            "options": {
-                "temperature": req.temperature,
-                "num_ctx": self.num_ctx,
-                "num_predict": req.max_tokens,
-            },
-            "messages": [
-                {"role": "system", "content": req.system},
-                {"role": "user", "content": req.user},
-            ],
-        });
-        let raw = match self.post(&body).await {
-            Err(e) if format!("{e:#}").contains("think") => {
-                body.as_object_mut().unwrap().remove("think");
-                self.post(&body).await?
-            }
-            other => other?,
-        };
-        if raw.done_reason.as_deref() == Some("length") {
-            bail!(
-                "{} hit num_predict={} before finishing the JSON answer",
-                req.model,
-                req.max_tokens
-            );
-        }
+        let raw = self.chat(req, Some(req.schema)).await?;
         let json = serde_json::from_str(&raw.message.content).with_context(|| {
             format!(
                 "{} returned invalid JSON: {}",
@@ -134,6 +105,48 @@ impl Ollama {
             json,
             timings: raw.timings,
         })
+    }
+
+    /// Free-text answer (writers). `req.schema` is ignored.
+    pub async fn chat_text(&self, req: &ChatRequest<'_>) -> Result<(String, Timings)> {
+        let raw = self.chat(req, None).await?;
+        Ok((raw.message.content, raw.timings))
+    }
+
+    async fn chat(&self, req: &ChatRequest<'_>, format: Option<&Value>) -> Result<RawResponse> {
+        let mut body = json!({
+            "model": req.model,
+            "stream": false,
+            "think": false,
+            "keep_alive": self.keep_alive,
+            "options": {
+                "temperature": req.temperature,
+                "num_ctx": self.num_ctx,
+                "num_predict": req.max_tokens,
+            },
+            "messages": [
+                {"role": "system", "content": req.system},
+                {"role": "user", "content": req.user},
+            ],
+        });
+        if let Some(f) = format {
+            body["format"] = f.clone();
+        }
+        let raw = match self.post(&body).await {
+            Err(e) if format!("{e:#}").contains("think") => {
+                body.as_object_mut().unwrap().remove("think");
+                self.post(&body).await?
+            }
+            other => other?,
+        };
+        if raw.done_reason.as_deref() == Some("length") {
+            bail!(
+                "{} hit num_predict={} before finishing the answer",
+                req.model,
+                req.max_tokens
+            );
+        }
+        Ok(raw)
     }
 
     async fn post(&self, body: &Value) -> Result<RawResponse> {

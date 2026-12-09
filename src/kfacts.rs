@@ -43,7 +43,14 @@ pub fn k_facts(
         let evidence = format!("{} ({date})", kb.describe_path(&path));
         let origin = kb.cards[path[0].from].id.clone();
         let subject = kb.cards[path[0].from].name.clone();
-        if !out.push(text, &subject, "other", evidence, origin, Some(date.to_string())) {
+        if !out.push(
+            text,
+            &subject,
+            "other",
+            evidence,
+            origin,
+            Some(date.to_string()),
+        ) {
             return out.facts;
         }
     }
@@ -66,7 +73,14 @@ pub fn k_facts(
                 r.target,
                 span_text(r.since.as_deref(), r.until.as_deref())
             );
-            if !out.push(text, &card.name, "other", evidence, card.id.clone(), Some(date.to_string())) {
+            if !out.push(
+                text,
+                &card.name,
+                "other",
+                evidence,
+                card.id.clone(),
+                Some(date.to_string()),
+            ) {
                 return out.facts;
             }
         }
@@ -224,7 +238,10 @@ mod tests {
                 .iter()
                 .any(|t| t.starts_with("(2021-06) Selected 10th overall"))
         );
-        let bullet = facts.iter().find(|f| f.text.contains("Selected 10th")).unwrap();
+        let bullet = facts
+            .iter()
+            .find(|f| f.text.contains("Selected 10th"))
+            .unwrap();
         assert!(bullet.evidence.contains("[source: test fixture]"));
         assert_eq!(bullet.source_url, "kb:demo-guard");
     }
@@ -232,10 +249,24 @@ mod tests {
     #[test]
     fn only_relations_valid_on_the_date() {
         let t = tagger();
-        let before = k_facts(&t, "Demo Guard and the Clippers", day("2024-12-01"), &settings(8, 6000), 0);
+        let before = k_facts(
+            &t,
+            "Demo Guard and the Clippers",
+            day("2024-12-01"),
+            &settings(8, 6000),
+            0,
+        );
         let texts: Vec<&str> = before.iter().map(|f| f.text.as_str()).collect();
-        assert!(texts.iter().any(|t| t.contains("played for Los Angeles Clippers")));
-        assert!(!texts.iter().any(|t| t.contains("plays for Los Angeles Lakers")));
+        assert!(
+            texts
+                .iter()
+                .any(|t| t.contains("played for Los Angeles Clippers"))
+        );
+        assert!(
+            !texts
+                .iter()
+                .any(|t| t.contains("plays for Los Angeles Lakers"))
+        );
     }
 
     #[test]
@@ -258,7 +289,9 @@ mod tests {
 
     #[test]
     fn bullet_parsing() {
-        let b = bullets("## Facts\n- (2024-05) Won it. [source: x]\n- no date. [source: y]\n- (soon) bad. [source: z]\n");
+        let b = bullets(
+            "## Facts\n- (2024-05) Won it. [source: x]\n- no date. [source: y]\n- (soon) bad. [source: z]\n",
+        );
         assert_eq!(b.len(), 1);
         assert_eq!(b[0].text, "Won it.");
         assert_eq!(b[0].date_text, "2024-05");

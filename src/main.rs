@@ -7,9 +7,9 @@ mod editor;
 mod facts;
 mod fetcher;
 mod kb;
-mod kfacts;
 mod kb_import;
 mod kb_rosters;
+mod kfacts;
 mod ollama;
 mod prefilter;
 mod writer;
@@ -85,6 +85,9 @@ enum Command {
         /// Print the assembled prompt instead of generating (requires --area and --writer).
         #[arg(long)]
         show_prompt: bool,
+        /// Generate at most this many drafts.
+        #[arg(long)]
+        limit: Option<usize>,
     },
     /// Verify drafts against their fact sheets.
     Verify {
@@ -165,6 +168,7 @@ fn main() -> Result<()> {
             area: Some(area),
             writer: Some(writer),
             show_prompt: true,
+            ..
         } => {
             let area = cfg.area(&area)?;
             let writer = area.writer(&writer)?;
@@ -200,7 +204,12 @@ fn main() -> Result<()> {
         } => bail!("--labelled requires --area"),
         Command::Evaluate { area, limit, .. } => evaluate(&cfg, area.as_deref(), limit),
         Command::Facts { area, limit } => build_facts(&cfg, area.as_deref(), limit),
-        Command::Write { .. } => not_yet(6),
+        Command::Write {
+            area,
+            writer,
+            limit,
+            ..
+        } => write_drafts(&cfg, area.as_deref(), writer.as_deref(), limit),
         Command::Verify { .. } => not_yet(7),
         Command::Kb {
             command: KbCommand::Validate { area },
@@ -351,6 +360,23 @@ fn fetch_store(cfg: &Config, area: Option<&str>) -> Result<()> {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+fn write_drafts(
+    cfg: &Config,
+    area: Option<&str>,
+    writer: Option<&str>,
+    limit: Option<usize>,
+) -> Result<()> {
+    let areas = cfg.selected_areas(area)?;
+    let ollama = ollama::Ollama::new(&cfg.global.ollama)?;
+    let db = db::Db::open(&cfg.root.join(DB_PATH))?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    for area in areas {
+        println!("# Area {}", area.id());
+        runtime.block_on(writer::run(cfg, area, &db, &ollama, writer, limit))?;
     }
     Ok(())
 }

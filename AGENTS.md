@@ -33,7 +33,8 @@ python3 scripts/kb/nba_players.py            # NBA.com rosters + Wikidata → da
 cargo run -- kb import --area nba <file.json> [--dry-run]   # create new cards only; report in kb/_proposals/
 cargo run -- kb check-rosters --area nba     # compare cards with NBA.com team pages; report in kb/_proposals/
 cargo run -- facts --area nba --limit 1      # body + fact sheet for approved stories (needs Ollama, ~5 min each)
-cargo run -- <run|write|verify> [--area <id>]   # later phases
+cargo run -- write --area nba [--writer recap] [--limit 1]   # drafts for stories with a fact sheet (needs Ollama)
+cargo run -- <run|verify> [--area <id>]   # later phases
 ```
 
 ## Module map (src/)
@@ -53,6 +54,7 @@ cargo run -- <run|write|verify> [--area <id>]   # later phases
 | kb_rosters.rs | `kb check-rosters`: team `roster_url` pages → names via area `[kb.roster_check]` → mismatch report, compare-only (ADR 012) | 5 |
 | facts.rs | `facts`: body download, entity ids, facts model → fact sheet checked in code (literal evidence, numbers, quotes), stored in `fact_sheets` (ADR 014) | 6 |
 | kfacts.rs | K facts from KB cards/relations on the event date, `[kb]` budgets (ADR 015) | 6 |
+| writer.rs (run) | `write`: routed writers, drafts in `output/` (ADR 016) | 6 |
 | planned | verifier.rs, output.rs | 7–8 |
 
 ## Repo layout

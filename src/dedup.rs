@@ -205,11 +205,17 @@ mod tests {
     #[test]
     fn same_event_needs_two_teams_or_three_entities() {
         // Two teams (1, 2) ≈ their game, whatever the language of the titles.
-        assert_eq!(same_event(&ents(&[], &[1, 2]), &ents(&[7], &[1, 2])), Some(2));
+        assert_eq!(
+            same_event(&ents(&[], &[1, 2]), &ents(&[7], &[1, 2])),
+            Some(2)
+        );
         // A player (7) and his team (1): every piece about him shares that.
         assert_eq!(same_event(&ents(&[7], &[1]), &ents(&[7], &[1, 3])), None);
         // Three shared entities, one team.
-        assert_eq!(same_event(&ents(&[7, 8], &[1]), &ents(&[7, 8], &[1])), Some(3));
+        assert_eq!(
+            same_event(&ents(&[7, 8], &[1]), &ents(&[7, 8], &[1])),
+            Some(3)
+        );
         assert_eq!(same_event(&Entities::default(), &Entities::default()), None);
     }
 }
