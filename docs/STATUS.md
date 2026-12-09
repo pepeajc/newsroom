@@ -3,12 +3,12 @@
 _Last updated: 2026-12-09_
 
 ## Current phase
-**Phases 0–4: DONE. Phase 5 (NBA knowledge base): steps 1–8 of `docs/notes/phase5-plan.md` done** (ADRs 009–013,
+**Phases 0–5: DONE** (Phase 5 = NBA knowledge base, steps 1–9 of `docs/notes/phase5-plan.md`; ADRs 009–013,
 `src/kb.rs`, `src/kb_import.rs`, `src/kb_rosters.rs`; 30 team + 30 coach + 525 player cards in `kb/nba/`).
-Next: step 9 (close Phase 5), then Phase 6.
+Phase 6 (facts and writers): step 1 done (`docs/notes/phase6-plan.md`, ADR 014). Next: K-fact injection (step 2).
 
 ## Done
-- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–013.
+- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–014.
 - GPU + Ollama ready: kernel 7.0.0-44, NVIDIA 580.196.07, Ollama 0.40.21 detects the P1000 via cuda_v12
   (see `docs/notes/ollama.md`).
 - Phase 0 benchmark (`docs/notes/benchmarks.md`, harness `scripts/bench/bench.py`): models chosen in ADR 005 —
@@ -59,12 +59,15 @@ Next: step 9 (close Phase 5), then Phase 6.
   pierden sin Wembanyama" now tags both); `fetch` groups stories in two tiers — title tokens (ADR 007), then
   KB entities (`kb::Tagger`, `dedup::same_event`: ≥ 2 shared teams or ≥ 3 shared entities, ±24 h). Replay of
   236 real titles: 8 new merges, all right, 2 es↔en. The Ayesha Curry second-hand item stays apart (not safe).
-- 73 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
+- Phase 6 step 1 (ADR 014): `src/facts.rs` + `system_prompts/facts.md`, `facts --area <id> [--limit N]`: body of approved
+  articles → `articles.body`, KB entity ids, facts model (JSON Schema), checks in code (literal evidence, numbers,
+  attribution, literal quotes, plausible `event_date`) → `fact_sheets`, state `has_facts`. First live run (1 story,
+  ES business piece): 275 s, 8 facts + 1 quote kept, 2 dropped (paraphrased evidence; unattributed claim).
+- 84 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
-1. Phase 5 step 9 (close Phase 5, commit). Second-hand rule added to the NBA `editor_instructions`; labelled eval
-   27/27 outcomes, 32/35 categories (`docs/notes/editor-eval.md`). Uncommitted. By hand: nicknames/acronyms from
+1. Phase 6 step 2 (`docs/notes/phase6-plan.md`): K-fact injection; run `facts` on the 2 other approved stories. By hand, still open: nicknames/acronyms from
    `kb/_proposals/nba/import-2026-12-08.md` (Greek Freak, Wemby, SGA, KAT…).
 2. Phase 6 follow-ups from ADR 005: drafts run short of `word_range` (adjust prompt or ranges);
    add `subject`/`team`/`scope` to the fact schema.

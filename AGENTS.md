@@ -32,6 +32,7 @@ cargo run -- kb search --area nba "<text>" [--date YYYY-MM-DD]   # entities + re
 python3 scripts/kb/nba_players.py            # NBA.com rosters + Wikidata → data/kb-import/nba-players-<date>.json
 cargo run -- kb import --area nba <file.json> [--dry-run]   # create new cards only; report in kb/_proposals/
 cargo run -- kb check-rosters --area nba     # compare cards with NBA.com team pages; report in kb/_proposals/
+cargo run -- facts --area nba --limit 1      # body + fact sheet for approved stories (needs Ollama, ~5 min each)
 cargo run -- <run|write|verify> [--area <id>]   # later phases
 ```
 
@@ -50,7 +51,8 @@ cargo run -- <run|write|verify> [--area <id>]   # later phases
 | kb.rs | KB cards (strict front matter), `kb/relations.toml` rules, `validate`, alias index (Aho-Corasick), temporal graph + 1–2 hop paths (ADR 010), `Tagger` for story grouping (ADR 013) | 5 |
 | kb_import.rs | `kb import`: JSON records → new cards (never edits existing), shared aliases → ambiguous, report (ADR 011) | 5 |
 | kb_rosters.rs | `kb check-rosters`: team `roster_url` pages → names via area `[kb.roster_check]` → mismatch report, compare-only (ADR 012) | 5 |
-| planned | facts.rs, verifier.rs, output.rs | 6–8 |
+| facts.rs | `facts`: body download, entity ids, facts model → fact sheet checked in code (literal evidence, numbers, quotes), stored in `fact_sheets` (ADR 014) | 6 |
+| planned | verifier.rs, output.rs | 7–8 |
 
 ## Repo layout
 `config/` (global.toml, skills/, areas/<id>/{area,sources,glossary}.toml + writers/) ·

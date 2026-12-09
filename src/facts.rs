@@ -1,0 +1,754 @@
+//! Facts agent (pipeline steps 5–7, docs/PLAN.md §1 and §6, ADR 005, ADR 014): downloads the body of an
+//! approved article, tags its KB entities, asks the facts model for a fact sheet (JSON Schema) and checks
+//! it deterministically. Only facts whose evidence is a literal span of the article survive.
+
+use crate::config::{Area, Config};
+use crate::db::{Approved, Db};
+use crate::fetcher::{self, Http, Item};
+use crate::kb::Tagger;
+use crate::ollama::{ChatRequest, Ollama};
+use crate::writer::language_name;
+use anyhow::{Context, Result, bail};
+use jiff::civil::Date;
+use jiff::{SignedDuration, Timestamp};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::fs;
+use unicode_normalization::UnicodeNormalization;
+
+pub const FACTS_PROMPT: &str = "system_prompts/facts.md";
+/// Caps from ADR 005.
+pub const MAX_FACTS: usize = 20;
+pub const MAX_QUOTES: usize = 6;
+pub const MAX_EVIDENCE_CHARS: usize = 200;
+/// An evidence span shorter than this proves nothing.
+const MIN_EVIDENCE_CHARS: usize = 4;
+/// Article text sent to the model. With `num_ctx` 8192 and `MAX_TOKENS` of output this leaves room for
+/// the prompt; what is cut is also what evidence is checked against.
+pub const MAX_BODY_CHARS: usize = 12_000;
+const MAX_TOKENS: u32 = 3500;
+/// The event date must be this close to the publication date, or it is discarded.
+const DATE_WINDOW_BEFORE: SignedDuration = SignedDuration::from_hours(24 * 7);
+const DATE_WINDOW_AFTER: SignedDuration = SignedDuration::from_hours(48);
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Fact {
+    /// Assigned by code (`f1`, `f2`…): the model returned empty ids (ADR 005).
+    pub id: String,
+    pub kind: String,
+    pub text: String,
+    pub subject: String,
+    pub team: String,
+    pub scope: String,
+    /// `S` (article) or `K` (KB card, step 2).
+    pub origin: String,
+    pub evidence: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attribution: Option<String>,
+    pub source_url: String,
+    /// Numbers of `text` found in the article but not in this fact's own evidence (for the verifier).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub numbers_outside_evidence: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Quote {
+    pub id: String,
+    pub speaker: String,
+    pub original_text: String,
+    pub translation: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FactSheet {
+    pub factual_headline: String,
+    /// `YYYY-MM-DD`, validated in code; `None` when the model's date is missing or implausible.
+    pub event_date: Option<String>,
+    pub facts: Vec<Fact>,
+    pub quotes: Vec<Quote>,
+}
+
+/// Why something the model returned was left out of the sheet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Dropped {
+    pub what: String,
+    pub reason: String,
+}
+
+#[derive(Debug)]
+pub struct Built {
+    pub sheet: FactSheet,
+    pub dropped: Vec<Dropped>,
+}
+
+/// The article the sheet is built from.
+pub struct Input<'a> {
+    pub title: &'a str,
+    pub source: &'a str,
+    pub url: &'a str,
+    pub published: Timestamp,
+    /// Already cut to `MAX_BODY_CHARS`.
+    pub text: &'a str,
+}
+
+pub fn schema() -> Value {
+    json!({
+        "type": "object",
+        "required": ["factual_headline", "event_date", "facts", "quotes"],
+        "properties": {
+            "factual_headline": {"type": "string"},
+            "event_date": {"type": "string"},
+            "facts": {
+                "type": "array",
+                "maxItems": MAX_FACTS,
+                "items": {
+                    "type": "object",
+                    "required": ["kind", "text", "subject", "team", "scope", "evidence"],
+                    "properties": {
+                        "kind": {"type": "string", "enum": ["datum", "statement", "rumour", "context"]},
+                        "text": {"type": "string"},
+                        "subject": {"type": "string"},
+                        "team": {"type": "string"},
+                        "scope": {"type": "string", "enum": ["game", "season", "career", "other"]},
+                        "evidence": {"type": "string", "maxLength": MAX_EVIDENCE_CHARS},
+                        "attribution": {"type": "string"}
+                    }
+                }
+            },
+            "quotes": {
+                "type": "array",
+                "maxItems": MAX_QUOTES,
+                "items": {
+                    "type": "object",
+                    "required": ["speaker", "original_text", "translation"],
+                    "properties": {
+                        "speaker": {"type": "string"},
+                        "original_text": {"type": "string"},
+                        "translation": {"type": "string"}
+                    }
+                }
+            }
+        }
+    })
+}
+
+pub fn system_prompt(cfg: &Config, area: &Area) -> Result<String> {
+    let path = cfg.root.join(FACTS_PROMPT);
+    let template =
+        fs::read_to_string(&path).with_context(|| format!("cannot read {}", path.display()))?;
+    Ok(template
+        .replace("{{area_name}}", &area.settings.name)
+        .replace(
+            "{{output_language}}",
+            language_name(&area.settings.output_language),
+        )
+        .trim()
+        .to_string())
+}
+
+pub fn user_prompt(input: &Input) -> String {
+    format!(
+        "Publication date: {}\nSource: {}\nTitle: {}\n\nARTICLE:\n{}",
+        utc_date(input.published),
+        input.source,
+        input.title,
+        input.text
+    )
+}
+
+/// Cuts `text` to at most `max` characters, at a paragraph boundary when there is one past the middle.
+pub fn cut_body(text: &str, max: usize) -> &str {
+    if text.chars().count() <= max {
+        return text;
+    }
+    let end = text.char_indices().nth(max).map_or(text.len(), |(i, _)| i);
+    let head = &text[..end];
+    match head.rfind("\n\n") {
+        Some(i) if i > end / 2 => &head[..i],
+        _ => head,
+    }
+}
+
+// ---------------------------------------------------------------- text checks (ported from the benchmark)
+
+/// Comparison form: NFKC, lowercase, straight quotes and dashes, collapsed whitespace.
+pub fn norm(s: &str) -> String {
+    let s: String = s
+        .nfkc()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            '‘' | '’' | '´' | '`' => '\'',
+            '“' | '”' | '«' | '»' => '"',
+            '–' | '—' => '-',
+            c => c,
+        })
+        .collect();
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Evidence or quote span: also strips wrapping quotes, ellipses and edge punctuation.
+pub fn norm_span(s: &str) -> String {
+    norm(s)
+        .trim_matches(|c: char| " \"'.,;:…".contains(c))
+        .to_string()
+}
+
+const NUM_WORDS: &[&str] = &[
+    "zero cero",
+    "one uno una un",
+    "two dos",
+    "three tres",
+    "four cuatro",
+    "five cinco",
+    "six seis",
+    "seven siete",
+    "eight ocho",
+    "nine nueve",
+    "ten diez",
+    "eleven once",
+    "twelve doce",
+    "thirteen trece",
+    "fourteen catorce",
+    "fifteen quince",
+    "sixteen dieciséis",
+    "seventeen diecisiete",
+    "eighteen dieciocho",
+    "nineteen diecinueve",
+    "twenty veinte",
+];
+
+fn num_word(w: &str) -> Option<String> {
+    NUM_WORDS
+        .iter()
+        .position(|group| group.split(' ').any(|x| x == w))
+        .map(|i| i.to_string())
+}
+
+/// Number-like tokens (`28`, `28.5`, `1,000`, `112-108` → `112`, `108`), skipping ISO dates.
+fn number_tokens(text: &str) -> Vec<String> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i].is_ascii_digit() {
+            let start = i;
+            while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.' || chars[i] == ',')
+            {
+                i += 1;
+            }
+            let tok: String = chars[start..i].iter().collect();
+            if is_iso_date(&tok, chars.get(i).copied()) {
+                // Skip the rest of `2026-12-04`: the date is checked separately.
+                while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '-') {
+                    i += 1;
+                }
+            } else {
+                out.push(tok.trim_end_matches(['.', ',']).to_string());
+            }
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+fn is_iso_date(tok: &str, next: Option<char>) -> bool {
+    tok.len() == 4 && tok.chars().all(|c| c.is_ascii_digit()) && next == Some('-')
+}
+
+/// Spellings under which two documents may write the same number (`28.5`/`28,5`, `1,000`/`1.000`).
+fn num_variants(tok: &str) -> HashSet<String> {
+    let t = tok.trim_end_matches(['.', ',']);
+    let dot = t.replace(',', ".");
+    let no_comma = t.replace(',', "");
+    let no_dot = t.replace('.', "");
+    let thousands = no_dot.replace(',', ".");
+    [t.to_string(), dot, no_comma, no_dot, thousands]
+        .into_iter()
+        .map(|v| {
+            let v = v.trim_start_matches('0');
+            if v.is_empty() { "0".into() } else { v.into() }
+        })
+        .collect()
+}
+
+/// Every spelling of every number in `text` (number words included when `with_words`).
+fn number_set(text: &str, with_words: bool) -> HashSet<String> {
+    let mut out: HashSet<String> = number_tokens(text)
+        .iter()
+        .flat_map(|t| num_variants(t))
+        .collect();
+    if with_words {
+        for w in text
+            .to_lowercase()
+            .split(|c: char| !c.is_alphabetic())
+            .filter(|w| !w.is_empty())
+        {
+            out.extend(num_word(w));
+        }
+    }
+    out
+}
+
+/// Numbers of `text` that have no spelling in `allowed`.
+fn unsupported_numbers(text: &str, allowed: &HashSet<String>) -> Vec<String> {
+    number_tokens(text)
+        .into_iter()
+        .filter(|t| num_variants(t).is_disjoint(allowed))
+        .collect()
+}
+
+// ---------------------------------------------------------------- fact sheet construction
+
+#[derive(Deserialize)]
+struct RawSheet {
+    #[serde(default)]
+    factual_headline: String,
+    #[serde(default)]
+    event_date: String,
+    #[serde(default)]
+    facts: Vec<RawFact>,
+    #[serde(default)]
+    quotes: Vec<RawQuote>,
+}
+
+#[derive(Deserialize)]
+struct RawFact {
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    subject: String,
+    #[serde(default)]
+    team: String,
+    #[serde(default)]
+    scope: String,
+    #[serde(default)]
+    evidence: String,
+    #[serde(default)]
+    attribution: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawQuote {
+    #[serde(default)]
+    speaker: String,
+    #[serde(default)]
+    original_text: String,
+    #[serde(default)]
+    translation: String,
+}
+
+fn snippet(s: &str) -> String {
+    let t: String = s.chars().take(60).collect();
+    if s.chars().count() > 60 {
+        format!("{t}…")
+    } else {
+        t
+    }
+}
+
+fn utc_date(t: Timestamp) -> Date {
+    t.in_tz("UTC").map(|z| z.date()).unwrap_or_default()
+}
+
+/// Turns the model's answer into a checked fact sheet. A fact is dropped unless its evidence is a
+/// literal span of the article and every number of its text is in the article (ADR 005); numbers
+/// present in the article but not in the fact's own evidence are kept and flagged for the verifier.
+pub fn build_sheet(answer: &Value, input: &Input) -> Result<Built> {
+    let raw: RawSheet = serde_json::from_value(answer.clone())
+        .context("the facts model answered with an unexpected JSON shape")?;
+    let source = norm(input.text);
+    let source_numbers = number_set(input.text, true);
+    let mut dropped = Vec::new();
+    let mut facts = Vec::new();
+
+    for f in raw.facts {
+        let what = snippet(&f.text);
+        let mut drop = |reason: &str| {
+            dropped.push(Dropped {
+                what: what.clone(),
+                reason: reason.to_string(),
+            });
+        };
+        let evidence = norm_span(&f.evidence);
+        let bad_numbers = unsupported_numbers(&f.text, &source_numbers);
+        if f.text.trim().is_empty() {
+            drop("empty text");
+        } else if evidence.chars().count() < MIN_EVIDENCE_CHARS {
+            drop("no evidence");
+        } else if f.evidence.chars().count() > MAX_EVIDENCE_CHARS {
+            drop("evidence too long");
+        } else if !source.contains(&evidence) {
+            drop("evidence is not a literal span of the article");
+        } else if !matches!(f.kind.as_str(), "datum" | "statement" | "rumour" | "context") {
+            drop("unknown kind");
+        } else if matches!(f.kind.as_str(), "statement" | "rumour")
+            && f.attribution.as_deref().is_none_or(|a| a.trim().is_empty())
+        {
+            drop("statement or rumour without attribution");
+        } else if !bad_numbers.is_empty() {
+            drop(&format!(
+                "numbers not in the article: {}",
+                bad_numbers.join(", ")
+            ));
+        } else if facts.len() >= MAX_FACTS {
+            drop("over the fact cap");
+        } else {
+            let own = number_set(&f.evidence, true);
+            let outside = unsupported_numbers(&f.text, &own);
+            facts.push(Fact {
+                id: format!("f{}", facts.len() + 1),
+                kind: f.kind,
+                text: f.text.trim().to_string(),
+                subject: f.subject.trim().to_string(),
+                team: f.team.trim().to_string(),
+                scope: if matches!(f.scope.as_str(), "game" | "season" | "career") {
+                    f.scope
+                } else {
+                    "other".into()
+                },
+                origin: "S".into(),
+                evidence: f.evidence.trim().to_string(),
+                attribution: f
+                    .attribution
+                    .map(|a| a.trim().to_string())
+                    .filter(|a| !a.is_empty()),
+                source_url: input.url.to_string(),
+                numbers_outside_evidence: outside,
+            });
+        }
+    }
+
+    let mut quotes: Vec<Quote> = Vec::new();
+    for q in raw.quotes {
+        let span = norm_span(&q.original_text);
+        let why = if span.chars().count() < MIN_EVIDENCE_CHARS {
+            Some("quote too short")
+        } else if !source.contains(&span) {
+            Some("quote is not literal")
+        } else if q.translation.trim().is_empty() {
+            Some("quote without translation")
+        } else if quotes.len() >= MAX_QUOTES {
+            Some("over the quote cap")
+        } else {
+            None
+        };
+        match why {
+            Some(reason) => dropped.push(Dropped {
+                what: snippet(&q.original_text),
+                reason: reason.into(),
+            }),
+            None => quotes.push(Quote {
+                id: format!("q{}", quotes.len() + 1),
+                speaker: q.speaker.trim().to_string(),
+                original_text: q.original_text.trim().to_string(),
+                translation: q.translation.trim().to_string(),
+            }),
+        }
+    }
+
+    Ok(Built {
+        sheet: FactSheet {
+            factual_headline: raw.factual_headline.trim().to_string(),
+            event_date: plausible_date(&raw.event_date, input.published),
+            facts,
+            quotes,
+        },
+        dropped,
+    })
+}
+
+/// The model's `event_date` if it is a real date close to the publication date, else `None`
+/// (a wrong date is an invention; a missing one only costs a "recently").
+fn plausible_date(s: &str, published: Timestamp) -> Option<String> {
+    let date: Date = s.trim().parse().ok()?;
+    let at = date
+        .at(12, 0, 0, 0)
+        .in_tz("UTC")
+        .ok()?
+        .timestamp();
+    let near = published - DATE_WINDOW_BEFORE..=published + DATE_WINDOW_AFTER;
+    near.contains(&at).then(|| date.to_string())
+}
+
+// ---------------------------------------------------------------- run
+
+/// Builds the fact sheet of every approved article that has none yet (at most `limit` stories).
+pub async fn run(
+    cfg: &Config,
+    area: &Area,
+    db: &mut Db,
+    ollama: &Ollama,
+    http: &Http,
+    tagger: Option<&Tagger>,
+    limit: Option<usize>,
+) -> Result<()> {
+    let mut todo = db.approved_articles(area.id())?;
+    let total = todo.len();
+    todo.truncate(limit.unwrap_or(usize::MAX));
+    println!("Facts: {} stories to process ({total} pending).", todo.len());
+    if todo.is_empty() {
+        return Ok(());
+    }
+    let system = system_prompt(cfg, area)?;
+    let schema = schema();
+    let model = &cfg.global.models.facts;
+    for a in todo {
+        match one(area, db, ollama, http, tagger, &system, &schema, model, &a).await {
+            Ok(()) => {}
+            Err(e) => {
+                db.set_error(a.id, &format!("{e:#}"))?;
+                println!(
+                    "  [ERR] {} — {e:#} (stays {}, retried next run)",
+                    a.title.trim(),
+                    a.state
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn one(
+    area: &Area,
+    db: &mut Db,
+    ollama: &Ollama,
+    http: &Http,
+    tagger: Option<&Tagger>,
+    system: &str,
+    schema: &Value,
+    model: &str,
+    a: &Approved,
+) -> Result<()> {
+    let body = match &a.body {
+        Some(b) => b.clone(),
+        None => {
+            let item = Item {
+                source: a.source.clone(),
+                language: a.language.clone(),
+                url: a.url.clone(),
+                title: a.title.clone(),
+                summary: None,
+                published_at: Some(a.when),
+                body_selector: area
+                    .sources
+                    .iter()
+                    .find(|s| s.name == a.source)
+                    .and_then(|s| s.body_selector.clone()),
+            };
+            let ex = fetcher::fetch_body(http, &item).await?;
+            db.save_body(a.id, &ex.text)?;
+            ex.text
+        }
+    };
+    let text = cut_body(&body, MAX_BODY_CHARS);
+    let input = Input {
+        title: &a.title,
+        source: &a.source,
+        url: &a.url,
+        published: a.when,
+        text,
+    };
+    let entities = tagger
+        .map(|t| t.entity_ids(&format!("{}\n{text}", a.title), utc_date(a.when)))
+        .unwrap_or_default();
+
+    let answer = ollama
+        .chat_json(&ChatRequest {
+            model,
+            system,
+            user: &user_prompt(&input),
+            schema,
+            temperature: 0.1,
+            max_tokens: MAX_TOKENS,
+        })
+        .await?;
+    let built = build_sheet(&answer.json, &input)?;
+    if built.sheet.facts.is_empty() {
+        bail!("no fact survived the checks ({} dropped)", built.dropped.len());
+    }
+    let flagged = built
+        .sheet
+        .facts
+        .iter()
+        .filter(|f| !f.numbers_outside_evidence.is_empty())
+        .count();
+    db.save_fact_sheet(
+        a.story_id,
+        a.id,
+        model,
+        &serde_json::to_string_pretty(&built.sheet)?,
+        &serde_json::to_string(&entities)?,
+        built.dropped.len(),
+    )?;
+    println!(
+        "  [ok] {} — {} facts, {} quotes, {} dropped, {flagged} flagged, {} entities, {:.0}s",
+        a.title.trim(),
+        built.sheet.facts.len(),
+        built.sheet.quotes.len(),
+        built.dropped.len(),
+        entities.len(),
+        answer.timings.seconds()
+    );
+    for d in &built.dropped {
+        println!("       dropped: {} — {}", d.what, d.reason);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ARTICLE: &str = "Stephen Curry scored 28 points and the Warriors beat the Pelicans 112-108 on Monday.\n\n\
+        “We played hard,” Curry said. The 1,000th game of his career is next week, according to ESPN.\n\n\
+        Golden State is 14-9 this season.";
+
+    fn input(text: &str) -> Input<'_> {
+        Input {
+            title: "Warriors beat Pelicans",
+            source: "ESPN",
+            url: "https://espn.test/a",
+            published: "2026-12-08T10:00:00Z".parse().unwrap(),
+            text,
+        }
+    }
+
+    fn fact(text: &str, evidence: &str) -> Value {
+        json!({"kind": "datum", "text": text, "subject": "Curry", "team": "Warriors",
+               "scope": "game", "evidence": evidence})
+    }
+
+    fn sheet(facts: Vec<Value>, quotes: Vec<Value>, date: &str) -> Value {
+        json!({"factual_headline": "h", "event_date": date, "facts": facts, "quotes": quotes})
+    }
+
+    #[test]
+    fn literal_evidence_survives_and_ids_come_from_code() {
+        let a = sheet(
+            vec![
+                fact("Curry anotó 28 puntos.", "Stephen Curry scored 28 points"),
+                fact("Los Warriors ganaron 112-108.", "beat the Pelicans 112-108 on Monday"),
+            ],
+            vec![],
+            "2026-12-07",
+        );
+        let built = build_sheet(&a, &input(ARTICLE)).unwrap();
+        assert!(built.dropped.is_empty(), "{:?}", built.dropped);
+        let ids: Vec<&str> = built.sheet.facts.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(ids, ["f1", "f2"]);
+        assert_eq!(built.sheet.facts[0].origin, "S");
+        assert_eq!(built.sheet.facts[0].source_url, "https://espn.test/a");
+        assert_eq!(built.sheet.event_date.as_deref(), Some("2026-12-07"));
+    }
+
+    #[test]
+    fn evidence_must_be_literal_and_numbers_must_exist() {
+        let a = sheet(
+            vec![
+                // Paraphrased evidence.
+                fact("Curry anotó 28 puntos.", "Curry had 28 points"),
+                // Literal evidence but a number that is not in the article.
+                fact("Curry anotó 30 puntos.", "Stephen Curry scored 28 points"),
+                // Number written the other way (28.5 / 28,5) is fine; here 1.000 = 1,000.
+                fact("Su partido número 1.000 es la próxima semana.", "The 1,000th game of his career is next week"),
+                // Too short to prove anything.
+                fact("Algo.", "he"),
+            ],
+            vec![],
+            "",
+        );
+        let built = build_sheet(&a, &input(ARTICLE)).unwrap();
+        let kept: Vec<&str> = built.sheet.facts.iter().map(|f| f.text.as_str()).collect();
+        assert_eq!(kept, ["Su partido número 1.000 es la próxima semana."]);
+        let reasons: Vec<&str> = built.dropped.iter().map(|d| d.reason.as_str()).collect();
+        assert!(reasons[0].contains("literal span"), "{reasons:?}");
+        assert!(reasons[1].contains("numbers not in the article: 30"), "{reasons:?}");
+        assert!(reasons[2].contains("no evidence"), "{reasons:?}");
+    }
+
+    #[test]
+    fn number_in_the_article_but_outside_own_evidence_is_flagged() {
+        // 14 is in the article ("14-9") but not in the evidence the fact cites.
+        let a = sheet(
+            vec![fact("Curry anotó 28 puntos y los Warriors tienen 14 victorias.", "Stephen Curry scored 28 points")],
+            vec![],
+            "",
+        );
+        let built = build_sheet(&a, &input(ARTICLE)).unwrap();
+        assert_eq!(built.sheet.facts.len(), 1);
+        assert_eq!(built.sheet.facts[0].numbers_outside_evidence, ["14"]);
+    }
+
+    #[test]
+    fn statements_and_rumours_need_attribution() {
+        let mut rumour = fact("Curry llegará a 1.000 partidos.", "The 1,000th game of his career is next week");
+        rumour["kind"] = json!("rumour");
+        let mut attributed = rumour.clone();
+        attributed["attribution"] = json!("ESPN");
+        let built = build_sheet(&sheet(vec![rumour, attributed], vec![], ""), &input(ARTICLE)).unwrap();
+        assert_eq!(built.sheet.facts.len(), 1);
+        assert_eq!(built.sheet.facts[0].attribution.as_deref(), Some("ESPN"));
+        assert!(built.dropped[0].reason.contains("without attribution"));
+    }
+
+    #[test]
+    fn quotes_must_be_literal() {
+        let quotes = vec![
+            json!({"speaker": "Curry", "original_text": "We played hard", "translation": "Jugamos duro"}),
+            json!({"speaker": "Curry", "original_text": "We played great", "translation": "Jugamos genial"}),
+        ];
+        let built = build_sheet(&sheet(vec![], quotes, ""), &input(ARTICLE)).unwrap();
+        assert_eq!(built.sheet.quotes.len(), 1);
+        assert_eq!(built.sheet.quotes[0].id, "q1");
+        assert_eq!(built.dropped.len(), 1);
+        assert!(built.dropped[0].reason.contains("not literal"));
+    }
+
+    #[test]
+    fn event_date_must_be_close_to_publication() {
+        let p: Timestamp = "2026-12-08T10:00:00Z".parse().unwrap();
+        assert_eq!(plausible_date("2026-12-07", p).as_deref(), Some("2026-12-07"));
+        assert_eq!(plausible_date("2026-12-01", p).as_deref(), Some("2026-12-01"));
+        assert_eq!(plausible_date("2026-11-20", p), None, "too old");
+        assert_eq!(plausible_date("2027-01-01", p), None, "in the future");
+        assert_eq!(plausible_date("2026-02-30", p), None, "not a date");
+        assert_eq!(plausible_date("", p), None);
+    }
+
+    #[test]
+    fn numbers_ignore_dates_and_accept_other_spellings() {
+        assert_eq!(number_tokens("112-108 on 2026-12-04, 28.5%"), ["112", "108", "28.5"]);
+        let article = number_set("He scored 28.5 and 1,000 and two blocks", true);
+        assert!(unsupported_numbers("28,5 puntos, 1.000 y 2 tapones", &article).is_empty());
+        assert_eq!(unsupported_numbers("29 puntos", &article), ["29"]);
+    }
+
+    #[test]
+    fn norm_ignores_quote_style_case_and_whitespace() {
+        assert_eq!(
+            norm_span("“We  played\nhard,”"),
+            norm_span("we played hard")
+        );
+        assert_eq!(norm("A–B"), "a-b");
+    }
+
+    #[test]
+    fn body_is_cut_at_a_paragraph() {
+        let text = "aaaa aaaa\n\nbbbb bbbb\n\ncccc cccc";
+        assert_eq!(cut_body(text, 100), text);
+        assert_eq!(cut_body(text, 25), "aaaa aaaa\n\nbbbb bbbb");
+        assert_eq!(cut_body("abcdefghij", 4), "abcd");
+    }
+
+    #[test]
+    fn schema_has_no_ids_and_enums() {
+        let s = schema();
+        assert!(s["properties"]["facts"]["items"]["properties"].get("id").is_none());
+        assert_eq!(s["properties"]["facts"]["maxItems"], MAX_FACTS);
+    }
+}

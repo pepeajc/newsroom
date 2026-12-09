@@ -94,6 +94,8 @@ pub mod state {
     pub const EVALUATED: &str = "evaluated";
     pub const DISCARDED: &str = "discarded";
     pub const APPROVED: &str = "approved";
+    pub const HAS_BODY: &str = "has_body";
+    pub const HAS_FACTS: &str = "has_facts";
 }
 
 /// An article as the prefilter and the editor see it.
@@ -107,6 +109,21 @@ pub struct Article {
     pub summary: Option<String>,
     /// `published_at`, or the fetch time when the feed gave no date.
     pub when: Timestamp,
+}
+
+/// An approved article waiting for its fact sheet (state `approved` or `has_body`).
+#[derive(Debug, Clone)]
+pub struct Approved {
+    pub id: i64,
+    pub story_id: i64,
+    pub source: String,
+    pub language: String,
+    pub url: String,
+    pub title: String,
+    pub when: Timestamp,
+    /// Stored by an earlier run that failed after the download.
+    pub body: Option<String>,
+    pub state: String,
 }
 
 /// The editor's verdict on one article.
@@ -434,6 +451,96 @@ impl Db {
         .map_err(Into::into)
     }
 
+    /// Approved articles of `area` without a fact sheet, best score first.
+    pub fn approved_articles(&self, area: &str) -> Result<Vec<Approved>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT a.id, a.story_id, a.source, a.language, a.url, a.title,
+                    COALESCE(a.published_at, a.created_at), a.body, a.state
+             FROM articles a JOIN evaluations e ON e.article_id = a.id
+             WHERE a.area = ?1 AND a.state IN (?2, ?3)
+             ORDER BY e.score DESC, a.id",
+        )?;
+        let rows = stmt.query_map(params![area, state::APPROVED, state::HAS_BODY], |r| {
+            Ok((
+                Approved {
+                    id: r.get(0)?,
+                    story_id: r.get(1)?,
+                    source: r.get(2)?,
+                    language: r.get(3)?,
+                    url: r.get(4)?,
+                    title: r.get(5)?,
+                    when: Timestamp::UNIX_EPOCH,
+                    body: r.get(7)?,
+                    state: r.get(8)?,
+                },
+                r.get::<_, String>(6)?,
+            ))
+        })?;
+        rows.map(|row| {
+            let (mut a, when) = row?;
+            a.when = when
+                .parse()
+                .with_context(|| format!("bad timestamp {when:?} on article {}", a.id))?;
+            Ok(a)
+        })
+        .collect()
+    }
+
+    /// Stores the extracted body of an approved article (state `has_body`).
+    pub fn save_body(&self, article_id: i64, body: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE articles SET body = ?2, state = ?3, error = NULL WHERE id = ?1",
+            params![article_id, body, state::HAS_BODY],
+        )?;
+        Ok(())
+    }
+
+    /// Records why a step failed; the state stays as it was so the next run retries.
+    pub fn set_error(&self, article_id: i64, error: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE articles SET error = ?2 WHERE id = ?1",
+            params![article_id, error],
+        )?;
+        Ok(())
+    }
+
+    /// Stores the fact sheet of a story (replacing an older one) and marks the article `has_facts`.
+    pub fn save_fact_sheet(
+        &mut self,
+        story_id: i64,
+        article_id: i64,
+        model: &str,
+        json: &str,
+        entities: &str,
+        dropped: usize,
+    ) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "INSERT OR REPLACE INTO fact_sheets (story_id, model, json, entities, dropped_facts)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![story_id, model, json, entities, i64::try_from(dropped)?],
+        )?;
+        tx.execute(
+            "UPDATE articles SET state = ?2, error = NULL WHERE id = ?1",
+            params![article_id, state::HAS_FACTS],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Read by the writers (Phase 6 step 3).
+    #[allow(dead_code)]
+    pub fn fact_sheet(&self, story_id: i64) -> Result<Option<String>> {
+        self.conn
+            .query_row(
+                "SELECT json FROM fact_sheets WHERE story_id = ?1",
+                [story_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
     pub fn approve(&self, article_id: i64) -> Result<()> {
         self.conn.execute(
             &format!("UPDATE evaluations SET approved_at = {NOW_SQL} WHERE article_id = ?1"),
@@ -554,6 +661,39 @@ mod tests {
         let groups = db.multi_article_stories("nba", 10).unwrap();
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].1.len(), 2);
+    }
+
+    #[test]
+    fn approved_article_gets_body_then_fact_sheet() {
+        let mut db = Db::open_in_memory().unwrap();
+        let now = Timestamp::now();
+        let mut it = item("https://a.com/1", "Kings fire Doug Christie", "2026-12-06T20:00:00Z");
+        it.published_at = Some(now);
+        db.store_item("nba", &it, None).unwrap();
+        let a = db.new_articles("nba").unwrap().remove(0);
+        let ev = Evaluation {
+            model: "m".into(),
+            score: 8,
+            category: "trades".into(),
+            writers: vec![],
+            rumour: "none".into(),
+            reason: "r".into(),
+            prompt_version: "v".into(),
+        };
+        db.save_evaluation(a.id, &ev, state::EVALUATED, None).unwrap();
+        assert!(db.approved_articles("nba").unwrap().is_empty());
+        db.approve(a.id).unwrap();
+        let todo = db.approved_articles("nba").unwrap();
+        assert_eq!((todo.len(), todo[0].body.clone()), (1, None));
+        db.save_body(a.id, "body text").unwrap();
+        db.set_error(a.id, "boom").unwrap();
+        let todo = db.approved_articles("nba").unwrap();
+        assert_eq!(todo[0].body.as_deref(), Some("body text"));
+        assert_eq!(todo[0].state, state::HAS_BODY);
+        assert_eq!(db.fact_sheet(a.story_id).unwrap(), None);
+        db.save_fact_sheet(a.story_id, a.id, "m", "{}", "[]", 2).unwrap();
+        assert_eq!(db.fact_sheet(a.story_id).unwrap().as_deref(), Some("{}"));
+        assert!(db.approved_articles("nba").unwrap().is_empty());
     }
 
     #[test]

@@ -1,0 +1,39 @@
+# 014 — Facts agent: checks in code, nothing the model says is trusted
+
+- **Date:** 2026-12-09
+- **Status:** accepted
+
+## Context
+ADR 005 chose the facts model (gemma4-26b-a4b) and its rules after the Phase 0 benchmark, whose checks lived in
+`scripts/bench/bench.py`. Phase 6 step 1 moves them into the pipeline (PLAN §1 step 7, §6 "Facts").
+
+## Decision
+- `src/facts.rs` + `system_prompts/facts.md` (templated with the area name and output language). `facts --area <id>
+  [--limit N]` processes approved articles without a sheet, best score first: body download through the fetcher
+  (source `body_selector` from the area config) → `articles.body`, state `has_body` → entity ids from the KB
+  (`Tagger::entity_ids`, stored in `fact_sheets.entities`) → one Ollama call (JSON Schema, temperature 0.1,
+  `num_predict` 3500) → `build_sheet` → `fact_sheets` row, state `has_facts`. Any failure keeps the state and
+  fills `articles.error`, so the next run retries.
+- The body sent is cut to 12 000 characters at a paragraph boundary; evidence is checked against what was sent.
+- **Deterministic checks** (ported from the benchmark, `norm`/`norm_span` and number variants `28.5`/`28,5`,
+  `1,000`/`1.000`, number words): a fact is **dropped** if its evidence is shorter than 4 or longer than 200
+  characters, is not a literal span of the article, if its kind is unknown, if a statement or rumour has no
+  attribution, or if a number of its text is absent from the article. A number present in the article but not in
+  the fact's own evidence **flags** the fact (`numbers_outside_evidence`) for the verifier. Quotes must be literal
+  and have a translation. Caps: 20 facts, 6 quotes.
+- **Ids and URLs are assigned by code** (`f1…`, `q1…`, `source_url`); the schema has no `id`.
+- **`event_date`** is kept only if it is a real date between 7 days before and 2 days after the publication date;
+  otherwise `None` (a wrong date is an invention, a missing one costs a "recently"). Resolving it from weekday
+  words in code (ADR 005) is left for when real sheets show the model getting it wrong.
+- A sheet with zero surviving facts is not stored (error, retried).
+
+## Alternatives considered
+- Trust evidence the model flags itself — the benchmark showed paraphrased and fabricated evidence.
+- Keep the model's ids — the MoE model returned empty ones (ADR 005).
+- One sheet per article instead of per story — the editor already picks one representative (ADR 008); other
+  sources of the story could enrich the sheet later (Phase 8).
+
+## Consequences
+- The sheet is S-only until step 2 adds K facts (`origin: "K"`).
+- `fact_sheets.dropped_facts` records how much the model invented; watch it per model.
+- Evidence matching is normalised substring, so a literal span with a different dash or quote style still passes.

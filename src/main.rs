@@ -4,6 +4,7 @@ mod config;
 mod db;
 mod dedup;
 mod editor;
+mod facts;
 mod fetcher;
 mod kb;
 mod kb_import;
@@ -65,6 +66,14 @@ enum Command {
         /// Score a labelled set (TOML) instead of the database and report accuracy.
         #[arg(long, value_name = "FILE")]
         labelled: Option<PathBuf>,
+    },
+    /// Download approved articles and build their fact sheets (ADR 014).
+    Facts {
+        #[arg(long)]
+        area: Option<String>,
+        /// Process at most this many stories.
+        #[arg(long)]
+        limit: Option<usize>,
     },
     /// Generate drafts.
     Write {
@@ -189,6 +198,7 @@ fn main() -> Result<()> {
             labelled: Some(_), ..
         } => bail!("--labelled requires --area"),
         Command::Evaluate { area, limit, .. } => evaluate(&cfg, area.as_deref(), limit),
+        Command::Facts { area, limit } => build_facts(&cfg, area.as_deref(), limit),
         Command::Write { .. } => not_yet(6),
         Command::Verify { .. } => not_yet(7),
         Command::Kb {
@@ -352,6 +362,32 @@ fn evaluate(cfg: &Config, area: Option<&str>, limit: Option<usize>) -> Result<()
     for area in areas {
         println!("# Area {}", area.id());
         runtime.block_on(editor::run(cfg, area, &mut db, &ollama, limit))?;
+    }
+    Ok(())
+}
+
+fn build_facts(cfg: &Config, area: Option<&str>, limit: Option<usize>) -> Result<()> {
+    let areas = cfg.selected_areas(area)?;
+    let ollama = ollama::Ollama::new(&cfg.global.ollama)?;
+    let http = fetcher::Http::new(&cfg.global.scraping)?;
+    let mut db = db::Db::open(&cfg.root.join(DB_PATH))?;
+    let runtime = tokio::runtime::Runtime::new()?;
+    for area in areas {
+        println!("# Area {}", area.id());
+        let tagger = if cfg.root.join("kb").join(area.id()).is_dir() {
+            Some(kb::Tagger::new(kb::Kb::load(&cfg.root, area.id())?)?)
+        } else {
+            None
+        };
+        runtime.block_on(facts::run(
+            cfg,
+            area,
+            &mut db,
+            &ollama,
+            &http,
+            tagger.as_ref(),
+            limit,
+        ))?;
     }
     Ok(())
 }

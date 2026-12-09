@@ -698,6 +698,20 @@ impl Tagger {
         Ok(Self { kb, index })
     }
 
+    /// Ids of the cards `text` mentions on `date`, sorted (stored with the fact sheet).
+    pub fn entity_ids(&self, text: &str, date: Date) -> Vec<String> {
+        let mut ids: Vec<String> = self
+            .index
+            .scan(&self.kb, text, date)
+            .mentions
+            .iter()
+            .map(|m| self.kb.cards[m.card].id.clone())
+            .collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
     pub fn entities(&self, text: &str, date: Date) -> Entities {
         let mut e = Entities::default();
         for m in self.index.scan(&self.kb, text, date).mentions {
