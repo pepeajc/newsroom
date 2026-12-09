@@ -599,7 +599,7 @@ Step-by-step plan: `docs/notes/phase5-plan.md`.
 
 ### Phase 6 — Facts and Writers
 - [x] Facts agent with JSON Schema, translation and evidence checks (ADR 014; `facts --area <id>`).
-- [ ] K-fact injection within budget.
+- [x] K-fact injection within budget.
 - [ ] NBA writers (recap, analyst, market, explainer) and skills (game recap, stats table, attribution, absolute dates).
 - [ ] `.md` output with front matter; model-grouped execution.
 

@@ -2,10 +2,11 @@
 //! approved article, tags its KB entities, asks the facts model for a fact sheet (JSON Schema) and checks
 //! it deterministically. Only facts whose evidence is a literal span of the article survive.
 
-use crate::config::{Area, Config};
+use crate::config::{Area, Config, KbSettings};
 use crate::db::{Approved, Db};
 use crate::fetcher::{self, Http, Item};
 use crate::kb::Tagger;
+use crate::kfacts;
 use crate::ollama::{ChatRequest, Ollama};
 use crate::writer::language_name;
 use anyhow::{Context, Result, bail};
@@ -50,6 +51,12 @@ pub struct Fact {
     /// Numbers of `text` found in the article but not in this fact's own evidence (for the verifier).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub numbers_outside_evidence: Vec<String>,
+    /// K facts: id of the KB card the fact comes from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entity: Option<String>,
+    /// K facts: the card's own date (`YYYY[-MM[-DD]]`), or the day a relation was valid.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -418,6 +425,8 @@ pub fn build_sheet(answer: &Value, input: &Input) -> Result<Built> {
                     .filter(|a| !a.is_empty()),
                 source_url: input.url.to_string(),
                 numbers_outside_evidence: outside,
+                entity: None,
+                date: None,
             });
         }
     }
@@ -497,7 +506,7 @@ pub async fn run(
     let schema = schema();
     let model = &cfg.global.models.facts;
     for a in todo {
-        match one(area, db, ollama, http, tagger, &system, &schema, model, &a).await {
+        match one(area, db, ollama, http, tagger, &cfg.global.kb, &system, &schema, model, &a).await {
             Ok(()) => {}
             Err(e) => {
                 db.set_error(a.id, &format!("{e:#}"))?;
@@ -519,6 +528,7 @@ async fn one(
     ollama: &Ollama,
     http: &Http,
     tagger: Option<&Tagger>,
+    kb: &KbSettings,
     system: &str,
     schema: &Value,
     model: &str,
@@ -567,10 +577,25 @@ async fn one(
             max_tokens: MAX_TOKENS,
         })
         .await?;
-    let built = build_sheet(&answer.json, &input)?;
+    let mut built = build_sheet(&answer.json, &input)?;
     if built.sheet.facts.is_empty() {
         bail!("no fact survived the checks ({} dropped)", built.dropped.len());
     }
+    // K facts: what the KB knows about the entities on the story's date (ADR 015).
+    let day = built
+        .sheet
+        .event_date
+        .as_deref()
+        .and_then(|d| d.parse().ok())
+        .unwrap_or_else(|| utc_date(a.when));
+    let k = tagger
+        .map(|t| {
+            let ctx = format!("{}\n{text}", a.title);
+            kfacts::k_facts(t, &ctx, day, kb, built.sheet.facts.len())
+        })
+        .unwrap_or_default();
+    let k_count = k.len();
+    built.sheet.facts.extend(k);
     let flagged = built
         .sheet
         .facts
@@ -586,7 +611,7 @@ async fn one(
         built.dropped.len(),
     )?;
     println!(
-        "  [ok] {} — {} facts, {} quotes, {} dropped, {flagged} flagged, {} entities, {:.0}s",
+        "  [ok] {} — {} facts ({k_count} K), {} quotes, {} dropped, {flagged} flagged, {} entities, {:.0}s",
         a.title.trim(),
         built.sheet.facts.len(),
         built.sheet.quotes.len(),

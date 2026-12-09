@@ -52,6 +52,7 @@ cargo run -- <run|write|verify> [--area <id>]   # later phases
 | kb_import.rs | `kb import`: JSON records → new cards (never edits existing), shared aliases → ambiguous, report (ADR 011) | 5 |
 | kb_rosters.rs | `kb check-rosters`: team `roster_url` pages → names via area `[kb.roster_check]` → mismatch report, compare-only (ADR 012) | 5 |
 | facts.rs | `facts`: body download, entity ids, facts model → fact sheet checked in code (literal evidence, numbers, quotes), stored in `fact_sheets` (ADR 014) | 6 |
+| kfacts.rs | K facts from KB cards/relations on the event date, `[kb]` budgets (ADR 015) | 6 |
 | planned | verifier.rs, output.rs | 7–8 |
 
 ## Repo layout

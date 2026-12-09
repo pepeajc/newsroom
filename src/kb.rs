@@ -639,6 +639,20 @@ impl Kb {
         edges
     }
 
+    /// Relations written in card `card` that are valid on `date` (no inverses, no derived kinds).
+    pub fn own_relations_on(&self, card: usize, date: Date) -> Vec<(&Relation, Span)> {
+        self.cards[card]
+            .relations
+            .iter()
+            .filter_map(|r| {
+                let k = self.kinds.get(&r.kind)?;
+                self.index_of(&r.target)?;
+                let span = relation_span(r).ok()?;
+                (!k.derived && span.contains(date)).then_some((r, span))
+            })
+            .collect()
+    }
+
     /// Paths of 1–2 edges between every pair of `entities` on `date`. Each path is listed once,
     /// from the entity that comes first in `entities`.
     pub fn paths(&self, entities: &[usize], date: Date) -> Vec<Vec<Edge>> {

@@ -7,6 +7,7 @@ mod editor;
 mod facts;
 mod fetcher;
 mod kb;
+mod kfacts;
 mod kb_import;
 mod kb_rosters;
 mod ollama;
