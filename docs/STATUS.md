@@ -63,9 +63,9 @@ Next: step 9 (close Phase 5), then Phase 6.
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
-1. Phase 5 step 9 (commit). By hand: nicknames/acronyms from `kb/_proposals/nba/import-2026-12-08.md`
-   (Greek Freak, Wemby, SGA, KAT…). Second-hand items (Ayesha Curry case): add a cue to the editor prompt,
-   then re-run `evaluate --labelled` (ADR 013).
+1. Phase 5 step 9 (close Phase 5, commit). Second-hand rule added to the NBA `editor_instructions`; labelled eval
+   27/27 outcomes, 32/35 categories (`docs/notes/editor-eval.md`). Uncommitted. By hand: nicknames/acronyms from
+   `kb/_proposals/nba/import-2026-12-08.md` (Greek Freak, Wemby, SGA, KAT…).
 2. Phase 6 follow-ups from ADR 005: drafts run short of `word_range` (adjust prompt or ranges);
    add `subject`/`team`/`scope` to the fact schema.
 
