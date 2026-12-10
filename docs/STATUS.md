@@ -1,11 +1,11 @@
 # Status
 
-_Last updated: 2026-12-09_
+_Last updated: 2026-12-10_
 
 ## Current phase
 **Phases 0–5: DONE** (Phase 5 = NBA knowledge base, steps 1–9 of `docs/notes/phase5-plan.md`; ADRs 009–013,
 `src/kb.rs`, `src/kb_import.rs`, `src/kb_rosters.rs`; 30 team + 30 coach + 525 player cards in `kb/nba/`).
-Phase 6 (facts and writers): steps 1–3 done (`docs/notes/phase6-plan.md`, ADRs 014–016); first live run done (4 drafts in `output/nba/2026-12-10/`, unverified). Next: skills (step 4), then the verifier (Phase 7).
+Phase 6 (facts and writers): steps 1–4 done (`docs/notes/phase6-plan.md`, ADRs 014–016); first live run done (4 drafts in `output/nba/2026-12-10/`, unverified). Next: Phase 6 follow-ups, then the verifier (Phase 7).
 
 ## Done
 - Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–016.
@@ -69,10 +69,9 @@ Phase 6 (facts and writers): steps 1–3 done (`docs/notes/phase6-plan.md`, ADRs
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
-1. Phase 6 step 4 (skills) first pass done on the 4 real drafts: stats table only with ≥3 comparable numbers, no invented reactions/importance, headline limited to the sheet, analyst/explainer personas bound to the sheet. Fixed: elided evidence ("A ... B") is accepted when every fragment is literal (ADR 014 amendment); the Jordan sheet now keeps the $20 M fact (0 dropped). Next: KB nicknames, then Phase 7.
-   `kb/_proposals/nba/import-2026-12-08.md` (Greek Freak, Wemby, SGA, KAT…).
+1. Phase 6 step 4 (skills) closed: stats table only with ≥3 comparable numbers, no invented reactions/importance, headline limited to the sheet, personas bound to the sheet; elided evidence accepted when every fragment is literal (ADR 014 amendment); nicknames added to 14 key player cards in `kb/nba/` (local only; e.g. Wemby, Giannis, SGA, KAT, Steph Curry, LeBron, KD).
 2. Phase 6 follow-ups from ADR 005: drafts run short of `word_range` (adjust prompt or ranges);
-   add `subject`/`team`/`scope` to the fact schema.
+   add `subject`/`team`/`scope` to the fact schema. Then Phase 7 (verifier).
 
 ## Blockers / open questions
 - Area KB data (`kb/nba/`, `kb/_proposals/nba/`) is local only (git-ignored, ADR 011); back it up / move it to a
