@@ -269,7 +269,7 @@ fn num_word(w: &str) -> Option<String> {
 }
 
 /// Number-like tokens (`28`, `28.5`, `1,000`, `112-108` → `112`, `108`), skipping ISO dates.
-fn number_tokens(text: &str) -> Vec<String> {
+pub fn number_tokens(text: &str) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -302,7 +302,7 @@ fn is_iso_date(tok: &str, next: Option<char>) -> bool {
 }
 
 /// Spellings under which two documents may write the same number (`28.5`/`28,5`, `1,000`/`1.000`).
-fn num_variants(tok: &str) -> HashSet<String> {
+pub fn num_variants(tok: &str) -> HashSet<String> {
     let t = tok.trim_end_matches(['.', ',']);
     let dot = t.replace(',', ".");
     let no_comma = t.replace(',', "");
@@ -318,7 +318,7 @@ fn num_variants(tok: &str) -> HashSet<String> {
 }
 
 /// Every spelling of every number in `text` (number words included when `with_words`).
-fn number_set(text: &str, with_words: bool) -> HashSet<String> {
+pub fn number_set(text: &str, with_words: bool) -> HashSet<String> {
     let mut out: HashSet<String> = number_tokens(text)
         .iter()
         .flat_map(|t| num_variants(t))
@@ -336,7 +336,7 @@ fn number_set(text: &str, with_words: bool) -> HashSet<String> {
 }
 
 /// Numbers of `text` that have no spelling in `allowed`.
-fn unsupported_numbers(text: &str, allowed: &HashSet<String>) -> Vec<String> {
+pub fn unsupported_numbers(text: &str, allowed: &HashSet<String>) -> Vec<String> {
     number_tokens(text)
         .into_iter()
         .filter(|t| num_variants(t).is_disjoint(allowed))

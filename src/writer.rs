@@ -103,6 +103,13 @@ pub fn split_draft(text: &str) -> (Option<String>, String) {
     }
 }
 
+/// Splits a stored draft file into its `---` front matter (without the fences) and the body.
+pub fn split_front_matter(text: &str) -> (&str, &str) {
+    text.strip_prefix("---\n")
+        .and_then(|r| r.split_once("\n---\n"))
+        .unwrap_or(("", text))
+}
+
 pub fn word_count(s: &str) -> usize {
     s.split_whitespace().count()
 }

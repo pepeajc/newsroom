@@ -34,7 +34,8 @@ cargo run -- kb import --area nba <file.json> [--dry-run]   # create new cards o
 cargo run -- kb check-rosters --area nba     # compare cards with NBA.com team pages; report in kb/_proposals/
 cargo run -- facts --area nba --limit 1      # body + fact sheet for approved stories (needs Ollama, ~5 min each)
 cargo run -- write --area nba [--writer recap] [--limit 1]   # drafts for stories with a fact sheet (needs Ollama)
-cargo run -- <run|verify> [--area <id>]   # later phases
+cargo run -- verify --area nba [--all]       # deterministic draft checks (LLM verdicts: later)
+cargo run -- run [--area <id>]               # later phase
 ```
 
 ## Module map (src/)
@@ -55,7 +56,8 @@ cargo run -- <run|verify> [--area <id>]   # later phases
 | facts.rs | `facts`: body download, entity ids, facts model → fact sheet checked in code (literal evidence, numbers, quotes), stored in `fact_sheets` (ADR 014) | 6 |
 | kfacts.rs | K facts from KB cards/relations on the event date, `[kb]` budgets (ADR 015) | 6 |
 | writer.rs (run) | `write`: routed writers, drafts in `output/` (ADR 016) | 6 |
-| planned | verifier.rs, output.rs | 7–8 |
+| verifier.rs | `verify`: Verification A (numbers, quotes, proper nouns, rumour attribution; ADR 017); B (LLM) next | 7 |
+| planned | output.rs | 8 |
 
 ## Repo layout
 `config/` (global.toml, skills/, areas/<id>/{area,sources,glossary}.toml + writers/) ·

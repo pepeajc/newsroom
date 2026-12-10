@@ -5,7 +5,7 @@ _Last updated: 2026-12-10_
 ## Current phase
 **Phases 0–5: DONE** (Phase 5 = NBA knowledge base, steps 1–9 of `docs/notes/phase5-plan.md`; ADRs 009–013,
 `src/kb.rs`, `src/kb_import.rs`, `src/kb_rosters.rs`; 30 team + 30 coach + 525 player cards in `kb/nba/`).
-Phase 6 (facts and writers): steps 1–4 done (`docs/notes/phase6-plan.md`, ADRs 014–016); first live run done (4 drafts in `output/nba/2026-12-10/`, unverified). Phase 6 closed; next: the verifier (Phase 7).
+Phase 6 (facts and writers): steps 1–4 done (`docs/notes/phase6-plan.md`, ADRs 014–016); first live run done (4 drafts in `output/nba/2026-12-10/`, unverified). Phase 6 closed. Phase 7 (verifier, `docs/notes/phase7-plan.md`): step 1 done (Verification A, ADR 017); next: Verification B (LLM).
 
 ## Done
 - Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–016.
@@ -65,13 +65,13 @@ Phase 6 (facts and writers): steps 1–4 done (`docs/notes/phase6-plan.md`, ADRs
   ES business piece): 275 s, 8 facts + 1 quote kept, 2 dropped (paraphrased evidence; unattributed claim).
 - Phase 6 step 2 (ADR 015): `src/kfacts.rs` adds `origin: "K"` facts (relation paths, own relations, dated card bullets valid on the event date) to each new sheet within `[kb]` budgets; no LLM.
 - Phase 6 step 3 (ADR 016): `write --area <id> [--writer] [--limit]` (`src/writer.rs`): routed writers per story, compact sheet view, drafts in `output/<area>/<date>/` with front matter, `drafts` row `pending`, state `written`.
-- 93 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
+- 104 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
 1. Phase 6 step 4 (skills) closed: stats table only with ≥3 comparable numbers, no invented reactions/importance, headline limited to the sheet, personas bound to the sheet; elided evidence accepted when every fragment is literal (ADR 014 amendment); nicknames added to 14 key player cards in `kb/nba/` (local only; e.g. Wemby, Giannis, SGA, KAT, Steph Curry, LeBron, KD).
 2. Phase 6 follow-ups from ADR 005 are done: `subject`/`team`/`scope` are in the fact schema and prompt; word ranges were lowered (commit 4e3c0a1) and the 4 live drafts fall inside them (198–364 words). Re-check lengths on the next live run.
-3. Phase 7: verifier (`src/verifier.rs`, sentence-level, deterministic quote check; see PLAN §6/§7 and ADR 005).
+3. Phase 7 step 1 done: `verify --area nba [--all]` runs the deterministic checks on drafts and prints issues (nothing stored; 4 live drafts: 0 false alarms). Next: step 2, sentence-level LLM verifier with qwen3.5:4b.
 
 ## Blockers / open questions
 - Area KB data (`kb/nba/`, `kb/_proposals/nba/`) is local only (git-ignored, ADR 011); back it up / move it to a

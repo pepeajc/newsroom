@@ -12,6 +12,7 @@ mod kb_rosters;
 mod kfacts;
 mod ollama;
 mod prefilter;
+mod verifier;
 mod writer;
 
 use anyhow::{Result, bail};
@@ -93,6 +94,9 @@ enum Command {
     Verify {
         #[arg(long)]
         area: Option<String>,
+        /// Also re-check drafts that were already verified.
+        #[arg(long)]
+        all: bool,
     },
     /// Knowledge base tools.
     Kb {
@@ -210,7 +214,14 @@ fn main() -> Result<()> {
             limit,
             ..
         } => write_drafts(&cfg, area.as_deref(), writer.as_deref(), limit),
-        Command::Verify { .. } => not_yet(7),
+        Command::Verify { area, all } => {
+            let db = db::Db::open(&cfg.root.join(DB_PATH))?;
+            for area in cfg.selected_areas(area.as_deref())? {
+                println!("# Area {}", area.id());
+                verifier::run(&cfg, area, &db, all)?;
+            }
+            Ok(())
+        }
         Command::Kb {
             command: KbCommand::Validate { area },
         } => kb_validate(&cfg, area.as_deref()),

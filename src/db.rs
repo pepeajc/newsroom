@@ -139,6 +139,15 @@ pub struct ToWrite {
     pub sheet: String,
 }
 
+/// A stored draft with the fact sheet it was written from.
+#[derive(Debug, Clone)]
+pub struct DraftRow {
+    pub writer_id: String,
+    pub file_path: String,
+    pub verification: String,
+    pub sheet: String,
+}
+
 /// The editor's verdict on one article.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Evaluation {
@@ -616,6 +625,28 @@ impl Db {
             params![article_id, state::WRITTEN],
         )?;
         Ok(())
+    }
+
+    /// Drafts of the area (all, newest first) with their fact sheet; `pending_only` keeps `pending` ones.
+    pub fn drafts_of_area(&self, area: &str, pending_only: bool) -> Result<Vec<DraftRow>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT d.writer_id, d.file_path, d.verification, fs.json
+             FROM drafts d
+             JOIN fact_sheets fs ON fs.story_id = d.story_id
+             WHERE d.story_id IN (SELECT story_id FROM articles WHERE area = ?1)
+               AND (?2 = 0 OR d.verification = 'pending')
+             ORDER BY d.id DESC",
+        )?;
+        let rows = stmt.query_map(params![area, pending_only], |r| {
+            Ok(DraftRow {
+                writer_id: r.get(0)?,
+                file_path: r.get(1)?,
+                verification: r.get(2)?,
+                sheet: r.get(3)?,
+            })
+        })?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
     }
 
     pub fn approve(&self, article_id: i64) -> Result<()> {
