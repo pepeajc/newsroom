@@ -142,6 +142,7 @@ pub struct ToWrite {
 /// A stored draft with the fact sheet it was written from.
 #[derive(Debug, Clone)]
 pub struct DraftRow {
+    pub story_id: i64,
     pub writer_id: String,
     pub file_path: String,
     pub verification: String,
@@ -630,7 +631,7 @@ impl Db {
     /// Drafts of the area (all, newest first) with their fact sheet; `pending_only` keeps `pending` ones.
     pub fn drafts_of_area(&self, area: &str, pending_only: bool) -> Result<Vec<DraftRow>> {
         let mut stmt = self.conn.prepare(
-            "SELECT d.writer_id, d.file_path, d.verification, fs.json
+            "SELECT d.story_id, d.writer_id, d.file_path, d.verification, fs.json
              FROM drafts d
              JOIN fact_sheets fs ON fs.story_id = d.story_id
              WHERE d.story_id IN (SELECT story_id FROM articles WHERE area = ?1)
@@ -639,14 +640,32 @@ impl Db {
         )?;
         let rows = stmt.query_map(params![area, pending_only], |r| {
             Ok(DraftRow {
-                writer_id: r.get(0)?,
-                file_path: r.get(1)?,
-                verification: r.get(2)?,
-                sheet: r.get(3)?,
+                story_id: r.get(0)?,
+                writer_id: r.get(1)?,
+                file_path: r.get(2)?,
+                verification: r.get(3)?,
+                sheet: r.get(4)?,
             })
         })?;
         rows.collect::<std::result::Result<_, _>>()
             .map_err(Into::into)
+    }
+
+    /// Stores the outcome of the verification of a draft (`verified` | `needs_review`).
+    pub fn save_verification(
+        &self,
+        story_id: i64,
+        writer_id: &str,
+        verification: &str,
+        attempts: u32,
+        report: &str,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE drafts SET verification = ?3, attempts = ?4, report = ?5
+             WHERE story_id = ?1 AND writer_id = ?2",
+            params![story_id, writer_id, verification, attempts, report],
+        )?;
+        Ok(())
     }
 
     pub fn approve(&self, article_id: i64) -> Result<()> {

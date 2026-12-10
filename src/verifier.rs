@@ -8,6 +8,7 @@
 
 use crate::config::Glossary;
 use crate::facts::{FactSheet, norm, norm_span, num_variants, number_set};
+use crate::verifier_b::SentenceResult;
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -251,41 +252,272 @@ pub fn check_draft(body: &str, sheet: &FactSheet, glossary: &Glossary, on: Switc
     issues
 }
 
-/// `verify --area <id> [--all]`: Verification A on the drafts of the area, printed (nothing stored yet).
-pub fn run(
+/// Result of verifying one draft body (A + B).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Report {
+    pub issues: Vec<Issue>,
+    /// Empty when the LLM step did not run.
+    pub sentences: Vec<SentenceResult>,
+}
+
+impl Report {
+    pub fn flagged(&self) -> Vec<&SentenceResult> {
+        self.sentences.iter().filter(|r| r.flagged).collect()
+    }
+
+    /// Passes when no deterministic issue remains and at most `max_flagged` sentences are flagged.
+    pub fn passes(&self, max_flagged: u32) -> bool {
+        self.issues.is_empty() && self.flagged().len() <= max_flagged as usize
+    }
+
+    /// The concrete problems, phrased for the writer's retry.
+    pub fn problems(&self) -> Vec<String> {
+        let mut out: Vec<String> = self
+            .issues
+            .iter()
+            .map(|i| format!("{:?} `{}`: {}", i.check, i.item, i.detail))
+            .collect();
+        out.extend(self.flagged().iter().map(|r| {
+            format!(
+                "sentence \"{}\" is {:?}: {}",
+                r.sentence, r.verdict, r.reason
+            )
+        }));
+        out
+    }
+
+    /// Markdown report attached next to the draft.
+    pub fn markdown(&self, status: &str, attempts: u32) -> String {
+        let mut s = format!(
+            "# Verification report\n\nStatus: **{status}** after {attempts} attempt(s).\n\n"
+        );
+        s.push_str(&format!(
+            "## Deterministic checks ({} issue(s))\n\n",
+            self.issues.len()
+        ));
+        for i in &self.issues {
+            s.push_str(&format!("- {:?} `{}` — {}\n", i.check, i.item, i.detail));
+        }
+        s.push_str(&format!(
+            "\n## Sentence verdicts ({}/{} flagged)\n\n",
+            self.flagged().len(),
+            self.sentences.len()
+        ));
+        for r in &self.sentences {
+            s.push_str(&format!(
+                "- #{} {:?}{} {} — {} [{}]\n",
+                r.n,
+                r.verdict,
+                if r.flagged { " FLAGGED" } else { "" },
+                r.sentence,
+                r.reason,
+                r.fact_ids.join(", ")
+            ));
+        }
+        s
+    }
+}
+
+fn switches(cfg: &crate::config::Config) -> Switches {
+    let v = &cfg.global.verification;
+    Switches {
+        numbers: v.check_numbers,
+        quotes: v.check_quotes,
+        proper_nouns: v.check_proper_nouns,
+    }
+}
+
+/// Verification A, then B when `ollama` is given.
+pub async fn verify_text(
+    cfg: &crate::config::Config,
+    area: &crate::config::Area,
+    ollama: Option<&crate::ollama::Ollama>,
+    body: &str,
+    sheet: &FactSheet,
+) -> anyhow::Result<Report> {
+    let issues = check_draft(body, sheet, &area.glossary, switches(cfg));
+    let sentences = match ollama {
+        Some(o) => crate::verifier_b::verify_body(cfg, area, o, body, sheet).await?,
+        None => vec![],
+    };
+    Ok(Report { issues, sentences })
+}
+
+fn print_report(r: &Report) {
+    println!(
+        "    {} deterministic issue(s), {}/{} sentence(s) flagged",
+        r.issues.len(),
+        r.flagged().len(),
+        r.sentences.len()
+    );
+    for i in &r.issues {
+        println!("      {:?}: {} — {}", i.check, i.item, i.detail);
+    }
+    for s in r.flagged() {
+        println!(
+            "      #{} {:?}: {} — {}",
+            s.n, s.verdict, s.sentence, s.reason
+        );
+    }
+}
+
+/// `verify --area <id> [--all] [--no-llm]`. With the LLM: verify, retry the writer with the concrete
+/// problems up to `writer_retries` times, store `verified`/`needs_review`, attempts and report, rewrite the
+/// front matter and attach `<draft>.report.md`. Without it: deterministic checks printed, nothing stored.
+pub async fn run(
     cfg: &crate::config::Config,
     area: &crate::config::Area,
     db: &crate::db::Db,
+    ollama: Option<&crate::ollama::Ollama>,
     all: bool,
 ) -> anyhow::Result<()> {
     use anyhow::Context;
     let v = &cfg.global.verification;
-    let on = Switches {
-        numbers: v.check_numbers,
-        quotes: v.check_quotes,
-        proper_nouns: v.check_proper_nouns,
-    };
     let rows = db.drafts_of_area(area.id(), !all)?;
-    println!("Verify (deterministic): {} drafts.", rows.len());
+    println!("Verify: {} drafts.", rows.len());
     for row in rows {
         let path = cfg.root.join(&row.file_path);
-        let text = std::fs::read_to_string(&path)
+        let mut text = std::fs::read_to_string(&path)
             .with_context(|| format!("cannot read {}", path.display()))?;
-        let (_, body) = crate::writer::split_front_matter(&text);
         let sheet: FactSheet =
             serde_json::from_str(&row.sheet).context("stored fact sheet is not valid JSON")?;
-        let issues = check_draft(body, &sheet, &area.glossary, on);
         println!(
-            "- {} [{}] {}: {} issue(s)",
-            row.file_path,
-            row.writer_id,
-            row.verification,
-            issues.len()
+            "- {} [{}] {}",
+            row.file_path, row.writer_id, row.verification
         );
-        for i in &issues {
-            println!("    {:?}: {} — {}", i.check, i.item, i.detail);
+        let started = std::time::Instant::now();
+        let mut attempts = 1;
+        let mut report;
+        loop {
+            let (_, body) = crate::writer::split_front_matter(&text);
+            report = verify_text(cfg, area, ollama, body, &sheet).await?;
+            print_report(&report);
+            let (Some(ollama), false) = (ollama, report.passes(v.max_unsupported_claims)) else {
+                break;
+            };
+            if attempts > v.writer_retries {
+                break;
+            }
+            let writer = area.writer(&row.writer_id)?;
+            let (title, body) = crate::writer::split_draft(body);
+            let title = title.unwrap_or_else(|| sheet.factual_headline.clone());
+            println!(
+                "    retry {attempts}: rewriting with {} problem(s)",
+                report.problems().len()
+            );
+            let (t, b) = crate::writer::rewrite(
+                cfg,
+                area,
+                ollama,
+                writer,
+                &sheet,
+                &title,
+                &body,
+                &report.problems(),
+            )
+            .await?;
+            text = crate::writer::patch_draft(&text, &t, &b, "pending");
+            std::fs::write(&path, &text)?;
+            attempts += 1;
+        }
+        if ollama.is_none() {
+            continue;
+        }
+        let status = if report.passes(v.max_unsupported_claims) {
+            "verified"
+        } else {
+            "needs_review"
+        };
+        let (_, body) = crate::writer::split_front_matter(&text);
+        let (t, b) = crate::writer::split_draft(body);
+        text = crate::writer::patch_draft(&text, &t.unwrap_or_default(), &b, status);
+        std::fs::write(&path, &text)?;
+        std::fs::write(
+            path.with_extension("report.md"),
+            report.markdown(status, attempts),
+        )?;
+        db.save_verification(
+            row.story_id,
+            &row.writer_id,
+            status,
+            attempts,
+            &serde_json::to_string(&report)?,
+        )?;
+        println!(
+            "    => {status} ({attempts} attempt(s), {:.0} s)",
+            started.elapsed().as_secs_f64()
+        );
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct EvalFile {
+    /// Fact sheet JSON shared by all cases (path relative to the labelled file's folder).
+    sheet: String,
+    cases: Vec<EvalCase>,
+}
+
+#[derive(Deserialize)]
+struct EvalCase {
+    name: String,
+    /// `clean` (must pass) or `flagged` (a trap: A or B must flag something).
+    expect: String,
+    draft: String,
+}
+
+/// `verify --area <id> --labelled <file>`: runs A + B on labelled drafts (traps and clean ones) against a
+/// fixed fact sheet and reports recall on traps and false alarms on clean drafts. No DB access.
+pub async fn eval_labelled(
+    cfg: &crate::config::Config,
+    area: &crate::config::Area,
+    ollama: Option<&crate::ollama::Ollama>,
+    file: &std::path::Path,
+) -> anyhow::Result<()> {
+    use anyhow::Context;
+    let eval: EvalFile = toml::from_str(
+        &std::fs::read_to_string(file)
+            .with_context(|| format!("cannot read {}", file.display()))?,
+    )?;
+    let sheet_path = file
+        .parent()
+        .unwrap_or_else(|| std::path::Path::new("."))
+        .join(&eval.sheet);
+    let sheet: FactSheet = serde_json::from_str(
+        &std::fs::read_to_string(&sheet_path)
+            .with_context(|| format!("cannot read {}", sheet_path.display()))?,
+    )?;
+    let (mut traps, mut caught, mut clean, mut false_alarms) = (0, 0, 0, 0);
+    for c in &eval.cases {
+        let r = verify_text(cfg, area, ollama, &c.draft, &sheet).await?;
+        let flagged = !r.issues.is_empty() || !r.flagged().is_empty();
+        let by = match (r.issues.is_empty(), r.flagged().is_empty()) {
+            (false, false) => "A+B",
+            (false, true) => "A",
+            (true, false) => "B",
+            (true, true) => "-",
+        };
+        let ok = flagged == (c.expect == "flagged");
+        if c.expect == "flagged" {
+            traps += 1;
+            caught += usize::from(flagged);
+        } else {
+            clean += 1;
+            false_alarms += usize::from(flagged);
+        }
+        println!(
+            "{} {:<22} expect {:<8} flagged by {by}",
+            if ok { "ok  " } else { "FAIL" },
+            c.name,
+            c.expect
+        );
+        if !ok {
+            print_report(&r);
         }
     }
+    println!(
+        "Traps caught: {caught}/{traps}. False alarms on clean drafts: {false_alarms}/{clean}."
+    );
     Ok(())
 }
 
@@ -455,6 +687,37 @@ mod tests {
     #[test]
     fn unused_rumour_needs_no_attribution() {
         assert_eq!(run("Curry anotó 28 puntos."), vec![]);
+    }
+
+    fn result(n: usize, verdict: crate::verifier_b::Verdict, flagged: bool) -> SentenceResult {
+        SentenceResult {
+            n,
+            sentence: format!("s{n}"),
+            verdict,
+            fact_ids: vec![],
+            reason: "why".into(),
+            flagged,
+        }
+    }
+
+    #[test]
+    fn report_passes_and_lists_problems() {
+        use crate::verifier_b::Verdict::*;
+        let mut r = Report {
+            issues: vec![],
+            sentences: vec![result(1, Supported, false), result(2, Unsupported, true)],
+        };
+        assert!(!r.passes(0));
+        assert!(r.passes(1));
+        assert_eq!(r.problems(), vec!["sentence \"s2\" is Unsupported: why"]);
+        r.issues.push(Issue {
+            check: Check::Number,
+            item: "38".into(),
+            detail: "d".into(),
+        });
+        assert!(!r.passes(5));
+        assert!(r.problems()[0].starts_with("Number `38`"));
+        assert!(r.markdown("needs_review", 2).contains("2 attempt(s)"));
     }
 
     #[test]

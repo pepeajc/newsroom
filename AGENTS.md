@@ -34,7 +34,9 @@ cargo run -- kb import --area nba <file.json> [--dry-run]   # create new cards o
 cargo run -- kb check-rosters --area nba     # compare cards with NBA.com team pages; report in kb/_proposals/
 cargo run -- facts --area nba --limit 1      # body + fact sheet for approved stories (needs Ollama, ~5 min each)
 cargo run -- write --area nba [--writer recap] [--limit 1]   # drafts for stories with a fact sheet (needs Ollama)
-cargo run -- verify --area nba [--all]       # deterministic draft checks (LLM verdicts: later)
+cargo run -- verify --area nba [--all]       # A + B on pending drafts, retry writer, store verified/needs_review (needs Ollama)
+cargo run -- verify --area nba --no-llm      # deterministic checks only, nothing stored
+cargo run -- verify --area nba --labelled tests/eval/nba/verifier.toml   # trap battery, no DB writes
 cargo run -- run [--area <id>]               # later phase
 ```
 
@@ -56,7 +58,8 @@ cargo run -- run [--area <id>]               # later phase
 | facts.rs | `facts`: body download, entity ids, facts model → fact sheet checked in code (literal evidence, numbers, quotes), stored in `fact_sheets` (ADR 014) | 6 |
 | kfacts.rs | K facts from KB cards/relations on the event date, `[kb]` budgets (ADR 015) | 6 |
 | writer.rs (run) | `write`: routed writers, drafts in `output/` (ADR 016) | 6 |
-| verifier.rs | `verify`: Verification A (numbers, quotes, proper nouns, rumour attribution; ADR 017); B (LLM) next | 7 |
+| verifier.rs | `verify`: Verification A (numbers, quotes, proper nouns, rumour attribution; ADR 017), report, correction loop, `--labelled` trap battery | 7 |
+| verifier_b.rs | Verification B: sentence split, verifier-model verdicts, flag rules (ADR 018); prompt `system_prompts/verifier.md` | 7 |
 | planned | output.rs | 8 |
 
 ## Repo layout

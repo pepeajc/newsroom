@@ -13,6 +13,7 @@ mod kfacts;
 mod ollama;
 mod prefilter;
 mod verifier;
+mod verifier_b;
 mod writer;
 
 use anyhow::{Result, bail};
@@ -97,6 +98,12 @@ enum Command {
         /// Also re-check drafts that were already verified.
         #[arg(long)]
         all: bool,
+        /// Deterministic checks only (no Ollama, nothing stored).
+        #[arg(long)]
+        no_llm: bool,
+        /// Run the checks on labelled trap drafts (TOML), no DB access.
+        #[arg(long)]
+        labelled: Option<PathBuf>,
     },
     /// Knowledge base tools.
     Kb {
@@ -214,11 +221,41 @@ fn main() -> Result<()> {
             limit,
             ..
         } => write_drafts(&cfg, area.as_deref(), writer.as_deref(), limit),
-        Command::Verify { area, all } => {
+        Command::Verify {
+            area: Some(area),
+            labelled: Some(file),
+            no_llm,
+            ..
+        } => {
+            let area = cfg.area(&area)?;
+            let ollama = if no_llm {
+                None
+            } else {
+                Some(ollama::Ollama::new(&cfg.global.ollama)?)
+            };
+            tokio::runtime::Runtime::new()?.block_on(verifier::eval_labelled(
+                &cfg,
+                area,
+                ollama.as_ref(),
+                &file,
+            ))
+        }
+        Command::Verify {
+            labelled: Some(_), ..
+        } => bail!("--labelled requires --area"),
+        Command::Verify {
+            area, all, no_llm, ..
+        } => {
             let db = db::Db::open(&cfg.root.join(DB_PATH))?;
+            let ollama = if no_llm {
+                None
+            } else {
+                Some(ollama::Ollama::new(&cfg.global.ollama)?)
+            };
+            let runtime = tokio::runtime::Runtime::new()?;
             for area in cfg.selected_areas(area.as_deref())? {
                 println!("# Area {}", area.id());
-                verifier::run(&cfg, area, &db, all)?;
+                runtime.block_on(verifier::run(&cfg, area, &db, ollama.as_ref(), all))?;
             }
             Ok(())
         }

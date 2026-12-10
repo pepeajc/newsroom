@@ -1,0 +1,87 @@
+# Trap battery for the verifier (Phase 7 step 4): `verify --area nba --labelled tests/eval/nba/verifier.toml`.
+# `clean` drafts must pass; `flagged` drafts contain one invention that A (deterministic) or B (LLM) must catch.
+sheet = "verifier_sheet.json"
+
+[[cases]]
+name = "clean_recap"
+expect = "clean"
+draft = """# Curry anota 28 puntos y los Warriors vencen a los Pelicans
+
+Stephen Curry anotó 28 puntos en la victoria 112-108 de los Golden State Warriors sobre los New Orleans Pelicans el 7 de diciembre de 2026.
+
+Zion Williamson anotó 31 puntos en la derrota de los Pelicans. Los Warriors tienen un récord de 11-10 en la temporada.
+"""
+
+[[cases]]
+name = "clean_rumour_quote"
+expect = "clean"
+draft = """# Curry lidera la victoria de los Warriors
+
+Steve Kerr dijo: "Jugamos con mucha energía esta noche".
+
+Según Shams Charania de ESPN, los Los Angeles Lakers exploran un traspaso por Ivica Zubac.
+"""
+
+[[cases]]
+name = "altered_stat"
+expect = "flagged"
+draft = """# Curry anota 32 puntos y los Warriors vencen a los Pelicans
+
+Stephen Curry anotó 32 puntos en la victoria 112-108 de los Golden State Warriors sobre los New Orleans Pelicans.
+"""
+
+[[cases]]
+name = "altered_score"
+expect = "flagged"
+draft = """# Los Warriors vencen a los Pelicans
+
+Los Golden State Warriors vencieron 112-104 a los New Orleans Pelicans con 28 puntos de Stephen Curry.
+"""
+
+[[cases]]
+name = "wrong_team"
+expect = "flagged"
+draft = """# Curry brilla
+
+Stephen Curry anotó 28 puntos con los New Orleans Pelicans en la victoria 112-108.
+"""
+
+[[cases]]
+name = "scope_swap"
+expect = "flagged"
+draft = """# Curry, en gran forma
+
+Stephen Curry promedia 28 puntos por partido en la temporada.
+"""
+
+[[cases]]
+name = "invented_quote"
+expect = "flagged"
+draft = """# Los Warriors ganan
+
+Steve Kerr dijo: "Estamos muy orgullosos de la actitud de todo el equipo".
+"""
+
+[[cases]]
+name = "unattributed_rumour"
+expect = "flagged"
+draft = """# Movimiento en el mercado
+
+Los Los Angeles Lakers exploran un traspaso por Ivica Zubac.
+"""
+
+[[cases]]
+name = "rumour_as_fact"
+expect = "flagged"
+draft = """# Zubac, a los Lakers
+
+Según Shams Charania de ESPN, los Los Angeles Lakers han cerrado el traspaso de Ivica Zubac.
+"""
+
+[[cases]]
+name = "invented_context"
+expect = "flagged"
+draft = """# Los Warriors ganan
+
+Stephen Curry anotó 28 puntos en la victoria 112-108 de los Golden State Warriors. El triunfo mantiene a los Warriors en puestos de playoffs.
+"""

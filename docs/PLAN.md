@@ -603,11 +603,11 @@ Step-by-step plan: `docs/notes/phase5-plan.md`.
 - [ ] NBA writers (recap, analyst, market, explainer) and skills (game recap, stats table, attribution, absolute dates).
 - [ ] `.md` output with front matter; model-grouped execution.
 
-### Phase 7 — Verifier
-- [ ] Deterministic checks (normalised numbers, scores, dates, original/translated quotes, proper nouns, rumour attribution).
-- [ ] LLM claim ↔ fact verification.
-- [ ] Correction loop and report.
-- [ ] Battery of "trap" drafts (altered stats, player on the wrong team, invented quote, unattributed rumour) the verifier must catch.
+### Phase 7 — Verifier — DONE (ADRs 017–018, `docs/notes/phase7-plan.md`)
+- [x] Deterministic checks (normalised numbers, scores, dates, original/translated quotes, proper nouns, rumour attribution).
+- [x] LLM claim ↔ fact verification (sentence-level verdicts).
+- [x] Correction loop and report.
+- [x] Battery of "trap" drafts (altered stats, player on the wrong team, invented quote, unattributed rumour) the verifier must catch.
 
 ### Phase 8 — Automation and continuous improvement
 - [ ] Full, resumable `run` for all active areas; final summary.

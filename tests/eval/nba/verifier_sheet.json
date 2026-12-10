@@ -1,0 +1,70 @@
+{
+  "factual_headline": "Curry anota 28 puntos y los Warriors vencen a los Pelicans",
+  "event_date": "2026-12-07",
+  "facts": [
+    {
+      "id": "f1",
+      "kind": "datum",
+      "text": "Stephen Curry anotó 28 puntos en la victoria 112-108 de los Golden State Warriors sobre los New Orleans Pelicans",
+      "subject": "Stephen Curry",
+      "team": "Golden State Warriors",
+      "scope": "game",
+      "origin": "S",
+      "evidence": "",
+      "source_url": "https://example.com/a"
+    },
+    {
+      "id": "f2",
+      "kind": "datum",
+      "text": "Zion Williamson anotó 31 puntos en la derrota de los New Orleans Pelicans",
+      "subject": "Zion Williamson",
+      "team": "New Orleans Pelicans",
+      "scope": "game",
+      "origin": "S",
+      "evidence": "",
+      "source_url": "https://example.com/a"
+    },
+    {
+      "id": "f3",
+      "kind": "datum",
+      "text": "Los Golden State Warriors tienen un récord de 11-10 en la temporada",
+      "subject": "Golden State Warriors",
+      "team": "Golden State Warriors",
+      "scope": "season",
+      "origin": "S",
+      "evidence": "",
+      "source_url": "https://example.com/a"
+    },
+    {
+      "id": "f4",
+      "kind": "datum",
+      "text": "Stephen Curry promedia 26,4 puntos por partido en la temporada",
+      "subject": "Stephen Curry",
+      "team": "Golden State Warriors",
+      "scope": "season",
+      "origin": "S",
+      "evidence": "",
+      "source_url": "https://example.com/a"
+    },
+    {
+      "id": "f5",
+      "kind": "rumour",
+      "text": "Los Los Angeles Lakers exploran un traspaso por Ivica Zubac",
+      "subject": "Los Angeles Lakers",
+      "team": "Los Angeles Lakers",
+      "scope": "other",
+      "origin": "S",
+      "evidence": "",
+      "source_url": "https://example.com/a",
+      "attribution": "Shams Charania de ESPN"
+    }
+  ],
+  "quotes": [
+    {
+      "id": "q1",
+      "speaker": "Steve Kerr",
+      "original_text": "We played with great energy tonight",
+      "translation": "Jugamos con mucha energía esta noche"
+    }
+  ]
+}

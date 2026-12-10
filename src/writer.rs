@@ -107,6 +107,7 @@ pub fn split_draft(text: &str) -> (Option<String>, String) {
 pub fn split_front_matter(text: &str) -> (&str, &str) {
     text.strip_prefix("---\n")
         .and_then(|r| r.split_once("\n---\n"))
+        .map(|(front, body)| (front, body.trim_start()))
         .unwrap_or(("", text))
 }
 
@@ -296,6 +297,65 @@ async fn one(
     Ok(())
 }
 
+/// Rewrites a draft that failed verification: same persona, skills and fact sheet, plus the draft and the
+/// concrete problems found (PLAN §6 "Correction"). Returns headline and body.
+#[allow(clippy::too_many_arguments)]
+pub async fn rewrite(
+    cfg: &Config,
+    area: &Area,
+    ollama: &Ollama,
+    writer: &WriterProfile,
+    sheet: &FactSheet,
+    title: &str,
+    body: &str,
+    problems: &[String],
+) -> Result<(String, String)> {
+    let system = assemble_prompt(cfg, area, writer, Some(&writer_view(sheet)))?;
+    let list: String = problems.iter().map(|p| format!("- {p}\n")).collect();
+    let user = format!(
+        "A fact-checker found problems in your previous draft.\n\nPREVIOUS DRAFT:\n# {title}\n\n{body}\n\n\
+         PROBLEMS:\n{list}\nRewrite the article fixing every problem: delete or correct each flagged claim so that \
+         it says only what the fact sheet says, keep what was correct, add nothing new. First line: the headline as \
+         \"# Headline\". Then the body."
+    );
+    let (text, _) = ollama
+        .chat_text(&ChatRequest {
+            model: &writer.model,
+            system: &system,
+            user: &user,
+            schema: &serde_json::Value::Null,
+            temperature: writer.temperature.min(0.3),
+            max_tokens: (writer.word_range[1] * 2 + 300).min(3000),
+        })
+        .await?;
+    let (new_title, new_body) = split_draft(&text);
+    if new_body.is_empty() {
+        bail!("{} returned an empty rewrite", writer.model);
+    }
+    Ok((new_title.unwrap_or_else(|| title.to_string()), new_body))
+}
+
+/// Rebuilds a draft file keeping its front matter, with a new headline/body and verification status.
+pub fn patch_draft(text: &str, title: &str, body: &str, verification: &str) -> String {
+    let (front, _) = split_front_matter(text);
+    let words = word_count(body);
+    let front: Vec<String> = front
+        .lines()
+        .map(|l| {
+            if l.starts_with("verification:") {
+                format!("verification: {verification}")
+            } else if l.starts_with("words:") {
+                format!("words: {words}")
+            } else if l.starts_with("title:") {
+                format!("title: {}", q(title))
+            } else {
+                l.to_string()
+            }
+        })
+        .collect();
+    format!("---\n{}\n---\n\n# {title}\n\n{body}\n", front.join("\n"))
+}
+
 /// Human-readable language name for prompts (models follow names better than codes).
 pub fn language_name(code: &str) -> &str {
     match code {
@@ -381,5 +441,16 @@ mod tests {
                 .unwrap_or_else(|| panic!("'{needle}' missing or out of order"));
             pos += found + needle.len();
         }
+    }
+
+    #[test]
+    fn patch_draft_keeps_front_matter_and_updates_status() {
+        let text = "---\ntitle: \"Old\"\nwriter: recap\nverification: pending\nwords: 3\n---\n\n# Old\n\nuno dos tres\n";
+        let out = patch_draft(text, "New", "uno dos", "verified");
+        assert!(out.contains("title: \"New\"") && out.contains("verification: verified"));
+        assert!(out.contains("words: 2") && out.contains("writer: recap"));
+        assert!(out.ends_with("# New\n\nuno dos\n"));
+        let (front, body) = split_front_matter(&out);
+        assert!(front.starts_with("title:") && body.starts_with("# New"));
     }
 }
