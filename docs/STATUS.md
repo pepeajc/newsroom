@@ -69,7 +69,7 @@ Phase 6 (facts and writers): steps 1–3 done (`docs/notes/phase6-plan.md`, ADRs
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
-1. Phase 6 step 4: refine NBA writer skills on the 4 real drafts (`output/nba/2026-12-10/`): short sheets (8–9 facts), K facts present only when entities are detected (2 of 3 stories had none). By hand, still open: nicknames/acronyms from
+1. Phase 6 step 4 (skills) first pass done on the 4 real drafts: stats table only with ≥3 comparable numbers, no invented reactions/importance, headline limited to the sheet, analyst/explainer personas bound to the sheet. Next: look at the facts agent losing key facts — the Jordan sheet dropped "donated $20 million" (evidence not a literal span, probably taken from the title, which the evidence check does not include) so two drafts never state the amount. Then KB nicknames, then Phase 7.
    `kb/_proposals/nba/import-2026-12-08.md` (Greek Freak, Wemby, SGA, KAT…).
 2. Phase 6 follow-ups from ADR 005: drafts run short of `word_range` (adjust prompt or ranges);
    add `subject`/`team`/`scope` to the fact schema.
