@@ -8,7 +8,7 @@ model = "gemma4-26b-a4b:q4km"
 temperature = 0.4
 persona = "prompts/recap.md"
 skills = ["skills/game_recap.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
-word_range = [350, 600]
+word_range = [150, 500]
 
 [[writers]]
 id = "analyst"
@@ -17,7 +17,7 @@ model = "gemma4-26b-a4b:q4km"
 temperature = 0.3
 persona = "prompts/analyst.md"
 skills = ["skills/stats_table.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
-word_range = [500, 900]
+word_range = [250, 700]
 
 [[writers]]
 id = "market"
@@ -26,7 +26,7 @@ model = "gemma4-26b-a4b:q4km"
 temperature = 0.3
 persona = "prompts/market.md"
 skills = ["@common/source_attribution.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
-word_range = [300, 600]
+word_range = [200, 500]
 
 [[writers]]
 id = "explainer"
@@ -35,4 +35,4 @@ model = "gemma4-26b-a4b:q4km"
 temperature = 0.6
 persona = "prompts/explainer.md"
 skills = ["@common/seo_blog_structure.md", "@common/absolute_dates.md"]
-word_range = [300, 500]
+word_range = [200, 450]

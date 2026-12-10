@@ -5,7 +5,7 @@ _Last updated: 2026-12-09_
 ## Current phase
 **Phases 0–5: DONE** (Phase 5 = NBA knowledge base, steps 1–9 of `docs/notes/phase5-plan.md`; ADRs 009–013,
 `src/kb.rs`, `src/kb_import.rs`, `src/kb_rosters.rs`; 30 team + 30 coach + 525 player cards in `kb/nba/`).
-Phase 6 (facts and writers): steps 1–3 done (`docs/notes/phase6-plan.md`, ADRs 014–016); step 3 code is tested with mocks only, no live `write` run yet. Next: live run + skills (step 4).
+Phase 6 (facts and writers): steps 1–3 done (`docs/notes/phase6-plan.md`, ADRs 014–016); first live run done (4 drafts in `output/nba/2026-12-10/`, unverified). Next: skills (step 4), then the verifier (Phase 7).
 
 ## Done
 - Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–016.
@@ -65,11 +65,11 @@ Phase 6 (facts and writers): steps 1–3 done (`docs/notes/phase6-plan.md`, ADRs
   ES business piece): 275 s, 8 facts + 1 quote kept, 2 dropped (paraphrased evidence; unattributed claim).
 - Phase 6 step 2 (ADR 015): `src/kfacts.rs` adds `origin: "K"` facts (relation paths, own relations, dated card bullets valid on the event date) to each new sheet within `[kb]` budgets; no LLM.
 - Phase 6 step 3 (ADR 016): `write --area <id> [--writer] [--limit]` (`src/writer.rs`): routed writers per story, compact sheet view, drafts in `output/<area>/<date>/` with front matter, `drafts` row `pending`, state `written`.
-- 91 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
+- 92 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
-1. Phase 6 live run: `facts` on the 3 approved stories (delete the first `fact_sheets` row to get K facts), then `write --area nba --limit 1`; check length vs `word_range` and K-fact dating; then step 4 (skills). By hand, still open: nicknames/acronyms from
+1. Phase 6 step 4: refine NBA writer skills on the 4 real drafts (`output/nba/2026-12-10/`): short sheets (8–9 facts), K facts present only when entities are detected (2 of 3 stories had none). By hand, still open: nicknames/acronyms from
    `kb/_proposals/nba/import-2026-12-08.md` (Greek Freak, Wemby, SGA, KAT…).
 2. Phase 6 follow-ups from ADR 005: drafts run short of `word_range` (adjust prompt or ranges);
    add `subject`/`team`/`scope` to the fact schema.

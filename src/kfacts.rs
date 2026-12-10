@@ -33,8 +33,24 @@ pub fn k_facts(
         first_id,
     };
 
+    // A pair already stated by a card's own relation is not repeated as a 1-edge path (it would
+    // come out as the same fact read from the other side: "T has player P" / "P plays for T").
+    let own_pairs: HashSet<(usize, usize)> = cards
+        .iter()
+        .flat_map(|&c| {
+            kb.own_relations_on(c, date)
+                .into_iter()
+                .filter_map(move |(r, _)| kb.index_of(&r.target).map(|t| (c.min(t), c.max(t))))
+        })
+        .collect();
+
     // 1. Paths between mentioned entities.
     for path in kb.paths(&cards, date) {
+        if let [e] = path.as_slice()
+            && own_pairs.contains(&(e.from.min(e.to), e.from.max(e.to)))
+        {
+            continue;
+        }
         let text = path
             .iter()
             .map(|e| edge_text(kb, e.from, &e.kind, e.to))
@@ -244,6 +260,27 @@ mod tests {
             .unwrap();
         assert!(bullet.evidence.contains("[source: test fixture]"));
         assert_eq!(bullet.source_url, "kb:demo-guard");
+    }
+
+    #[test]
+    fn a_relation_is_not_stated_twice_from_both_sides() {
+        let t = tagger();
+        let facts = k_facts(
+            &t,
+            "Demo Guard and the Lakers",
+            day("2026-12-01"),
+            &settings(8, 6000),
+            0,
+        );
+        let both = facts
+            .iter()
+            .filter(|f| {
+                f.text.contains("Demo Guard")
+                    && f.text.contains("Lakers")
+                    && !f.text.starts_with('(')
+            })
+            .count();
+        assert_eq!(both, 1, "{facts:#?}");
     }
 
     #[test]

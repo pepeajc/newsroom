@@ -14,4 +14,4 @@ Core rule: the writer sees only the fact sheet (S = article text, K = KB cards).
 4. **Skills** for the NBA writers (game recap, stats table, attribution, absolute dates) refined on real sheets.
 5. Tests, clippy, PLAN §6 / STATUS / AGENTS module map, commit.
 
-Done so far: step 1, step 2, step 3 (2026-12-09, ADRs 014–016; step 3 not yet run live).
+Done so far: step 1, step 2, step 3 (ADRs 014–016); first live run 2026-12-10: 3 sheets, 4 drafts.

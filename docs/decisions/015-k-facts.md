@@ -18,6 +18,8 @@ PLAN §5 step 4 and §6: the writer sees only S (article) and K (KB cards). ADR 
 - K facts have `origin: "K"`, `id` `k<n>` (numbering continues after the S facts), `entity` (card id), `date`,
   `source_url` `kb:<card id>`, `kind: "datum"`. Evidence: the full bullet line including its `[source: …]`, or
   `card: kind -> target [span]` for relations. Text stays in the card's language (English); the writer translates.
+- A 1-edge path between two entities is skipped when a card's own relation already states that pair, so the
+  same fact is not given from both sides ("T has player P" / "P plays for T").
 - Relation text is generic (`kind` with `_` → space): the code knows no relation names.
 - S wins over K (PLAN §5 step 5): not resolved here; the contradiction check belongs to the verifier/proposals.
 

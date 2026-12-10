@@ -362,7 +362,7 @@ mod tests {
             "Skill: Game recap structure",
             "Skill: Absolute dates",
             "\"rebound\" → \"rebote\"",
-            "in Spanish of 350–600 words",
+            "in Spanish of 150–500 words",
             "Faithfulness rules",
             "# FACT SHEET",
             "{\"facts\":[]}",

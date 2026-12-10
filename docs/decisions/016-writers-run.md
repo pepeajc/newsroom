@@ -16,7 +16,8 @@
   language, writer, model, `status: draft`, `verification: pending`, generated, event_date, words, sources
   (name + url). `drafts` row (verification `pending`), article state `written`.
 - Word count is checked against `word_range` and only reported (`BELOW`/`ABOVE range`). No retry or padding:
-  faithfulness rule 6 prefers a short text to an invented one. Revisit ranges after real drafts.
+  faithfulness rule 6 prefers a short text to an invented one. First live run (4 drafts, 8–9 facts per sheet): 167–333 words, all below the old ranges, so the NBA ranges were
+  lowered (recap 150–500, analyst 250–700, market 200–500, explainer 200–450). Revisit with more sheets.
 
 ## Consequences
 - The verifier (Phase 7) reads `drafts` + `fact_sheets` and updates `verification`.
