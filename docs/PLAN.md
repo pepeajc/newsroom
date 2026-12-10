@@ -619,6 +619,19 @@ Step-by-step plan: `docs/notes/phase5-plan.md`.
 ### Phase 9 — Second area
 - [ ] Create a second area from `_template/` following `docs/notes/new-area.md`; refine the template and guide with what was learned.
 
+### Suggested assistant model per phase (development session)
+Advice for whoever drives the coding assistant, not a pipeline setting (the pipeline models are in `config/global.toml`, ADR 005).
+Default to the mid-size model; move up only where the work is design-heavy, down never (the repo has many cross-file rules).
+
+| Phase / step | Suggested model | Why |
+|---|---|---|
+| 6 step 4 — writer skills, KB nicknames | Mid-size (Sonnet) | Text/config edits judged on real drafts |
+| 7 — verifier **design** (check list, per-sentence prompt, trap battery, ADR) | Top model (Opus/Fable) | Subtle: a weak design lets inventions through; a design review is cheap next to bad checks |
+| 7 — verifier implementation, tests | Mid-size | Follows the ADR |
+| 8 — `run`, systemd timer, `kb proposals` | Mid-size | Plumbing |
+| 9 — second area | Mid-size; top model to review the template/guide changes | Mostly config and KB cards |
+| Any phase — cross-cutting refactor or a bug that survives two attempts | Top model | Needs to hold the whole pipeline in mind |
+
 ---
 
 ## 11. Legal and editorial considerations
