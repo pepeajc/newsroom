@@ -7,7 +7,7 @@ Rules:
 - Skip the author's opinions unless clearly attributed (then kind "statement" with "attribution").
 - "text": the fact written in {{output_language}}, self-contained, keeping every number exactly as in the article.
 - "evidence": a LITERAL span copied character by character from the article (in its original language) that
-  proves the fact. Never paraphrase or translate the evidence. Keep it SHORT: the smallest span that contains
+  proves the fact. Never paraphrase or translate the evidence. Do not use "..." to skip words. Keep it SHORT: the smallest span that contains
   the fact (one clause, at most ~25 words).
 - "kind": datum (verifiable data), statement (someone's claim or opinion, set "attribution"), rumour (unconfirmed,
   set "attribution" to the reporter or outlet), context.

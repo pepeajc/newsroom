@@ -14,6 +14,10 @@ ADR 005 chose the facts model (gemma4-26b-a4b) and its rules after the Phase 0 b
   (`Tagger::entity_ids`, stored in `fact_sheets.entities`) → one Ollama call (JSON Schema, temperature 0.1,
   `num_predict` 3500) → `build_sheet` → `fact_sheets` row, state `has_facts`. Any failure keeps the state and
   fills `articles.error`, so the next run retries.
+- **Elided evidence (amendment 2026-12-10):** the model often wrote `part A ... part B`, which is never a
+  literal span (it cost the Jordan sheet its key fact, "donated $20 million"). `facts::evidence_in` now accepts
+  up to 3 fragments split on `...`/`…` when each is literal, at least 4 characters, in order, and the whole lies
+  within 400 characters; the prompt also asks not to skip words. The drop reason now shows the rejected evidence.
 - The body sent is cut to 12 000 characters at a paragraph boundary; evidence is checked against what was sent.
 - **Deterministic checks** (ported from the benchmark, `norm`/`norm_span` and number variants `28.5`/`28,5`,
   `1,000`/`1.000`, number words): a fact is **dropped** if its evidence is shorter than 4 or longer than 200

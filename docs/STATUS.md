@@ -65,11 +65,11 @@ Phase 6 (facts and writers): steps 1–3 done (`docs/notes/phase6-plan.md`, ADRs
   ES business piece): 275 s, 8 facts + 1 quote kept, 2 dropped (paraphrased evidence; unattributed claim).
 - Phase 6 step 2 (ADR 015): `src/kfacts.rs` adds `origin: "K"` facts (relation paths, own relations, dated card bullets valid on the event date) to each new sheet within `[kb]` budgets; no LLM.
 - Phase 6 step 3 (ADR 016): `write --area <id> [--writer] [--limit]` (`src/writer.rs`): routed writers per story, compact sheet view, drafts in `output/<area>/<date>/` with front matter, `drafts` row `pending`, state `written`.
-- 92 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
+- 93 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
-1. Phase 6 step 4 (skills) first pass done on the 4 real drafts: stats table only with ≥3 comparable numbers, no invented reactions/importance, headline limited to the sheet, analyst/explainer personas bound to the sheet. Next: look at the facts agent losing key facts — the Jordan sheet dropped "donated $20 million" (evidence not a literal span, probably taken from the title, which the evidence check does not include) so two drafts never state the amount. Then KB nicknames, then Phase 7.
+1. Phase 6 step 4 (skills) first pass done on the 4 real drafts: stats table only with ≥3 comparable numbers, no invented reactions/importance, headline limited to the sheet, analyst/explainer personas bound to the sheet. Fixed: elided evidence ("A ... B") is accepted when every fragment is literal (ADR 014 amendment); the Jordan sheet now keeps the $20 M fact (0 dropped). Next: KB nicknames, then Phase 7.
    `kb/_proposals/nba/import-2026-12-08.md` (Greek Freak, Wemby, SGA, KAT…).
 2. Phase 6 follow-ups from ADR 005: drafts run short of `word_range` (adjust prompt or ranges);
    add `subject`/`team`/`scope` to the fact schema.

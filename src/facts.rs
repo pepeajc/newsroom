@@ -201,6 +201,42 @@ pub fn norm_span(s: &str) -> String {
         .to_string()
 }
 
+/// Longest stretch of the article an elided evidence ("a ... b") may cover.
+const MAX_ELIDED_SPAN: usize = 400;
+const MAX_FRAGMENTS: usize = 3;
+
+/// `true` if `evidence` is a literal span of `source` (both from [`norm`]). The model often elides the
+/// middle with "..."; that is accepted when every fragment is literal, long enough, in order and all of
+/// them lie within `MAX_ELIDED_SPAN` characters (ADR 014 amendment).
+pub fn evidence_in(source: &str, evidence: &str) -> bool {
+    let trim = |f: &str| {
+        f.trim_matches(|c: char| " \"'.,;:…".contains(c))
+            .to_string()
+    };
+    let frags: Vec<String> = evidence
+        .split("...")
+        .map(trim)
+        .filter(|f| !f.is_empty())
+        .collect();
+    if frags.is_empty() || frags.len() > MAX_FRAGMENTS {
+        return false;
+    }
+    let mut from = 0;
+    let mut first = None;
+    for f in &frags {
+        if f.chars().count() < MIN_EVIDENCE_CHARS {
+            return false;
+        }
+        let Some(at) = source[from..].find(f.as_str()) else {
+            return false;
+        };
+        let start = from + at;
+        first.get_or_insert(start);
+        from = start + f.len();
+    }
+    frags.len() == 1 || from - first.unwrap_or(from) <= MAX_ELIDED_SPAN
+}
+
 const NUM_WORDS: &[&str] = &[
     "zero cero",
     "one uno una un",
@@ -389,8 +425,11 @@ pub fn build_sheet(answer: &Value, input: &Input) -> Result<Built> {
             drop("no evidence");
         } else if f.evidence.chars().count() > MAX_EVIDENCE_CHARS {
             drop("evidence too long");
-        } else if !source.contains(&evidence) {
-            drop("evidence is not a literal span of the article");
+        } else if !evidence_in(&source, &norm(&f.evidence)) {
+            drop(&format!(
+                "evidence is not a literal span of the article: «{}»",
+                f.evidence.chars().take(160).collect::<String>()
+            ));
         } else if !matches!(
             f.kind.as_str(),
             "datum" | "statement" | "rumour" | "context"
@@ -691,6 +730,33 @@ mod tests {
         assert_eq!(built.sheet.facts[0].origin, "S");
         assert_eq!(built.sheet.facts[0].source_url, "https://espn.test/a");
         assert_eq!(built.sheet.event_date.as_deref(), Some("2026-12-07"));
+    }
+
+    #[test]
+    fn elided_evidence_is_accepted_only_when_every_part_is_literal_and_close() {
+        let src = norm(ARTICLE);
+        let ok = |e: &str| evidence_in(&src, &norm(e));
+        assert!(ok(
+            "Stephen Curry scored 28 points ... beat the Pelicans 112-108"
+        ));
+        assert!(ok(
+            "Stephen Curry scored 28 points … beat the Pelicans 112-108"
+        ));
+        assert!(!ok(
+            "Stephen Curry scored 30 points ... beat the Pelicans 112-108"
+        ));
+        // out of order
+        assert!(!ok(
+            "beat the Pelicans 112-108 ... Stephen Curry scored 28 points"
+        ));
+        // too far apart
+        let far = format!("Start of it here.{}End of it here.", " filler".repeat(100));
+        assert!(!evidence_in(
+            &norm(&far),
+            &norm("Start of it here. ... End of it here.")
+        ));
+        // a fragment too short to prove anything
+        assert!(!ok("Stephen Curry scored 28 points ... ok"));
     }
 
     #[test]
