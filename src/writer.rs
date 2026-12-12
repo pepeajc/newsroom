@@ -6,7 +6,8 @@
 use crate::config::{Area, Config, WriterProfile};
 use crate::db::{Db, ToWrite};
 use crate::facts::FactSheet;
-use crate::ollama::{ChatRequest, Ollama};
+use crate::llm::Llm;
+use crate::ollama::ChatRequest;
 use anyhow::{Context, Result, bail};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -159,7 +160,7 @@ fn render(
         area.id(),
         area.settings.output_language,
         writer.id,
-        q(&writer.model),
+        q(writer.model.model_id()),
         now,
         sheet.event_date.as_deref().unwrap_or("null"),
         words,
@@ -170,13 +171,13 @@ fn render(
     )
 }
 
-/// Writes every pending (story, writer) pair of the area. Jobs are grouped by model so Ollama does
+/// Writes every pending (story, writer) pair of the area. Jobs are grouped by model so the backend does
 /// not reload weights between drafts.
 pub async fn run(
     cfg: &Config,
     area: &Area,
     db: &Db,
-    ollama: &Ollama,
+    ollama: &Llm,
     only_writer: Option<&str>,
     limit: Option<usize>,
 ) -> Result<()> {
@@ -196,7 +197,7 @@ pub async fn run(
         }
     }
     jobs.truncate(limit.unwrap_or(usize::MAX));
-    jobs.sort_by(|a, b| a.0.model.cmp(&b.0.model));
+    jobs.sort_by(|a, b| a.0.model.model_id().cmp(b.0.model.model_id()));
     println!("Write: {} drafts to generate.", jobs.len());
     let now = jiff::ZonedDateTime::now();
     let dir = PathBuf::from(OUTPUT_DIR)
@@ -234,7 +235,7 @@ async fn one(
     cfg: &Config,
     area: &Area,
     db: &Db,
-    ollama: &Ollama,
+    ollama: &Llm,
     writer: &WriterProfile,
     job: &ToWrite,
     dir: &Path,
@@ -275,7 +276,7 @@ async fn one(
         job.article_id,
         job.story_id,
         &writer.id,
-        &writer.model,
+        writer.model.model_id(),
         &path.to_string_lossy(),
         timings.seconds(),
     )?;
@@ -303,7 +304,7 @@ async fn one(
 pub async fn rewrite(
     cfg: &Config,
     area: &Area,
-    ollama: &Ollama,
+    ollama: &Llm,
     writer: &WriterProfile,
     sheet: &FactSheet,
     title: &str,

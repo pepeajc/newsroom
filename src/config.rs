@@ -25,17 +25,86 @@ pub const DISCARD: &str = "discard";
 pub struct GlobalConfig {
     pub models: Models,
     pub ollama: OllamaSettings,
+    /// Optional remote backend (ADR 020). Absent = fully local.
+    #[serde(default)]
+    pub cloud: Option<CloudSettings>,
     pub scraping: Scraping,
     pub kb: KbSettings,
     pub verification: Verification,
 }
 
+/// Where a role's model runs: a bare string is a local Ollama model, `{ cloud = "@cf/..." }` is a
+/// remote one (ADR 020).
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(untagged)]
+pub enum ModelSpec {
+    Local(String),
+    Cloud(CloudModel),
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CloudModel {
+    pub cloud: String,
+}
+
+impl ModelSpec {
+    pub fn cloud(id: impl Into<String>) -> Self {
+        Self::Cloud(CloudModel { cloud: id.into() })
+    }
+
+    /// Model id as the backend knows it (Ollama name or provider id).
+    pub fn model_id(&self) -> &str {
+        match self {
+            Self::Local(name) => name,
+            Self::Cloud(m) => &m.cloud,
+        }
+    }
+
+    pub fn is_cloud(&self) -> bool {
+        matches!(self, Self::Cloud(_))
+    }
+}
+
+impl std::fmt::Display for ModelSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Local(name) => write!(f, "{name}"),
+            Self::Cloud(m) => write!(f, "cloud:{}", m.cloud),
+        }
+    }
+}
+
+impl std::str::FromStr for ModelSpec {
+    type Err = std::convert::Infallible;
+
+    /// CLI form: `cloud:<id>` for a remote model, anything else is a local Ollama name.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(match s.strip_prefix("cloud:") {
+            Some(id) => Self::cloud(id),
+            None => Self::Local(s.to_string()),
+        })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CloudSettings {
+    /// `{account_id}` is replaced at runtime (Cloudflare Workers AI layout).
+    pub base_url: String,
+    pub account_id_env: String,
+    pub api_key_env: String,
+    /// Sent as `reasoning_effort`. Reasoning models otherwise burn `max_tokens` before answering.
+    #[serde(default)]
+    pub reasoning_effort: Option<String>,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Models {
-    pub editor: String,
-    pub facts: String,
-    pub verifier: String,
+    pub editor: ModelSpec,
+    pub facts: ModelSpec,
+    pub verifier: ModelSpec,
 }
 
 #[derive(Debug, Deserialize)]
@@ -239,7 +308,7 @@ struct WritersFile {
 pub struct WriterProfile {
     pub id: String,
     pub name: String,
-    pub model: String,
+    pub model: ModelSpec,
     pub temperature: f32,
     /// Path relative to the area's `writers/` folder.
     pub persona: String,
@@ -337,6 +406,76 @@ impl Config {
                 "global: ollama.url '{}' must be an http(s) URL",
                 g.ollama.url
             ));
+        }
+
+        // ADR 020: a cloud model needs a [cloud] section, and that section needs a usable URL.
+        let mut cloud_models: Vec<String> = Vec::new();
+        let roles = [
+            ("models.editor", &g.models.editor),
+            ("models.facts", &g.models.facts),
+            ("models.verifier", &g.models.verifier),
+        ];
+        for (label, spec) in roles {
+            if spec.model_id().trim().is_empty() {
+                errors.push(format!("global: {label} must not be empty"));
+            }
+            if spec.is_cloud() {
+                cloud_models.push(format!("global: {label} = '{spec}'"));
+            }
+        }
+        for area in &self.areas {
+            for writer in &area.writers {
+                if writer.model.model_id().trim().is_empty() {
+                    errors.push(format!(
+                        "area '{}': writer '{}' model must not be empty",
+                        area.id(),
+                        writer.id
+                    ));
+                }
+                if writer.model.is_cloud() {
+                    cloud_models.push(format!(
+                        "area '{}': writer '{}' model = '{}'",
+                        area.id(),
+                        writer.id,
+                        writer.model
+                    ));
+                }
+            }
+        }
+        match &g.cloud {
+            None => {
+                for m in &cloud_models {
+                    errors.push(format!("{m} needs a [cloud] section (ADR 020)"));
+                }
+            }
+            Some(c) => {
+                if !c.base_url.starts_with("https://") {
+                    errors.push(format!(
+                        "global: cloud.base_url '{}' must be an https URL",
+                        c.base_url
+                    ));
+                }
+                if !c.base_url.contains("{account_id}") {
+                    errors.push(
+                        "global: cloud.base_url must contain the '{account_id}' placeholder".into(),
+                    );
+                }
+                for (field, value) in [
+                    ("cloud.account_id_env", &c.account_id_env),
+                    ("cloud.api_key_env", &c.api_key_env),
+                ] {
+                    if value.trim().is_empty() {
+                        errors.push(format!("global: {field} must name an environment variable"));
+                    }
+                }
+                if let Some(effort) = &c.reasoning_effort
+                    && !matches!(effort.as_str(), "low" | "medium" | "high")
+                {
+                    errors.push(format!(
+                        "global: cloud.reasoning_effort '{effort}' must be low, medium or high"
+                    ));
+                }
+            }
         }
         let common = self.common_skills_dir();
         for area in &self.areas {

@@ -1,11 +1,11 @@
 # Status
 
-_Last updated: 2026-12-10_
+_Last updated: 2026-12-11_
 
 ## Current phase
 **Phases 0–5: DONE** (Phase 5 = NBA knowledge base, steps 1–9 of `docs/notes/phase5-plan.md`; ADRs 009–013,
 `src/kb.rs`, `src/kb_import.rs`, `src/kb_rosters.rs`; 30 team + 30 coach + 525 player cards in `kb/nba/`).
-Phase 6 (facts and writers): steps 1–4 done (`docs/notes/phase6-plan.md`, ADRs 014–016); first live run done (4 drafts in `output/nba/2026-12-10/`, unverified). Phase 6 closed. **Phase 7 (verifier): DONE** (`docs/notes/phase7-plan.md`, ADRs 017–018). Next: Phase 8 (automation: `run`, output, scheduling).
+Phase 6 (facts and writers): steps 1–4 done (`docs/notes/phase6-plan.md`, ADRs 014–016); first live run done (4 drafts in `output/nba/2026-12-10/`, unverified). Phase 6 closed. **Phase 7 (verifier): DONE** (`docs/notes/phase7-plan.md`, ADRs 017–018). **Phase 8 (automation): steps done** — `run`, `output.rs`, systemd timer, `kb proposals` (ADR 019); optional items and verifier headline strictness still open.
 
 ## Done
 - Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–016.
@@ -65,17 +65,30 @@ Phase 6 (facts and writers): steps 1–4 done (`docs/notes/phase6-plan.md`, ADRs
   ES business piece): 275 s, 8 facts + 1 quote kept, 2 dropped (paraphrased evidence; unattributed claim).
 - Phase 6 step 2 (ADR 015): `src/kfacts.rs` adds `origin: "K"` facts (relation paths, own relations, dated card bullets valid on the event date) to each new sheet within `[kb]` budgets; no LLM.
 - Phase 6 step 3 (ADR 016): `write --area <id> [--writer] [--limit]` (`src/writer.rs`): routed writers per story, compact sheet view, drafts in `output/<area>/<date>/` with front matter, `drafts` row `pending`, state `written`.
-- 110 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
+- Cloud backend (ADR 020, post-8): `src/cloud.rs` (OpenAI-compatible `/chat/completions`, inline
+  `json_schema`, `reasoning_effort`, `usage.neurons`, 429/5xx retries), `src/llm.rs` (dispatch by
+  `ModelSpec`), `src/envfile.rs` (`env.local` loader, env wins). `[models]` accepts a bare string (local)
+  or `{ cloud = "<id>" }`; `[cloud]` in `global.toml`; `--model cloud:<id>` overrides one command on
+  `facts` and `verify`. Comparison in `docs/notes/cloud.md`: the trap battery saturates (both local
+  `qwen3.5:4b` and `@cf/openai/gpt-oss-120b` catch 8/8, the cloud in 32 s instead of ~25 min), but on the
+  four real benchmark drafts the cloud verifier caught **0/6** known errors against 3/6 for the local model
+  — bigger models are more permissive, so the verifier stays local and recall is a prompt problem. Defaults
+  unchanged; `[cloud]` is opt-in capability.
+- 122 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
 1. Phase 6 step 4 (skills) closed: stats table only with ≥3 comparable numbers, no invented reactions/importance, headline limited to the sheet, personas bound to the sheet; elided evidence accepted when every fragment is literal (ADR 014 amendment); nicknames added to 14 key player cards in `kb/nba/` (local only; e.g. Wemby, Giannis, SGA, KAT, Steph Curry, LeBron, KD).
 2. Phase 6 follow-ups from ADR 005 are done: `subject`/`team`/`scope` are in the fact schema and prompt; word ranges were lowered (commit 4e3c0a1) and the 4 live drafts fall inside them (198–364 words). Re-check lengths on the next live run.
 3. Phase 7 done: `verify --area nba` = Verification A (deterministic, ADR 017) + B (sentence verdicts with qwen3.5:4b, ADR 018), writer retry with the concrete problems (`writer_retries`), `verified`/`needs_review` + attempts + report in `drafts`, front matter updated, `<draft>.report.md` attached. Trap battery `verify --labelled tests/eval/nba/verifier.toml`: 8/8 traps, 0/2 false alarms. First live run: 3 drafts `verified` (all after 1 retry), 1 `needs_review` (market: the verifier keeps flagging headline/lead sentences that interpret the sheet).
-4. Phase 8: `run` (fetch → evaluate → facts → write → verify), `output.rs` (publishable files only for `verified`), scheduling. Open: verifier strictness on headlines/leads (consider a writer rule "headline = factual_headline wording") and the ensemble idea from ADR 005.
+4. First live `run --area nba` (2026-12-12): all stages ok, 5 drafts verified (8 ready, 1 needs_review in total). It showed two stories about the same final never grouped (ambiguous `Spurs`): fixed with a team-nickname rule (ADR 013 amendment; takes effect on newly fetched items, existing stories are not merged). Phase 8 done except optionals: `run [--dry-run]` (fetch → evaluate → facts → write → verify → publish + weekly roster check), `output.rs` (`ready/` + `INDEX.md`, only `verified`), `deploy/systemd/` timer (`docs/notes/scheduling.md`), `kb proposals`. Not yet run live end to end. Open: verifier strictness on headlines/leads (consider a writer rule "headline = factual_headline wording") and the ensemble idea from ADR 005.
 
 ## Blockers / open questions
 - Area KB data (`kb/nba/`, `kb/_proposals/nba/`) is local only (git-ignored, ADR 011); back it up / move it to a
   private repo when ready. A fresh clone has no NBA cards.
 - More sources (Fox Sports etc.): deferred by the user on 2026-12-07; current 5 sources are enough to start.
   Revisit after real use (see `docs/notes/sources-nba.md`).
+- Cloud: `facts` is the next candidate (to drop the ADR 005 caps that exist because the local model
+  truncates), not the verifier (measured worse: 0/6 vs 3/6, see `docs/notes/cloud.md`). The editor stays
+  local (already 3/3 on format); writers unmeasured. Also open: per-source opt-out before sending a body to
+  a third party.

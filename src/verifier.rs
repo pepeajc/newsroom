@@ -331,13 +331,14 @@ fn switches(cfg: &crate::config::Config) -> Switches {
 pub async fn verify_text(
     cfg: &crate::config::Config,
     area: &crate::config::Area,
-    ollama: Option<&crate::ollama::Ollama>,
+    ollama: Option<&crate::llm::Llm>,
     body: &str,
     sheet: &FactSheet,
+    model: &crate::config::ModelSpec,
 ) -> anyhow::Result<Report> {
     let issues = check_draft(body, sheet, &area.glossary, switches(cfg));
     let sentences = match ollama {
-        Some(o) => crate::verifier_b::verify_body(cfg, area, o, body, sheet).await?,
+        Some(o) => crate::verifier_b::verify_body(cfg, area, o, body, sheet, model).await?,
         None => vec![],
     };
     Ok(Report { issues, sentences })
@@ -368,11 +369,13 @@ pub async fn run(
     cfg: &crate::config::Config,
     area: &crate::config::Area,
     db: &crate::db::Db,
-    ollama: Option<&crate::ollama::Ollama>,
+    ollama: Option<&crate::llm::Llm>,
     all: bool,
+    model_override: Option<&crate::config::ModelSpec>,
 ) -> anyhow::Result<()> {
     use anyhow::Context;
     let v = &cfg.global.verification;
+    let model = model_override.unwrap_or(&cfg.global.models.verifier);
     let rows = db.drafts_of_area(area.id(), !all)?;
     println!("Verify: {} drafts.", rows.len());
     for row in rows {
@@ -390,7 +393,7 @@ pub async fn run(
         let mut report;
         loop {
             let (_, body) = crate::writer::split_front_matter(&text);
-            report = verify_text(cfg, area, ollama, body, &sheet).await?;
+            report = verify_text(cfg, area, ollama, body, &sheet, model).await?;
             print_report(&report);
             let (Some(ollama), false) = (ollama, report.passes(v.max_unsupported_claims)) else {
                 break;
@@ -471,10 +474,12 @@ struct EvalCase {
 pub async fn eval_labelled(
     cfg: &crate::config::Config,
     area: &crate::config::Area,
-    ollama: Option<&crate::ollama::Ollama>,
+    ollama: Option<&crate::llm::Llm>,
     file: &std::path::Path,
+    model_override: Option<&crate::config::ModelSpec>,
 ) -> anyhow::Result<()> {
     use anyhow::Context;
+    let model = model_override.unwrap_or(&cfg.global.models.verifier);
     let eval: EvalFile = toml::from_str(
         &std::fs::read_to_string(file)
             .with_context(|| format!("cannot read {}", file.display()))?,
@@ -489,7 +494,7 @@ pub async fn eval_labelled(
     )?;
     let (mut traps, mut caught, mut clean, mut false_alarms) = (0, 0, 0, 0);
     for c in &eval.cases {
-        let r = verify_text(cfg, area, ollama, &c.draft, &sheet).await?;
+        let r = verify_text(cfg, area, ollama, &c.draft, &sheet, model).await?;
         let flagged = !r.issues.is_empty() || !r.flagged().is_empty();
         let by = match (r.issues.is_empty(), r.flagged().is_empty()) {
             (false, false) => "A+B",

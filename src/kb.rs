@@ -801,6 +801,33 @@ impl AliasIndex {
         })
     }
 
+    /// ADR 013 amendment: a leftover ambiguous nickname with a single candidate that is a team
+    /// ("Spurs") counts when the same text names another team unambiguously ("Celtics stifle
+    /// listless Spurs"): two teams in one headline are a game. Skipped when the next word is
+    /// capitalised ("Magic Johnson"), which is more likely a person.
+    fn team_opponent_confirms(
+        &self,
+        kb: &Kb,
+        hay: &str,
+        end: usize,
+        owners: &[Owner],
+        mentioned: &[usize],
+    ) -> bool {
+        let [only] = owners else {
+            return false;
+        };
+        if kb.cards[only.card].kind != Kind::Team {
+            return false;
+        }
+        let next = hay[end..].trim_start_matches(' ').chars().next();
+        if next.is_some_and(char::is_uppercase) {
+            return false;
+        }
+        mentioned
+            .iter()
+            .any(|&c| c != only.card && kb.cards[c].kind == Kind::Team)
+    }
+
     /// Entities mentioned in `text` on `date`. Ambiguous aliases count only for a candidate that
     /// is also mentioned unambiguously or is related (on `date`) to an unambiguous mention.
     pub fn scan(&self, kb: &Kb, text: &str, date: Date) -> Scan {
@@ -936,6 +963,11 @@ impl AliasIndex {
                 .map(|o| o.card)
                 .filter(|&c| supports(c))
                 .collect();
+            let ok = if ok.is_empty() && self.team_opponent_confirms(kb, &hay, e, owners, &order) {
+                vec![owners[0].card]
+            } else {
+                ok
+            };
             if ok.is_empty() {
                 unresolved.push((term.to_string(), owners.iter().map(|o| o.card).collect()));
             }
@@ -1220,6 +1252,32 @@ since = "2024""#,
         assert!(s.mentions.is_empty(), "{:?}", s.mentions);
         let s = idx.scan(&kb, "Wing, Wing and more", d);
         assert!(s.mentions.is_empty(), "{:?}", s.mentions);
+    }
+
+    #[test]
+    fn team_nickname_is_confirmed_by_the_opposing_team() {
+        let mut all = fixture_kb().cards;
+        all.push(card(
+            "d/teams/demo-wolves.md",
+            r#"id = "demo-wolves"
+kind = "team"
+name = "Demo Wolves"
+ambiguous_aliases = ["Wolves"]
+conference = "West"
+roster_url = "https://example.test/team/wolves""#,
+        ));
+        let kb = Kb::from_cards(all, fixture_kb().kinds);
+        let idx = AliasIndex::build(&kb).unwrap();
+        let d = day("2026-12-01");
+        // A game headline: the unambiguous team confirms the ambiguous nickname.
+        let s = idx.scan(&kb, "Lakers stifle listless Wolves", d);
+        assert_eq!(ids(&kb, &s), ["demo-wolves", "los-angeles-lakers"]);
+        assert!(s.unresolved.is_empty());
+        // Alone it stays unresolved; before a capitalised word it is probably a person or a name.
+        let s = idx.scan(&kb, "Wolves win again", d);
+        assert!(s.mentions.is_empty(), "{:?}", s.mentions);
+        let s = idx.scan(&kb, "Lakers fans love Wolves Johnson", d);
+        assert_eq!(ids(&kb, &s), ["los-angeles-lakers"]);
     }
 
     #[test]

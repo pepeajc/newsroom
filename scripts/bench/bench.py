@@ -12,7 +12,7 @@ Outputs: data/bench/results/<stage>/<model>/<article>.json  (raw output + metric
 
 Each stage runs model by model (grouped, like the real pipeline) and unloads the model afterwards.
 """
-import argparse, json, re, subprocess, sys, time, tomllib, unicodedata, urllib.request
+import argparse, json, os, re, subprocess, sys, time, tomllib, unicodedata, urllib.error, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -65,6 +65,68 @@ def chat(model, system, user, schema=None, temperature=0.1, max_tokens=2048):
 
 def unload(model):
     post("/api/generate", {"model": model, "keep_alive": 0})
+
+# ---------------------------------------------------------------- cloud (ADR 020)
+
+def load_env_local():
+    """Credentials from `env.local` (git-ignored), same precedence as the Rust binary: env wins."""
+    path = ROOT / "env.local"
+    if not path.exists():
+        return
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
+
+
+load_env_local()
+CLOUD = GLOBAL.get("cloud") or {}
+
+
+def is_cloud(model):
+    return model.startswith("@") or model.startswith("cloud:")
+
+
+def cloud_name(model):
+    return model[len("cloud:"):] if model.startswith("cloud:") else model
+
+
+def cloud_chat(model, system, user, schema=None, temperature=0.0, max_tokens=4096):
+    """OpenAI-compatible call (Cloudflare Workers AI). Mirrors `src/cloud.rs`."""
+    account = os.environ[CLOUD["account_id_env"]]
+    url = CLOUD["base_url"].replace("{account_id}", account).rstrip("/") + "/chat/completions"
+    body = {"model": cloud_name(model), "stream": False, "temperature": temperature, "max_tokens": max_tokens,
+            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]}
+    if CLOUD.get("reasoning_effort"):
+        body["reasoning_effort"] = CLOUD["reasoning_effort"]
+    if schema:
+        body["response_format"] = {"type": "json_schema", "json_schema": schema}
+    req = urllib.request.Request(
+        url, json.dumps(body).encode(),
+        {"Authorization": f"Bearer {os.environ[CLOUD['api_key_env']]}", "Content-Type": "application/json"})
+    t0 = time.time()
+    try:
+        with urllib.request.urlopen(req, timeout=600) as r:
+            d = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        sys.exit(f"cloud error {e.code}: {e.read().decode(errors='replace')[:400]}")
+    wall = round(time.time() - t0, 1)
+    choice = (d.get("choices") or [{}])[0]
+    usage = d.get("usage") or {}
+    out = usage.get("completion_tokens", 0)
+    perf = {"done_reason": choice.get("finish_reason"), "wall_s": wall,
+            "gen_tok_s": round(out / max(wall, 0.01), 2), "out_tokens": out,
+            "prompt_tokens": usage.get("prompt_tokens", 0), "neurons": usage.get("neurons")}
+    return (choice.get("message", {}).get("content") or ""), perf
+
+
+def chat_any(model, system, user, schema=None, temperature=0.1, max_tokens=2048):
+    """Local Ollama or cloud, by model name."""
+    if is_cloud(model):
+        return cloud_chat(model, system, user, schema, temperature, max_tokens)
+    return chat(model, system, user, schema, temperature, max_tokens)
 
 # ---------------------------------------------------------------- text checks
 
@@ -134,13 +196,13 @@ def articles():
 
 
 def save(stage, model, aid, data):
-    p = RES / stage / model.replace(":", "_") / f"{aid}.json"
+    p = RES / stage / model.replace(":", "_").replace("/", "_") / f"{aid}.json"
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(data, ensure_ascii=False, indent=2))
 
 
 def load(stage, model, aid):
-    p = RES / stage / model.replace(":", "_") / f"{aid}.json"
+    p = RES / stage / model.replace(":", "_").replace("/", "_") / f"{aid}.json"
     return json.loads(p.read_text()) if p.exists() else None
 
 
@@ -247,6 +309,14 @@ def rescore():
         if r["metrics"].get("json_ok"):
             r["metrics"] = facts_metrics(arts[f.stem], r["output"])
             f.write_text(json.dumps(r, ensure_ascii=False, indent=2))
+    for f in sorted((RES / "verifier_sent").glob("*/*.json")):
+        r = json.loads(f.read_text())
+        if "sentences" not in r or not r["metrics"].get("json_ok"):
+            continue
+        aid, wmodel = f.stem.split("_", 1)
+        errs = REAL_ERRORS.get((wmodel.replace("_", ":", 1), aid))
+        r["metrics"] = {"json_ok": True} | sent_metrics(r["sentences"], r["output"], errs)
+        f.write_text(json.dumps(r, ensure_ascii=False, indent=2))
 
 
 def clean_sheet(sheet, text):
@@ -352,7 +422,7 @@ def stage_verifier_real(models, sheets_from):
             draft = load("writer", wmodel, aid)["output"]
             sheet = reference_sheet(aid, arts[aid]["text"], sheets_from)
             user = f"FACT SHEET:\n{json.dumps(sheet, ensure_ascii=False)}\n\nDRAFT:\n{draft}"
-            raw, perf = chat(model, VERIFIER_SYSTEM, user, VERIFIER_SCHEMA, temperature=0.0, max_tokens=4000)
+            raw, perf = chat_any(model, VERIFIER_SYSTEM, user, VERIFIER_SCHEMA, temperature=0.0, max_tokens=4000)
             out, ok = parse_json(raw)
             m = {"json_ok": ok}
             if ok:
@@ -362,7 +432,8 @@ def stage_verifier_real(models, sheets_from):
             key = f"{aid}_{wmodel.replace(':', '_')}"
             save("verifier_real", model, key, {"perf": perf, "metrics": m, "output": out if ok else raw})
             print(model, key, m, {k: perf[k] for k in ("done_reason", "wall_s", "gen_tok_s")}, flush=True)
-        unload(model)
+        if not is_cloud(model):
+            unload(model)
 
 
 SENT_SYSTEM = """You verify a Spanish news draft against a FACT SHEET. The draft is given as numbered sentences.
@@ -388,6 +459,20 @@ def split_sentences(text):
     return out
 
 
+def sent_metrics(sents, out, errs=None):
+    """Sentence verdicts -> metrics. A sentence the model failed to answer counts as *missing*, not as
+    flagged: otherwise a model that returns an empty list looks perfect."""
+    verdict = {it["n"]: it["verdict"] for it in out["items"]}
+    flagged = [strip_accents(t) for i, t in enumerate(sents, 1)
+               if verdict.get(i) in ("unsupported", "contradicted")]
+    missing = [i for i in range(1, len(sents) + 1) if i not in verdict]
+    m = {"n_sents": len(sents), "n_items": len(out["items"]), "n_missing": len(missing),
+         "n_flagged": len(flagged)}
+    if errs:
+        m["caught"] = {k: any(v in f for f in flagged) for k, v in errs.items()}
+    return m
+
+
 def stage_verifier_sent(models, sheets_from):
     """Like verifier_real, but sentences are split in code and the model must judge each one."""
     arts = {a["id"]: a for a in articles()}
@@ -397,18 +482,16 @@ def stage_verifier_sent(models, sheets_from):
             sheet = reference_sheet(aid, arts[aid]["text"], sheets_from)
             numbered = "\n".join(f"{i}. {t}" for i, t in enumerate(sents, 1))
             user = f"FACT SHEET:\n{json.dumps(sheet, ensure_ascii=False)}\n\nDRAFT SENTENCES:\n{numbered}"
-            raw, perf = chat(model, SENT_SYSTEM, user, SENT_SCHEMA, temperature=0.0, max_tokens=4000)
+            raw, perf = chat_any(model, SENT_SYSTEM, user, SENT_SCHEMA, temperature=0.0, max_tokens=4000)
             out, ok = parse_json(raw)
             m = {"json_ok": ok}
             if ok:
-                verdict = {it["n"]: it["verdict"] for it in out["items"]}
-                flagged = [strip_accents(t) for i, t in enumerate(sents, 1) if verdict.get(i, "missing") != "supported"]
-                m |= {"n_sents": len(sents), "n_items": len(out["items"]), "n_flagged": len(flagged),
-                      "caught": {k: any(v in f for f in flagged) for k, v in errs.items()}}
+                m |= sent_metrics(sents, out, errs)
             key = f"{aid}_{wmodel.replace(':', '_')}"
             save("verifier_sent", model, key, {"perf": perf, "metrics": m, "sentences": sents, "output": out if ok else raw})
             print(model, key, m, {k: perf[k] for k in ("done_reason", "wall_s", "gen_tok_s")}, flush=True)
-        unload(model)
+        if not is_cloud(model):
+            unload(model)
 
 
 def summary():
@@ -418,8 +501,8 @@ def summary():
             for f in sorted(mdir.glob("*.json")):
                 r = json.loads(f.read_text())
                 p = r["perf"]
-                print(f"{mdir.name:14} {f.stem}  gen {p['gen_tok_s']:>5} t/s  prompt {p['prompt_tok_s']:>6} t/s  "
-                      f"wall {p['wall_s']:>6}s  load {p['load_s']:>5}s  mem {p['mem_gb']}/{p['vram_gb']} GB  {r['metrics']}")
+                print(f"{mdir.name:24} {f.stem}  gen {p['gen_tok_s']:>5} t/s  "
+                      f"wall {p['wall_s']:>6}s  {r['metrics']}")
 
 
 if __name__ == "__main__":

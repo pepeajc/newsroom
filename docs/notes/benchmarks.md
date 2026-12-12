@@ -76,6 +76,9 @@ The draft is split into numbered sentences deterministically; the model must ret
 - gemma4:e4b raised 2 false "contradicted" (correct score sentence, Ausar Thompson triple-double).
 - **No model caught the altered quote** → quotes must be checked deterministically against the sheet
   (Verification A), never left to the LLM.
+- Cloud models in the same harness (`verifier_sent`, 2026-12-12) were **worse**, not better:
+  `@cf/openai/gpt-oss-120b` 0/6 with 1/88 sentences flagged and `@cf/meta/llama-3.3-70b-instruct-fp8-fast`
+  0/6 with an empty `items` list. See `docs/notes/cloud.md`.
 - Team swaps remain mostly uncatchable while facts have no structured team field (finding 6).
 
 

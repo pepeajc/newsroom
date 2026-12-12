@@ -3,9 +3,10 @@
 //! Schema. The model only proposes; category, writers and the rumour policy are re-checked here
 //! against the area config, and the daily cap is applied deterministically.
 
-use crate::config::{Area, Config, DISCARD, RumourPolicy};
+use crate::config::{Area, Config, DISCARD, ModelSpec, RumourPolicy};
 use crate::db::{Article, Db, Evaluation, state};
-use crate::ollama::{ChatRequest, Ollama};
+use crate::llm::Llm;
+use crate::ollama::ChatRequest;
 use crate::prefilter;
 use anyhow::{Context, Result};
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
@@ -287,7 +288,7 @@ pub async fn run(
     cfg: &Config,
     area: &Area,
     db: &mut Db,
-    ollama: &Ollama,
+    ollama: &Llm,
     limit: Option<usize>,
 ) -> Result<()> {
     let general = &area.settings.general;
@@ -384,7 +385,7 @@ pub async fn run(
                 Ok(v) => {
                     let decision = decide(area, &v);
                     let ev = Evaluation {
-                        model: model.clone(),
+                        model: model.model_id().to_string(),
                         score: v.score,
                         category: v.category.clone(),
                         writers: v.writers.clone(),
@@ -472,7 +473,7 @@ struct LabelledFile {
 pub async fn eval_labelled(
     cfg: &Config,
     area: &Area,
-    ollama: &Ollama,
+    ollama: &Llm,
     path: &std::path::Path,
 ) -> Result<()> {
     let text =
@@ -577,8 +578,8 @@ pub async fn eval_labelled(
 /// One model call; transport or JSON failures yield an empty map (callers retry per item).
 async fn ask(
     area: &Area,
-    ollama: &Ollama,
-    model: &str,
+    ollama: &Llm,
+    model: &ModelSpec,
     prompt: &EditorPrompt,
     batch: &[Candidate],
 ) -> HashMap<i64, Result<Verdict>> {

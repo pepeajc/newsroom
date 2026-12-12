@@ -42,3 +42,14 @@ context: "Los Spurs pierden sin Wembanyama" tagged nothing.
   report, both in English: no safe deterministic rule groups them. `evaluate --labelled` scores items one by one,
   so its results do not depend on grouping. Fix belongs to the editor (second-hand cue) or a later semantic dedup.
 - Existing stories in `data/news.db` keep their grouping; the rule applies to new fetches.
+
+## Amendment (2026-12-12): a team nickname confirmed by the opposing team
+Found in the first live `run`: "Celtics stifle listless Spurs… Tatum named MVP" tagged only the Celtics (`Spurs` is an
+ambiguous nickname, no related mention on the date), so two stories about the same final were never grouped.
+- New rule in `AliasIndex::scan` (`team_opponent_confirms`), after the mutual-confirmation pass: a leftover ambiguous
+  term with a **single candidate that is a team** counts when the text already mentions **another team**
+  unambiguously (two teams in one headline ≈ their game). Skipped when the next word is capitalised ("Magic Johnson").
+- Replay on the 333 titles in `data/news.db`: 29 headlines gain the second team, all correct (e.g. "Lakers survive late
+  chaos to finally snap Thunder curse" now has Thunder); no wrong tag seen.
+- Known side effect: a two-team story that is not a game (the Nets–Pelicans trade) tags both teams, as ADR 013 already
+  warned. Title-case headlines ("Spurs Beat Celtics") are skipped by the capitalised-next-word guard (recall loss).

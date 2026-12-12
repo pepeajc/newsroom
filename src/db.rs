@@ -668,6 +668,58 @@ impl Db {
         Ok(())
     }
 
+    /// Article counts of `area` per state, for the `run` summary.
+    pub fn state_counts(&self, area: &str) -> Result<Vec<(String, usize)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT state, COUNT(*) FROM articles WHERE area = ?1 GROUP BY state ORDER BY state",
+        )?;
+        stmt.query_map([area], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize)))?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(Into::into)
+    }
+
+    /// Draft counts of `area` per verification status.
+    pub fn draft_counts(&self, area: &str) -> Result<Vec<(String, usize)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT d.verification, COUNT(*) FROM drafts d
+             WHERE d.story_id IN (SELECT story_id FROM articles WHERE area = ?1)
+             GROUP BY d.verification ORDER BY d.verification",
+        )?;
+        stmt.query_map([area], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize)))?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(Into::into)
+    }
+
+    /// Test helper: a story with one article, a fact sheet and a draft in the given status.
+    #[cfg(test)]
+    pub fn test_insert_draft(
+        &self,
+        story_id: i64,
+        writer: &str,
+        file_path: &str,
+        verification: &str,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO stories (id, area, ref_title) VALUES (?1, 'nba', 't')",
+            [story_id],
+        )?;
+        self.conn.execute(
+            "INSERT INTO articles (area, url, normalized_url, source, language, title, story_id)
+             VALUES ('nba', ?1, ?1, 's', 'en', 't', ?2)",
+            params![format!("https://x/{story_id}"), story_id],
+        )?;
+        self.conn.execute(
+            "INSERT INTO fact_sheets (story_id, model, json) VALUES (?1, 'm', '{}')",
+            [story_id],
+        )?;
+        self.conn.execute(
+            "INSERT INTO drafts (story_id, writer_id, model, file_path, verification)
+             VALUES (?1, ?2, 'm', ?3, ?4)",
+            params![story_id, writer, file_path, verification],
+        )?;
+        Ok(())
+    }
+
     pub fn approve(&self, article_id: i64) -> Result<()> {
         self.conn.execute(
             &format!("UPDATE evaluations SET approved_at = {NOW_SQL} WHERE article_id = ?1"),

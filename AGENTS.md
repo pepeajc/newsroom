@@ -37,7 +37,9 @@ cargo run -- write --area nba [--writer recap] [--limit 1]   # drafts for storie
 cargo run -- verify --area nba [--all]       # A + B on pending drafts, retry writer, store verified/needs_review (needs Ollama)
 cargo run -- verify --area nba --no-llm      # deterministic checks only, nothing stored
 cargo run -- verify --area nba --labelled tests/eval/nba/verifier.toml   # trap battery, no DB writes
-cargo run -- run [--area <id>]               # later phase
+cargo run -- verify --area nba --labelled tests/eval/nba/verifier.toml --model cloud:@cf/openai/gpt-oss-120b   # same battery on the cloud backend (ADR 020)
+cargo run -- run [--area <id>] [--dry-run]   # whole pipeline per area + publish (ADR 019); needs Ollama
+cargo run -- kb proposals [--area nba]       # list reports in kb/_proposals/
 ```
 
 ## Module map (src/)
@@ -51,6 +53,9 @@ cargo run -- run [--area <id>]               # later phase
 | dedup.rs | URL normalisation, title tokens, story similarity (ADR 007), entity tier `same_event` (ADR 013) | 3 / 5 |
 | prefilter.rs | deterministic prefilter: age, include/exclude words (ADR 008) | 4 |
 | ollama.rs | `/api/chat` client: JSON Schema `format`, explicit `num_ctx`, `think:false`, retries, timings | 4 |
+| cloud.rs | OpenAI-compatible `/chat/completions` client (Cloudflare Workers AI): inline `json_schema`, `reasoning_effort`, `usage.neurons`, 429/5xx retries (ADR 020) | post-8 |
+| llm.rs | dispatch by `ModelSpec`: local Ollama or cloud, one contract for every caller (ADR 020) | post-8 |
+| envfile.rs | loads `env.local` (git-ignored) for credentials; process environment wins (ADR 020) | post-8 |
 | editor.rs | editor agent: one item per story, batched scoring/routing, validation, daily selection (ADR 008) | 4 |
 | kb.rs | KB cards (strict front matter), `kb/relations.toml` rules, `validate`, alias index (Aho-Corasick), temporal graph + 1–2 hop paths (ADR 010), `Tagger` for story grouping (ADR 013) | 5 |
 | kb_import.rs | `kb import`: JSON records → new cards (never edits existing), shared aliases → ambiguous, report (ADR 011) | 5 |
@@ -60,7 +65,8 @@ cargo run -- run [--area <id>]               # later phase
 | writer.rs (run) | `write`: routed writers, drafts in `output/` (ADR 016) | 6 |
 | verifier.rs | `verify`: Verification A (numbers, quotes, proper nouns, rumour attribution; ADR 017), report, correction loop, `--labelled` trap battery | 7 |
 | verifier_b.rs | Verification B: sentence split, verifier-model verdicts, flag rules (ADR 018); prompt `system_prompts/verifier.md` | 7 |
-| planned | output.rs | 8 |
+| output.rs | `publish`: `verified` drafts → `output/<area>/<date>/ready/` + `INDEX.md` (ADR 019) | 8 |
+| pipeline.rs | `run` helpers: stage results, weekly roster due, summary (ADR 019) | 8 |
 
 ## Repo layout
 `config/` (global.toml, skills/, areas/<id>/{area,sources,glossary}.toml + writers/) ·

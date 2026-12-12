@@ -10,6 +10,12 @@ url = "http://localhost:11434"
 num_ctx = 8192                       # always explicit: Ollama silently truncates otherwise
 keep_alive = "10m"
 
+[cloud]                              # optional, ADR 020; credentials come from env.local (git-ignored)
+base_url = "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1"
+account_id_env = "CLOUDFLARE_ACCOUNT_ID"
+api_key_env = "CLOUDFLARE_API_TOKEN"
+reasoning_effort = "low"        # gpt-oss/qwen3 would spend max_tokens thinking otherwise
+
 [scraping]
 user_agent = "LocalNewsroom/0.1 (internal use)"
 delay_between_requests_ms = 1500     # per domain

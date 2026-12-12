@@ -4,7 +4,8 @@
 
 use crate::config::{Area, Config};
 use crate::facts::FactSheet;
-use crate::ollama::{ChatRequest, Ollama};
+use crate::llm::Llm;
+use crate::ollama::ChatRequest;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -253,9 +254,10 @@ pub fn build_results(
 pub async fn verify_body(
     cfg: &Config,
     area: &Area,
-    ollama: &Ollama,
+    ollama: &Llm,
     body: &str,
     sheet: &FactSheet,
+    model: &crate::config::ModelSpec,
 ) -> Result<Vec<SentenceResult>> {
     let sentences = split_sentences(body);
     if sentences.is_empty() {
@@ -270,7 +272,7 @@ pub async fn verify_body(
         .min(3500);
     let answer = ollama
         .chat_json(&ChatRequest {
-            model: &cfg.global.models.verifier,
+            model,
             system: system.trim(),
             user: &user_prompt(sheet, &sentences),
             schema: &schema(),

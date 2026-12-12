@@ -1,16 +1,21 @@
 //! `newsroom` CLI entry point. Design: docs/PLAN.md. Current status: docs/STATUS.md.
 
+mod cloud;
 mod config;
 mod db;
 mod dedup;
 mod editor;
+mod envfile;
 mod facts;
 mod fetcher;
 mod kb;
 mod kb_import;
 mod kb_rosters;
 mod kfacts;
+mod llm;
 mod ollama;
+mod output;
+mod pipeline;
 mod prefilter;
 mod verifier;
 mod verifier_b;
@@ -77,6 +82,9 @@ enum Command {
         /// Process at most this many stories.
         #[arg(long)]
         limit: Option<usize>,
+        /// Override the facts model (`cloud:<id>` for the remote backend, ADR 020).
+        #[arg(long, value_name = "SPEC")]
+        model: Option<String>,
     },
     /// Generate drafts.
     Write {
@@ -104,6 +112,9 @@ enum Command {
         /// Run the checks on labelled trap drafts (TOML), no DB access.
         #[arg(long)]
         labelled: Option<PathBuf>,
+        /// Override the verifier model (`cloud:<id>` for the remote backend, ADR 020).
+        #[arg(long, value_name = "SPEC")]
+        model: Option<String>,
     },
     /// Knowledge base tools.
     Kb {
@@ -148,6 +159,7 @@ enum KbCommand {
         #[arg(long)]
         area: String,
     },
+    /// List the reports in kb/_proposals/ (newest first) for human review.
     Proposals {
         #[arg(long)]
         area: Option<String>,
@@ -169,6 +181,7 @@ fn main() -> Result<()> {
         .init();
 
     let cli = Cli::parse();
+    envfile::load(&cli.root)?;
     let cfg = Config::load(&cli.root)?;
 
     match cli.command {
@@ -189,7 +202,7 @@ fn main() -> Result<()> {
         Command::Write {
             show_prompt: true, ..
         } => bail!("--show-prompt requires --area and --writer"),
-        Command::Run { .. } => not_yet(8),
+        Command::Run { area, dry_run } => run_pipeline(&cfg, area.as_deref(), dry_run),
         Command::Fetch {
             area,
             dry_run: true,
@@ -206,7 +219,7 @@ fn main() -> Result<()> {
             ..
         } => {
             let area = cfg.area(&area)?;
-            let ollama = ollama::Ollama::new(&cfg.global.ollama)?;
+            let ollama = llm::Llm::new(&cfg.global)?;
             tokio::runtime::Runtime::new()?
                 .block_on(editor::eval_labelled(&cfg, area, &ollama, &file))
         }
@@ -214,7 +227,10 @@ fn main() -> Result<()> {
             labelled: Some(_), ..
         } => bail!("--labelled requires --area"),
         Command::Evaluate { area, limit, .. } => evaluate(&cfg, area.as_deref(), limit),
-        Command::Facts { area, limit } => build_facts(&cfg, area.as_deref(), limit),
+        Command::Facts { area, limit, model } => {
+            let model = parse_model(model.as_deref())?;
+            build_facts(&cfg, area.as_deref(), limit, model.as_ref())
+        }
         Command::Write {
             area,
             writer,
@@ -225,39 +241,36 @@ fn main() -> Result<()> {
             area: Some(area),
             labelled: Some(file),
             no_llm,
+            model,
             ..
         } => {
             let area = cfg.area(&area)?;
+            let model = parse_model(model.as_deref())?;
             let ollama = if no_llm {
                 None
             } else {
-                Some(ollama::Ollama::new(&cfg.global.ollama)?)
+                Some(llm::Llm::new(&cfg.global)?)
             };
             tokio::runtime::Runtime::new()?.block_on(verifier::eval_labelled(
                 &cfg,
                 area,
                 ollama.as_ref(),
                 &file,
+                model.as_ref(),
             ))
         }
         Command::Verify {
             labelled: Some(_), ..
         } => bail!("--labelled requires --area"),
         Command::Verify {
-            area, all, no_llm, ..
+            area,
+            all,
+            no_llm,
+            model,
+            ..
         } => {
-            let db = db::Db::open(&cfg.root.join(DB_PATH))?;
-            let ollama = if no_llm {
-                None
-            } else {
-                Some(ollama::Ollama::new(&cfg.global.ollama)?)
-            };
-            let runtime = tokio::runtime::Runtime::new()?;
-            for area in cfg.selected_areas(area.as_deref())? {
-                println!("# Area {}", area.id());
-                runtime.block_on(verifier::run(&cfg, area, &db, ollama.as_ref(), all))?;
-            }
-            Ok(())
+            let model = parse_model(model.as_deref())?;
+            verify(&cfg, area.as_deref(), all, no_llm, model.as_ref())
         }
         Command::Kb {
             command: KbCommand::Validate { area },
@@ -276,7 +289,17 @@ fn main() -> Result<()> {
         Command::Kb {
             command: KbCommand::CheckRosters { area },
         } => kb_check_rosters(&cfg, &area),
-        Command::Kb { .. } => not_yet(5),
+        Command::Kb {
+            command: KbCommand::Proposals { area },
+        } => kb_proposals(&cfg, area.as_deref()),
+    }
+}
+
+/// `--model`: `cloud:<id>` selects the remote backend, anything else a local Ollama model.
+fn parse_model(spec: Option<&str>) -> Result<Option<config::ModelSpec>> {
+    match spec {
+        Some(s) => Ok(Some(s.parse()?)),
+        None => Ok(None),
     }
 }
 
@@ -419,7 +442,7 @@ fn write_drafts(
     limit: Option<usize>,
 ) -> Result<()> {
     let areas = cfg.selected_areas(area)?;
-    let ollama = ollama::Ollama::new(&cfg.global.ollama)?;
+    let ollama = llm::Llm::new(&cfg.global)?;
     let db = db::Db::open(&cfg.root.join(DB_PATH))?;
     let runtime = tokio::runtime::Runtime::new()?;
     for area in areas {
@@ -431,7 +454,7 @@ fn write_drafts(
 
 fn evaluate(cfg: &Config, area: Option<&str>, limit: Option<usize>) -> Result<()> {
     let areas = cfg.selected_areas(area)?;
-    let ollama = ollama::Ollama::new(&cfg.global.ollama)?;
+    let ollama = llm::Llm::new(&cfg.global)?;
     let mut db = db::Db::open(&cfg.root.join(DB_PATH))?;
     let runtime = tokio::runtime::Runtime::new()?;
     for area in areas {
@@ -441,9 +464,14 @@ fn evaluate(cfg: &Config, area: Option<&str>, limit: Option<usize>) -> Result<()
     Ok(())
 }
 
-fn build_facts(cfg: &Config, area: Option<&str>, limit: Option<usize>) -> Result<()> {
+fn build_facts(
+    cfg: &Config,
+    area: Option<&str>,
+    limit: Option<usize>,
+    model: Option<&config::ModelSpec>,
+) -> Result<()> {
     let areas = cfg.selected_areas(area)?;
-    let ollama = ollama::Ollama::new(&cfg.global.ollama)?;
+    let ollama = llm::Llm::new(&cfg.global)?;
     let http = fetcher::Http::new(&cfg.global.scraping)?;
     let mut db = db::Db::open(&cfg.root.join(DB_PATH))?;
     let runtime = tokio::runtime::Runtime::new()?;
@@ -462,6 +490,7 @@ fn build_facts(cfg: &Config, area: Option<&str>, limit: Option<usize>) -> Result
             &http,
             tagger.as_ref(),
             limit,
+            model,
         ))?;
     }
     Ok(())
@@ -590,6 +619,114 @@ fn kb_search(cfg: &Config, area: Option<&str>, text: &str, date: Option<&str>) -
     Ok(())
 }
 
-fn not_yet(phase: u8) -> Result<()> {
-    bail!("not implemented yet (planned for Phase {phase}, see docs/PLAN.md §10)")
+fn verify(
+    cfg: &Config,
+    area: Option<&str>,
+    all: bool,
+    no_llm: bool,
+    model: Option<&config::ModelSpec>,
+) -> Result<()> {
+    let db = db::Db::open(&cfg.root.join(DB_PATH))?;
+    let ollama = if no_llm {
+        None
+    } else {
+        Some(llm::Llm::new(&cfg.global)?)
+    };
+    let runtime = tokio::runtime::Runtime::new()?;
+    for area in cfg.selected_areas(area)? {
+        println!("# Area {}", area.id());
+        runtime.block_on(verifier::run(cfg, area, &db, ollama.as_ref(), all, model))?;
+    }
+    Ok(())
+}
+
+/// `run`: fetch → evaluate → facts → write → verify → publish (+ weekly roster check), per area (ADR 019).
+fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
+    use pipeline::StageResult;
+    let areas = cfg.selected_areas(area)?;
+    let today = jiff::ZonedDateTime::now().date();
+    let db = db::Db::open(&cfg.root.join(DB_PATH))?;
+    let ollama = llm::Llm::new(&cfg.global)?;
+    let ollama_up = !dry_run && tokio::runtime::Runtime::new()?.block_on(ollama.ping());
+    let mut failed = false;
+    println!(
+        "# newsroom run {today}{}",
+        if dry_run { " (dry run)" } else { "" }
+    );
+    for area in areas {
+        let id = area.id();
+        let roster_due = area.settings.kb.roster_check.is_some()
+            && pipeline::roster_check_due(pipeline::last_roster_report(&cfg.root, id), today);
+        let mut stages = Vec::new();
+        if dry_run {
+            println!(
+                "\n- {id}: would run fetch, evaluate, facts, write, verify, publish{}",
+                if roster_due { ", rosters" } else { "" }
+            );
+        } else {
+            println!("\n# Area {id}");
+            stages.push(StageResult::from("fetch", fetch_store(cfg, Some(id))));
+            let llm: [(&'static str, &dyn Fn() -> Result<()>); 4] = [
+                ("evaluate", &|| evaluate(cfg, Some(id), None)),
+                ("facts", &|| build_facts(cfg, Some(id), None, None)),
+                ("write", &|| write_drafts(cfg, Some(id), None, None)),
+                ("verify", &|| verify(cfg, Some(id), false, false, None)),
+            ];
+            for (name, stage) in llm {
+                stages.push(if ollama_up {
+                    StageResult::from(name, stage())
+                } else {
+                    StageResult::skipped(name, "Ollama not reachable")
+                });
+            }
+            stages.push(StageResult::from(
+                "publish",
+                output::publish(&cfg.root, &db, id).map(|p| {
+                    println!(
+                        "Publish: {} ready, {} needs_review, {} pending, {} stale copies removed.",
+                        p.ready, p.needs_review, p.pending, p.removed
+                    );
+                }),
+            ));
+            if roster_due {
+                stages.push(StageResult::from("rosters", kb_check_rosters(cfg, id)));
+            }
+        }
+        failed |= stages.iter().any(StageResult::failed);
+        let summary = pipeline::render_area_summary(
+            id,
+            &stages,
+            &db.state_counts(id)?,
+            &db.draft_counts(id)?,
+        );
+        println!("\n{summary}");
+    }
+    if failed {
+        bail!("one or more stages failed (see summary above; a re-run resumes the pending work)");
+    }
+    Ok(())
+}
+
+fn kb_proposals(cfg: &Config, area: Option<&str>) -> Result<()> {
+    for area in cfg.selected_areas(area)? {
+        let dir = cfg.root.join("kb/_proposals").join(area.id());
+        let mut files: Vec<_> = std::fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok())
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".md"))
+            .collect();
+        files.sort_by(|a, b| b.cmp(a));
+        println!(
+            "# Area {}: {} report(s) in {}",
+            area.id(),
+            files.len(),
+            dir.display()
+        );
+        for f in files {
+            println!("- {f}");
+        }
+    }
+    Ok(())
 }

@@ -1,0 +1,13 @@
+[Unit]
+Description=Newsroom daily pipeline (fetch → evaluate → facts → write → verify → publish)
+After=network-online.target ollama.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/Escritorio/Proyectos/editoralMultiAgent
+Environment=NEWSROOM_ROOT=%h/Escritorio/Proyectos/editoralMultiAgent
+ExecStart=%h/Escritorio/Proyectos/editoralMultiAgent/target/release/newsroom run
+# A full run with the 26B model takes well over an hour on the P1000.
+TimeoutStartSec=6h
+Nice=10

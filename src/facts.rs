@@ -2,12 +2,13 @@
 //! approved article, tags its KB entities, asks the facts model for a fact sheet (JSON Schema) and checks
 //! it deterministically. Only facts whose evidence is a literal span of the article survive.
 
-use crate::config::{Area, Config, KbSettings};
+use crate::config::{Area, Config, KbSettings, ModelSpec};
 use crate::db::{Approved, Db};
 use crate::fetcher::{self, Http, Item};
 use crate::kb::Tagger;
 use crate::kfacts;
-use crate::ollama::{ChatRequest, Ollama};
+use crate::llm::Llm;
+use crate::ollama::ChatRequest;
 use crate::writer::language_name;
 use anyhow::{Context, Result, bail};
 use jiff::civil::Date;
@@ -524,15 +525,17 @@ fn plausible_date(s: &str, published: Timestamp) -> Option<String> {
 
 // ---------------------------------------------------------------- run
 
+#[allow(clippy::too_many_arguments)]
 /// Builds the fact sheet of every approved article that has none yet (at most `limit` stories).
 pub async fn run(
     cfg: &Config,
     area: &Area,
     db: &mut Db,
-    ollama: &Ollama,
+    ollama: &Llm,
     http: &Http,
     tagger: Option<&Tagger>,
     limit: Option<usize>,
+    model_override: Option<&ModelSpec>,
 ) -> Result<()> {
     let mut todo = db.approved_articles(area.id())?;
     let total = todo.len();
@@ -546,7 +549,7 @@ pub async fn run(
     }
     let system = system_prompt(cfg, area)?;
     let schema = schema();
-    let model = &cfg.global.models.facts;
+    let model = model_override.unwrap_or(&cfg.global.models.facts);
     for a in todo {
         match one(
             area,
@@ -580,13 +583,13 @@ pub async fn run(
 async fn one(
     area: &Area,
     db: &mut Db,
-    ollama: &Ollama,
+    ollama: &Llm,
     http: &Http,
     tagger: Option<&Tagger>,
     kb: &KbSettings,
     system: &str,
     schema: &Value,
-    model: &str,
+    model: &ModelSpec,
     a: &Approved,
 ) -> Result<()> {
     let body = match &a.body {
@@ -663,7 +666,7 @@ async fn one(
     db.save_fact_sheet(
         a.story_id,
         a.id,
-        model,
+        model.model_id(),
         &serde_json::to_string_pretty(&built.sheet)?,
         &serde_json::to_string(&entities)?,
         built.dropped.len(),

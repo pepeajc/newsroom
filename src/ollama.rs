@@ -2,7 +2,7 @@
 //! Every call is non-streaming, sets `num_ctx` explicitly (Ollama silently truncates otherwise),
 //! and constrains the answer with a JSON Schema through `format`.
 
-use crate::config::OllamaSettings;
+use crate::config::{ModelSpec, OllamaSettings};
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -20,7 +20,7 @@ pub struct Ollama {
 
 /// One structured chat request.
 pub struct ChatRequest<'a> {
-    pub model: &'a str,
+    pub model: &'a ModelSpec,
     pub system: &'a str,
     pub user: &'a str,
     pub schema: &'a Value,
@@ -47,6 +47,9 @@ pub struct Timings {
     /// Nanoseconds.
     #[serde(default)]
     pub eval_duration: u64,
+    /// Billed units reported by a cloud provider (Cloudflare neurons). Not part of Ollama's answer.
+    #[serde(skip)]
+    pub neurons: Option<f64>,
 }
 
 impl Timings {
@@ -91,6 +94,19 @@ impl Ollama {
         })
     }
 
+    /// True when the server answers `/api/tags` (used by `run` to skip LLM stages early).
+    pub async fn ping(&self) -> bool {
+        match self
+            .client
+            .get(format!("{}/api/tags", self.url))
+            .send()
+            .await
+        {
+            Ok(r) => r.status().is_success(),
+            Err(_) => false,
+        }
+    }
+
     /// Sends one chat request and parses the content as JSON. Thinking is disabled; models
     /// that reject the `think` flag are retried without it.
     pub async fn chat_json(&self, req: &ChatRequest<'_>) -> Result<ChatResponse> {
@@ -115,7 +131,7 @@ impl Ollama {
 
     async fn chat(&self, req: &ChatRequest<'_>, format: Option<&Value>) -> Result<RawResponse> {
         let mut body = json!({
-            "model": req.model,
+            "model": req.model.model_id(),
             "stream": false,
             "think": false,
             "keep_alive": self.keep_alive,
@@ -212,9 +228,9 @@ mod tests {
         }))
     }
 
-    fn request<'a>(schema: &'a Value) -> ChatRequest<'a> {
+    fn request<'a>(model: &'a ModelSpec, schema: &'a Value) -> ChatRequest<'a> {
         ChatRequest {
-            model: "m",
+            model,
             system: "s",
             user: "u",
             schema,
@@ -237,7 +253,11 @@ mod tests {
             .expect(1)
             .mount(&server)
             .await;
-        let out = client(&server).chat_json(&request(&schema)).await.unwrap();
+        let model = ModelSpec::Local("m".into());
+        let out = client(&server)
+            .chat_json(&request(&model, &schema))
+            .await
+            .unwrap();
         assert_eq!(out.json, json!({"ok": true}));
         assert_eq!(out.timings.seconds(), 2.0);
         assert_eq!(out.timings.tokens_per_second(), 50.0);
@@ -256,8 +276,9 @@ mod tests {
             .mount(&server)
             .await;
         let schema = json!({});
+        let model = ModelSpec::Local("m".into());
         let err = client(&server)
-            .chat_json(&request(&schema))
+            .chat_json(&request(&model, &schema))
             .await
             .unwrap_err();
         assert!(format!("{err:#}").contains("invalid JSON"), "{err:#}");
@@ -272,8 +293,9 @@ mod tests {
             .mount(&server)
             .await;
         let schema = json!({});
+        let model = ModelSpec::Local("m".into());
         let err = client(&server)
-            .chat_json(&request(&schema))
+            .chat_json(&request(&model, &schema))
             .await
             .unwrap_err();
         assert!(format!("{err:#}").contains("model not found"));

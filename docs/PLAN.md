@@ -610,9 +610,9 @@ Step-by-step plan: `docs/notes/phase5-plan.md`.
 - [x] Battery of "trap" drafts (altered stats, player on the wrong team, invented quote, unattributed rumour) the verifier must catch.
 
 ### Phase 8 — Automation and continuous improvement
-- [ ] Full, resumable `run` for all active areas; final summary.
-- [ ] systemd timer with `Persistent=true`. NBA timing: Spanish morning (games end overnight).
-- [ ] `kb proposals` → `kb/_proposals/`.
+- [x] Full, resumable `run` for all active areas; final summary (ADR 019).
+- [x] systemd timer with `Persistent=true`. NBA timing: Spanish morning (games end overnight) (`deploy/systemd/`).
+- [x] `kb proposals` → `kb/_proposals/` (lists reports).
 - [ ] (Optional) Structured game data (box scores) as an extra S source, more reliable than prose for stats.
 - [ ] (Optional) Semantic dedup with local embeddings.
 

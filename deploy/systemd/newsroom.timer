@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the newsroom pipeline every Spanish morning (NBA games end overnight)
+
+[Timer]
+OnCalendar=*-*-* 07:30:00 Europe/Madrid
+# If the machine was off at 07:30, run once when it is back.
+Persistent=true
+
+[Install]
+WantedBy=timers.target
