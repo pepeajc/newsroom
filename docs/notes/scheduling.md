@@ -20,3 +20,8 @@ loginctl enable-linger $USER                    # optional: run even when not lo
   Fetch and publish still run, and the next run resumes the pending work.
 - Exit code is non-zero when any stage failed, so `systemctl --user status newsroom.service` shows `failed`.
 - Output: `output/<area>/<date>/ready/` (verified, publishable) and `INDEX.md` (ready / needs review).
+
+## Dashboard
+`newsroom serve [--port 8787]` serves http://127.0.0.1:8787: timer state, schedule, next run, last run, the stages the
+run executes (with the model of each), article/draft counts, ready drafts and the log tail. Buttons: install the units
+(written with this repo's path), enable/disable the timer, run now, stop. See ADR 021.

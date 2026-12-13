@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Newsroom</title>
+<style>
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#1b1f24; --muted:#6a737d; --line:#e1e4e8; --ok:#1a7f37; --warn:#9a6700; --bad:#cf222e; --accent:#0969da; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0d1117; --card:#161b22; --ink:#e6edf3; --muted:#8b949e; --line:#30363d; --ok:#3fb950; --warn:#d29922; --bad:#f85149; --accent:#58a6ff; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:1000px; margin:0 auto; padding:20px 16px 48px; }
+  header { display:flex; flex-wrap:wrap; gap:8px 16px; align-items:baseline; justify-content:space-between; margin-bottom:16px; }
+  h1 { font-size:22px; margin:0; } h2 { font-size:15px; margin:0 0 10px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  .muted { color:var(--muted); } .small { font-size:13px; }
+  .grid { display:grid; gap:12px; grid-template-columns:repeat(auto-fit, minmax(210px, 1fr)); margin-bottom:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:12px; }
+  .grid .card { margin:0; }
+  .big { font-size:20px; font-weight:600; margin:2px 0; }
+  .dot { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:8px; background:var(--muted); }
+  .ok .dot { background:var(--ok); } .warn .dot { background:var(--warn); } .bad .dot { background:var(--bad); }
+  .ok .big { color:var(--ok); } .warn .big { color:var(--warn); } .bad .big { color:var(--bad); }
+  .actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+  button { font:inherit; padding:6px 14px; border-radius:6px; border:1px solid var(--line); background:var(--card); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  #msg { min-height:1.4em; margin-top:8px; } #msg.err { color:var(--bad); }
+  ol.stages { list-style:none; margin:0; padding:0; counter-reset:s; }
+  ol.stages li { counter-increment:s; display:grid; grid-template-columns:32px 90px 1fr; gap:8px; padding:8px 0; border-top:1px solid var(--line); }
+  ol.stages li:first-child { border-top:0; }
+  ol.stages li::before { content:counter(s); color:var(--muted); font-variant-numeric:tabular-nums; }
+  .name { font-weight:600; } .model { display:inline-block; margin:4px 6px 0 0; padding:0 8px; border:1px solid var(--line); border-radius:10px; font-size:12px; color:var(--muted); }
+  .counts { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 10px; }
+  .chip { padding:1px 10px; border:1px solid var(--line); border-radius:10px; font-size:13px; }
+  ul.files { margin:4px 0 8px; padding-left:20px; } pre { margin:0; max-height:280px; overflow:auto; font-size:12px; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Newsroom</h1>
+    <span class="muted small" id="now"></span>
+  </header>
+
+  <div class="grid" id="summary"></div>
+
+  <section class="card">
+    <h2>Controls</h2>
+    <div class="actions">
+      <button id="b-install">Install timer</button>
+      <button id="b-enable" class="primary">Enable</button>
+      <button id="b-disable">Disable</button>
+      <button id="b-run">Run now</button>
+      <button id="b-stop">Stop run</button>
+    </div>
+    <div id="msg" class="small"></div>
+    <div id="hints" class="small muted"></div>
+  </section>
+
+  <div id="areas"></div>
+
+  <section class="card">
+    <h2>Last log lines</h2>
+    <pre id="log" class="muted"></pre>
+  </section>
+</main>
+<script>
+const TOKEN = "__TOKEN__";
+const $ = (id) => document.getElementById(id);
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
+
+function humanCalendar(cal) {
+  const m = /^\*-\*-\* (\d\d:\d\d):\d\d(?: (.+))?$/.exec(cal || "");
+  return m ? "Every day at " + m[1] + (m[2] ? " (" + m[2] + ")" : "") : (cal || "—");
+}
+
+function card(kind, label, big, small) {
+  const c = el("div", "card " + kind);
+  c.append(el("div", "muted small", label));
+  const b = el("div", "big"); b.append(el("span", "dot"), document.createTextNode(big)); c.append(b);
+  if (small) c.append(el("div", "muted small", small));
+  return c;
+}
+
+function renderSummary(s) {
+  const t = s.systemd.timer, sv = s.systemd.service, box = $("summary");
+  box.replaceChildren();
+  if (!s.systemd.available) {
+    box.append(card("bad", "systemd", "Unavailable", "systemctl --user could not be queried"));
+  } else {
+    const timerKind = !t.installed ? "bad" : (t.active ? "ok" : "warn");
+    const timerText = !t.installed ? "Not installed" : (t.active ? "Active" : "Inactive");
+    box.append(card(timerKind, "Timer", timerText, t.installed ? (t.enabled ? "enabled at login" : "not enabled") : "use “Install timer”"));
+    box.append(card(t.calendar ? "ok" : "", "Schedule", humanCalendar(t.calendar), t.calendar || ""));
+    box.append(card(t.next_run ? "ok" : "", "Next run", t.next_run || "—", t.last_trigger && t.last_trigger !== "n/a" ? "last trigger: " + t.last_trigger : ""));
+    const running = sv.state === "active" || sv.state === "activating";
+    const svKind = running ? "warn" : (sv.state === "failed" ? "bad" : (sv.finished ? "ok" : ""));
+    const svText = running ? "Running…" : (sv.state === "failed" ? "Failed" : (sv.finished ? "Finished" : "No run yet"));
+    box.append(card(svKind, "Last run", svText, running ? "since " + sv.started : (sv.finished ? sv.finished + " (" + (sv.result || "?") + ")" : "")));
+  }
+  box.append(card(s.ollama_up ? "ok" : "bad", "LLM backend", s.ollama_up ? "Reachable" : "Not reachable", s.ollama_up ? "Ollama / cloud ready" : "LLM stages would be skipped"));
+}
+
+function renderControls(s) {
+  const t = s.systemd.timer, sv = s.systemd.service, ok = s.systemd.available;
+  const running = sv.state === "active" || sv.state === "activating";
+  $("b-install").disabled = !ok;
+  $("b-install").textContent = t.installed ? "Reinstall units" : "Install timer";
+  $("b-enable").disabled = !ok || !t.installed || (t.enabled && t.active);
+  $("b-disable").disabled = !ok || !t.installed || !(t.enabled || t.active);
+  $("b-run").disabled = !ok || !sv.installed || running;
+  $("b-stop").disabled = !ok || !running;
+  const hints = [];
+  if (ok && s.systemd.linger === false) hints.push("Linger is off: the timer only fires while you are logged in. Run `loginctl enable-linger $USER` to change that.");
+  if (ok && !t.installed) hints.push("Build first (`cargo build --release`), then install: the units point to target/release/newsroom.");
+  $("hints").replaceChildren(...hints.map((h) => el("div", "", h)));
+}
+
+function renderAreas(s) {
+  const box = $("areas"); box.replaceChildren();
+  for (const a of s.areas) {
+    const c = el("section", "card");
+    c.append(el("h2", "", "Process — " + a.name + " (" + a.id + ")"));
+    c.append(el("div", "muted small", "Runs these stages in order. Up to " + a.max_stories_per_day + " stories are approved per day; only verified drafts are published."));
+    const ol = el("ol", "stages");
+    for (const st of a.stages) {
+      const li = el("li");
+      li.append(el("span", "name", st.name));
+      const d = el("div"); d.append(el("div", "", st.what));
+      for (const m of st.models) d.append(el("span", "model", m));
+      if (st.name === "rosters") d.append(el("div", "muted small", a.roster_due ? "Due on the next run." : "Not due (last report " + (a.roster_last_report || "never") + ")."));
+      li.append(d); ol.append(li);
+    }
+    c.append(ol);
+    c.append(el("h2", "", "State"));
+    const chips = (title, rows) => { c.append(el("div", "muted small", title)); const d = el("div", "counts"); if (!rows.length) d.append(el("span", "chip", "none")); for (const [k, n] of rows) d.append(el("span", "chip", k + " " + n)); c.append(d); };
+    chips("Articles", a.articles); chips("Drafts", a.drafts);
+    c.append(el("div", "muted small", "Ready to publish (newest days)"));
+    if (!a.ready.length) c.append(el("div", "small", "nothing yet"));
+    for (const day of a.ready) {
+      c.append(el("div", "name small", day.day));
+      const ul = el("ul", "files small");
+      for (const f of day.files) ul.append(el("li", "", f.title || f.name));
+      c.append(ul);
+    }
+    box.append(c);
+  }
+}
+
+async function refresh() {
+  try {
+    const s = await (await fetch("/api/status")).json();
+    $("now").textContent = s.now;
+    renderSummary(s); renderControls(s); renderAreas(s);
+    $("log").textContent = s.log_tail.length ? s.log_tail.join("\n") : "(no log yet)";
+  } catch (e) { $("now").textContent = "dashboard not reachable"; }
+}
+
+async function act(action, confirmText) {
+  if (confirmText && !confirm(confirmText)) return;
+  const msg = $("msg"); msg.className = "small"; msg.textContent = "Working…";
+  try {
+    const r = await (await fetch("/api/action", { method: "POST", headers: { "Content-Type": "application/json", "X-Newsroom-Token": TOKEN }, body: JSON.stringify({ action }) })).json();
+    msg.className = "small" + (r.ok ? "" : " err"); msg.textContent = r.message;
+  } catch (e) { msg.className = "small err"; msg.textContent = "Request failed"; }
+  refresh();
+}
+$("b-install").onclick = () => act("install");
+$("b-enable").onclick = () => act("enable");
+$("b-disable").onclick = () => act("disable", "Disable the daily timer? Nothing will run automatically until you enable it again.");
+$("b-run").onclick = () => act("run-now", "Start a full run now? With the local 26B model it takes more than an hour.");
+$("b-stop").onclick = () => act("stop", "Stop the run in progress? Pending work is resumed on the next run.");
+refresh(); setInterval(refresh, 10000);
+</script>
+</body>
+</html>

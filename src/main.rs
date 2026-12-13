@@ -17,6 +17,8 @@ mod ollama;
 mod output;
 mod pipeline;
 mod prefilter;
+mod serve;
+mod sysd;
 mod verifier;
 mod verifier_b;
 mod writer;
@@ -116,6 +118,12 @@ enum Command {
         #[arg(long, value_name = "SPEC")]
         model: Option<String>,
     },
+    /// Local dashboard: timer status, schedule, pipeline, last run; install/enable/run controls (ADR 021).
+    Serve {
+        /// Port on 127.0.0.1.
+        #[arg(long, default_value_t = 8787)]
+        port: u16,
+    },
     /// Knowledge base tools.
     Kb {
         #[command(subcommand)]
@@ -202,6 +210,7 @@ fn main() -> Result<()> {
         Command::Write {
             show_prompt: true, ..
         } => bail!("--show-prompt requires --area and --writer"),
+        Command::Serve { port } => tokio::runtime::Runtime::new()?.block_on(serve::run(&cfg, port)),
         Command::Run { area, dry_run } => run_pipeline(&cfg, area.as_deref(), dry_run),
         Command::Fetch {
             area,
@@ -376,7 +385,7 @@ fn fetch_dry_run(cfg: &Config, area: Option<&str>, bodies: usize, full: bool) ->
 }
 
 /// Database file, relative to the repo root (git-ignored).
-const DB_PATH: &str = "data/news.db";
+pub(crate) const DB_PATH: &str = "data/news.db";
 
 fn fetch_store(cfg: &Config, area: Option<&str>) -> Result<()> {
     let areas = cfg.selected_areas(area)?;

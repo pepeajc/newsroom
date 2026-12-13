@@ -39,6 +39,7 @@ cargo run -- verify --area nba --no-llm      # deterministic checks only, nothin
 cargo run -- verify --area nba --labelled tests/eval/nba/verifier.toml   # trap battery, no DB writes
 cargo run -- verify --area nba --labelled tests/eval/nba/verifier.toml --model cloud:@cf/openai/gpt-oss-120b   # same battery on the cloud backend (ADR 020)
 cargo run -- run [--area <id>] [--dry-run]   # whole pipeline per area + publish (ADR 019); needs Ollama
+cargo run -- serve [--port 8787]             # local dashboard: timer status, schedule, pipeline, controls (ADR 021)
 cargo run -- kb proposals [--area nba]       # list reports in kb/_proposals/
 ```
 
@@ -66,6 +67,8 @@ cargo run -- kb proposals [--area nba]       # list reports in kb/_proposals/
 | verifier.rs | `verify`: Verification A (numbers, quotes, proper nouns, rumour attribution; ADR 017), report, correction loop, `--labelled` trap battery | 7 |
 | verifier_b.rs | Verification B: sentence split, verifier-model verdicts, flag rules (ADR 018); prompt `system_prompts/verifier.md` | 7 |
 | output.rs | `publish`: `verified` drafts → `output/<area>/<date>/ready/` + `INDEX.md` (ADR 019) | 8 |
+| serve.rs + web/index.html | `serve`: loopback dashboard (status, schedule, pipeline, install/enable/run actions; ADR 021) | 8 |
+| sysd.rs | `systemctl --user` wrapper: parse state, fixed actions, render unit files (ADR 021) | 8 |
 | pipeline.rs | `run` helpers: stage results, weekly roster due, summary (ADR 019) | 8 |
 
 ## Repo layout
