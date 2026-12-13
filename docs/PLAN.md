@@ -144,7 +144,7 @@ editoralMultiAgent/                 # repo root = crate root (crate/binary: `new
 ├── output/                         # drafts (not versioned)
 ├── tests/fixtures/                 # sample RSS/HTML/articles + recorded Ollama responses
 └── src/
-    ├── main.rs                     # CLI (clap): run | fetch | evaluate | write | verify | kb | config  [--area]
+    ├── main.rs                     # CLI (clap): run | serve | fetch | evaluate | facts | write | verify | kb | config  [--area]
     ├── config.rs                   # load + validate global and areas
     ├── models.rs
     ├── db.rs                       # SQLite (rusqlite) + migrations
@@ -411,7 +411,7 @@ Hand-writing ~30 teams and ~450 players is not viable. Plan:
 - `kb validate`: unique ids, existing relation targets, aliases duplicated across cards, overlapping validity (a player on two teams at once).
 - `kb search "<text>"`: shows detected entities and relations (debugging).
 - `kb check-rosters --area <id>`: reads each team card's `roster_url` (where the names are: `[kb.roster_check]` in `area.toml`), compares with the cards and writes `_proposals/<area>/rosters-<date>.md` (trades, missing cards, people no longer listed). Compare-only (ADRs 009, 012); weekly inside `run` in Phase 8.
-- `kb proposals`: from fact sheets, generates suggestions (trades, new facts, frequent entities without a card). **Never** edits cards automatically.
+- `kb proposals`: lists the reports in `kb/_proposals/<area>/` (import and roster reports), newest first. Generating suggestions from fact sheets (new facts, frequent entities without a card) is not built. **Never** edits cards automatically.
 
 ---
 
@@ -615,6 +615,7 @@ Step-by-step plan: `docs/notes/phase5-plan.md`.
 - [x] `kb proposals` → `kb/_proposals/` (lists reports).
 - [ ] (Optional) Structured game data (box scores) as an extra S source, more reliable than prose for stats.
 - [ ] (Optional) Semantic dedup with local embeddings.
+- [x] Local dashboard `serve` (timer state, schedule, pipeline, controls; ADR 021) and optional cloud backend (ADR 020), added after the original Phase 8 list.
 
 ### Phase 9 — Second area
 - [ ] Create a second area from `_template/` following `docs/notes/new-area.md`; refine the template and guide with what was learned.

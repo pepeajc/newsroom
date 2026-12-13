@@ -1,14 +1,14 @@
 # Status
 
-_Last updated: 2026-12-11_
+_Last updated: 2026-12-13_
 
 ## Current phase
 **Phases 0–5: DONE** (Phase 5 = NBA knowledge base, steps 1–9 of `docs/notes/phase5-plan.md`; ADRs 009–013,
 `src/kb.rs`, `src/kb_import.rs`, `src/kb_rosters.rs`; 30 team + 30 coach + 525 player cards in `kb/nba/`).
-Phase 6 (facts and writers): steps 1–4 done (`docs/notes/phase6-plan.md`, ADRs 014–016); first live run done (4 drafts in `output/nba/2026-12-10/`, unverified). Phase 6 closed. **Phase 7 (verifier): DONE** (`docs/notes/phase7-plan.md`, ADRs 017–018). **Phase 8 (automation): steps done** — `run`, `output.rs`, systemd timer, `kb proposals` (ADR 019); optional items and verifier headline strictness still open.
+Phase 6 (facts and writers): steps 1–4 done (`docs/notes/phase6-plan.md`, ADRs 014–016); first live run done (4 drafts in `output/nba/2026-12-10/`, unverified). Phase 6 closed. **Phase 7 (verifier): DONE** (`docs/notes/phase7-plan.md`, ADRs 017–018). **Phase 8 (automation): DONE** except the optional items — `run`, `output.rs`, systemd timer, `kb proposals` (ADR 019), local dashboard `serve` (ADR 021). Post-8: optional cloud backend (ADR 020). First live `run` done on 2026-12-12; the timer is **not installed yet**.
 
 ## Done
-- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–016.
+- Plan v3 in `docs/PLAN.md` (v1 archived in `docs/archive/plan-v1-es.md`). ADRs 001–021.
 - GPU + Ollama ready: kernel 7.0.0-44, NVIDIA 580.196.07, Ollama 0.40.21 detects the P1000 via cuda_v12
   (see `docs/notes/ollama.md`).
 - Phase 0 benchmark (`docs/notes/benchmarks.md`, harness `scripts/bench/bench.py`): models chosen in ADR 005 —
@@ -74,14 +74,32 @@ Phase 6 (facts and writers): steps 1–4 done (`docs/notes/phase6-plan.md`, ADRs
   four real benchmark drafts the cloud verifier caught **0/6** known errors against 3/6 for the local model
   — bigger models are more permissive, so the verifier stays local and recall is a prompt problem. Defaults
   unchanged; `[cloud]` is opt-in capability.
+- Phase 8 (ADR 019): `run [--area] [--dry-run]` (`src/pipeline.rs`): fetch → evaluate → facts → write → verify → publish per
+  area + weekly roster check; resumable through the DB states, failure isolation per stage/area, non-zero exit if a stage
+  failed, LLM stages skipped when the backend does not answer. `src/output.rs`: only `verified` drafts are copied to
+  `output/<area>/<date>/ready/` (+ `INDEX.md`). `kb proposals` lists reports. Units in `deploy/systemd/` (07:30
+  Europe/Madrid, `Persistent=true`), guide in `docs/notes/scheduling.md`.
+- First live `run --area nba` (2026-12-12): all stages ok; 59 stories evaluated, 5 approved, 5 drafts all `verified`
+  (verify 59–306 s each); totals 8 ready + 1 `needs_review`. Details in `docs/notes/first-live-run.md`.
+- ADR 013 amendment: a single-candidate team nickname ("Spurs") counts when the headline names another team
+  unambiguously. Replay on 333 titles: 29 headlines gain the right second team, no wrong tag.
+- Dashboard (ADR 021): `serve [--port 8787]` — timer installed/active, schedule, next/last run, stages with models, counts,
+  ready drafts, journal tail; Install/Enable/Disable/Run now/Stop. Loopback only, Host + Origin + token checks.
 - 132 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
 - Agent instructions work in Claude Code and opencode: `AGENTS.md` canonical, `CLAUDE.md` = `@AGENTS.md`, `.opencode/commands/` symlinks (ADR 004).
 
 ## Next step
-1. Phase 6 step 4 (skills) closed: stats table only with ≥3 comparable numbers, no invented reactions/importance, headline limited to the sheet, personas bound to the sheet; elided evidence accepted when every fragment is literal (ADR 014 amendment); nicknames added to 14 key player cards in `kb/nba/` (local only; e.g. Wemby, Giannis, SGA, KAT, Steph Curry, LeBron, KD).
-2. Phase 6 follow-ups from ADR 005 are done: `subject`/`team`/`scope` are in the fact schema and prompt; word ranges were lowered (commit 4e3c0a1) and the 4 live drafts fall inside them (198–364 words). Re-check lengths on the next live run.
-3. Phase 7 done: `verify --area nba` = Verification A (deterministic, ADR 017) + B (sentence verdicts with qwen3.5:4b, ADR 018), writer retry with the concrete problems (`writer_retries`), `verified`/`needs_review` + attempts + report in `drafts`, front matter updated, `<draft>.report.md` attached. Trap battery `verify --labelled tests/eval/nba/verifier.toml`: 8/8 traps, 0/2 false alarms. First live run: 3 drafts `verified` (all after 1 retry), 1 `needs_review` (market: the verifier keeps flagging headline/lead sentences that interpret the sheet).
-4. First live `run --area nba` (2026-12-12): all stages ok, 5 drafts verified (8 ready, 1 needs_review in total). It showed two stories about the same final never grouped (ambiguous `Spurs`): fixed with a team-nickname rule (ADR 013 amendment; takes effect on newly fetched items, existing stories are not merged). Dashboard: `newsroom serve` (ADR 021). Phase 8 done except optionals: `run [--dry-run]` (fetch → evaluate → facts → write → verify → publish + weekly roster check), `output.rs` (`ready/` + `INDEX.md`, only `verified`), `deploy/systemd/` timer (`docs/notes/scheduling.md`), `kb proposals`. Not yet run live end to end. Open: verifier strictness on headlines/leads (consider a writer rule "headline = factual_headline wording") and the ensemble idea from ADR 005.
+1. **Install the timer** (user): `./target/release/newsroom serve` → Install timer → Enable (units need
+   `target/release/newsroom`, so `cargo build --release` after code changes); `loginctl enable-linger $USER` to run
+   without a session. Watch 2–3 mornings (`journalctl --user -u newsroom.service`, the dashboard) before changing more.
+2. **Verifier strictness on headlines/leads**: the only `needs_review` (market) comes from sentences that interpret the
+   sheet. Try a writer rule "headline = `factual_headline` wording", measure with the trap battery + real drafts; the
+   ensemble idea (ADR 005) and a better verifier prompt (cloud note: bigger models were *less* strict) come after.
+3. **Back up the KB** (`kb/nba/`, local only, ADR 011) to a private repo or disk.
+4. Cloud for `facts` (ADR 020 / `docs/notes/cloud.md`), only if the ADR 005 fact-sheet caps hurt in real use.
+5. Optional Phase 8 items (box scores as S source, semantic dedup), then Phase 9 (second area, `docs/notes/new-area.md`).
+6. Known limits: stories already created are never merged with each other (ADR 013); title-case headlines skip the new
+   nickname rule; re-check draft word ranges on live runs.
 
 ## Blockers / open questions
 - Area KB data (`kb/nba/`, `kb/_proposals/nba/`) is local only (git-ignored, ADR 011); back it up / move it to a
