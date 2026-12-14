@@ -597,11 +597,11 @@ Each phase ends with: green tests, updated `docs/STATUS.md`, an ADR if decisions
 - [x] Cross-language story merge by shared KB entities: second tier after title tokens (ADR 013).
 Step-by-step plan: `docs/notes/phase5-plan.md`.
 
-### Phase 6 — Facts and Writers
+### Phase 6 — Facts and Writers — DONE (ADRs 014–016, `docs/notes/phase6-plan.md`)
 - [x] Facts agent with JSON Schema, translation and evidence checks (ADR 014; `facts --area <id>`).
 - [x] K-fact injection within budget.
-- [ ] NBA writers (recap, analyst, market, explainer) and skills (game recap, stats table, attribution, absolute dates).
-- [ ] `.md` output with front matter; model-grouped execution.
+- [x] NBA writers (recap, analyst, market, explainer) and skills (game recap, stats table, attribution, absolute dates).
+- [x] `.md` output with front matter; model-grouped execution.
 
 ### Phase 7 — Verifier — DONE (ADRs 017–018, `docs/notes/phase7-plan.md`)
 - [x] Deterministic checks (normalised numbers, scores, dates, original/translated quotes, proper nouns, rumour attribution).
@@ -651,6 +651,11 @@ Default to the mid-size model; move up only where the work is design-heavy, down
 | `docs/STATUS.md` | Current phase, done, concrete next step, blockers | End of every session (`/wrap-up`) |
 | `docs/decisions/NNN-*.md` | Decision, alternatives, rationale (≤ 20 lines) | Every non-trivial decision |
 | `docs/notes/*.md` | Known issues, Ollama tricks, per-source quirks, benchmarks, new-area guide | Something non-obvious is discovered |
+| `docs/README.md` | Index of every document; `scripts/check_docs.py` enforces it and the ADR numbering (ADR 022) | Adding or renaming a document |
+| `README.md` | Human on-ramp: requirements, pipeline commands, dashboard, scheduling | Launch flow or user-facing commands change |
+| `docs/notes/history.md` | Done log of finished phases (STATUS keeps only the recent ones) | A phase closes |
+| `scripts/check.sh` | tests + clippy + config + docs, also the `pre-push` hook (ADR 022) | Checks change |
 | Agent-private memory | User preferences and personal context (not shared between tools — anything project-relevant goes in the repo) | As they come up |
 
 Rule: if it took effort to discover and cannot be inferred from the code, write it down in `docs/notes/`.
+`scripts/check.sh` must be green before a commit.

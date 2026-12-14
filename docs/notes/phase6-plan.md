@@ -1,5 +1,8 @@
 # Phase 6 — Facts and Writers: step-by-step plan
 
+> **Status: CLOSED** (steps 1–5 done, 2026-12-12; ADRs 014–016). The "done so far" line at the bottom is
+> historical; see `docs/STATUS.md` for the current state.
+
 Goal: from an approved story, a verified fact sheet, then Spanish drafts from it (PLAN §1 steps 5–8, §6).
 Core rule: the writer sees only the fact sheet (S = article text, K = KB cards).
 

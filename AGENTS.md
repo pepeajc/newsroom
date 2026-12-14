@@ -1,38 +1,38 @@
 # newsroom — local multi-agent newsroom (Rust + Ollama)
 
-Daily pipeline: fetch NBA news (RSS/HTML) → dedup → editor agent scores/routes → facts agent builds a
-verified fact sheet → specialised writers draft in Spanish → verifier checks every claim. Multi-area by config.
+Daily pipeline: fetch NBA news (RSS/HTML) → dedup → editor agent scores/routes → facts agent builds a verified
+fact sheet → specialised writers draft in Spanish → verifier checks every claim. Multi-area by config.
 **Core rule: zero invention.** Drafts may only use the extracted text (S) and our KB cards (K).
 
 ## Read first
 - `docs/STATUS.md` — current phase and the next concrete step. **Start here.**
 - `docs/PLAN.md` — full design (source of truth). Jump to the § you need; don't read it all.
-- `docs/decisions/` — ADRs (why things are the way they are). `docs/notes/` — gotchas, benchmarks, guides.
+- `docs/decisions/` — ADRs (why). `docs/notes/` — gotchas, benchmarks, guides. `docs/README.md` indexes all docs.
 
 ## Conventions
 - Everything in the repo is **English** (code, docs, config keys, prompts, KB, commits). Chat with the user is Spanish. Drafts are written in the area's `output_language` (es).
 - The code must not know about specific areas (no "nba" in src/). Areas live in `config/areas/<id>/` + `kb/<id>/`.
 - Config structs use `serde(deny_unknown_fields)`; add validation in `config.rs` for any new cross-file rule.
 - Deterministic first, LLM second. Every LLM structured output uses a JSON Schema via Ollama `format`.
-- Each phase ends with: `cargo test` + `cargo clippy --all-targets` clean, `docs/STATUS.md` updated, ADR if a decision was made, commit.
+- Each phase ends with `scripts/check.sh` green, `docs/STATUS.md` updated, an ADR if a decision was made, and a commit.
 
 ## Commands
 Rust lives in `~/.cargo/bin` (run `. "$HOME/.cargo/env"` if `cargo` is not on PATH).
 ```
+scripts/check.sh                             # tests + clippy + config check + docs; also the pre-push hook
 cargo test                                   # unit tests (use real config/ + temp copies)
 cargo clippy --all-targets
 cargo run -- config check                    # validate config/, print summary
-cargo run -- write --area nba --writer recap --show-prompt   # inspect an assembled prompt
 cargo run -- fetch --area nba [--dry-run --bodies 2 [--full-body]]   # store new items in data/news.db / live listings + bodies
 cargo run -- evaluate --area nba --limit 10  # prefilter + editor (needs Ollama); `--labelled tests/eval/nba/editor.toml` = quality check, no DB writes
 cargo run -- kb validate --area nba          # check KB cards; `kb search --area nba "<text>" [--date D]` = entities + relations
 python3 scripts/kb/nba_players.py            # NBA.com rosters + Wikidata → data/kb-import/nba-players-<date>.json
 cargo run -- kb import --area nba <file.json> [--dry-run]   # create new cards only; report in kb/_proposals/
-cargo run -- kb check-rosters --area nba     # compare cards with NBA.com team pages; `kb proposals` lists the reports
+cargo run -- kb check-rosters --area nba     # compare cards with NBA.com team pages; `kb proposals` lists reports
+scripts/kb/backup.sh [dest]                  # dated tarball of kb/ (local only); reviewed reports go to _proposals/<area>/done/
 cargo run -- facts --area nba --limit 1      # body + fact sheet for approved stories (needs Ollama, ~5 min each)
 cargo run -- write --area nba [--writer recap] [--limit 1]   # drafts for stories with a fact sheet
-cargo run -- verify --area nba [--all]       # A + B on pending drafts, retry writer, store verified/needs_review (needs Ollama)
-cargo run -- verify --area nba --no-llm      # deterministic checks only, nothing stored
+cargo run -- verify --area nba [--all] [--no-llm]   # A + B on pending drafts (--no-llm: deterministic only, nothing stored)
 cargo run -- verify --area nba --labelled tests/eval/nba/verifier.toml [--model cloud:<id>]   # trap battery, no DB writes (ADR 020)
 cargo run -- run [--area <id>] [--dry-run]   # whole pipeline per area + publish (ADR 019); needs Ollama
 cargo run -- serve [--port 8787]             # local dashboard: timer status, schedule, pipeline, controls (ADR 021)
@@ -67,14 +67,14 @@ cargo run -- serve [--port 8787]             # local dashboard: timer status, sc
 | pipeline.rs | `run` helpers: stage results, weekly roster due, summary (ADR 019) | 8 |
 
 ## Repo layout
-`config/` (global.toml, skills/, areas/<id>/{area,sources,glossary}.toml + writers/) ·
-`kb/` (cards, relations.toml) · `system_prompts/` (faithfulness_rules.md, …) · `tests/fixtures/` ·
+`config/` (global.toml, skills/, areas/<id>/{area,sources,glossary}.toml + writers/) · `kb/` (cards, relations.toml) ·
+`system_prompts/` (faithfulness_rules.md, …) · `tests/fixtures/` · `scripts/` (checks, bench, kb helpers) ·
 `data/`, `output/` and the area KB data (`kb/<area>/`, `kb/_proposals/<area>/`) are git-ignored (local only).
 
 ## Agent tooling (Claude Code + opencode)
-This file is the single source of agent instructions. `CLAUDE.md` only imports it (`@AGENTS.md`); opencode reads it directly.
-Custom commands live in `.claude/commands/`; `.opencode/commands/` holds symlinks to them. Never fork content between tools:
-edit the canonical file, add a symlink for new commands. Keep instructions tool-agnostic (no tool-specific syntax).
+This file is the single source of agent instructions (`CLAUDE.md` only imports it; opencode reads it directly).
+Custom commands live in `.claude/commands/` and `.opencode/commands/` symlinks them: never fork content between
+tools, edit the canonical file. Keep instructions tool-agnostic.
 
 ## End of session
-Run `/wrap-up` (both tools) to update STATUS.md, add ADRs/notes and propose a commit.
+Run `/wrap-up` (both tools) to update STATUS.md and PLAN §10, add ADRs/notes and propose a commit.

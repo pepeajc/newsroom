@@ -1,5 +1,8 @@
 # Phase 5 plan — NBA knowledge base
 
+> **Status: CLOSED** (Phase 5 done, 2026-12-08; ADRs 009–013). Kept as the historical step-by-step plan;
+> the current state lives in `docs/STATUS.md`.
+
 Agreed with the user on 2026-12-07. Design: `docs/PLAN.md` §5. Data sources: **ADR 009**; card format and
 matching: **ADR 010**. Progress: steps 1–7 done (2026-12-08).
 

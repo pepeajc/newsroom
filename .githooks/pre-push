@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+# Same checks as /wrap-up, before anything leaves the machine. Skip once with `git push --no-verify`.
+# Installed with: git config core.hooksPath .githooks
+exec "$(git rev-parse --show-toplevel)/scripts/check.sh"

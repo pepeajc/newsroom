@@ -9,6 +9,7 @@ env.local
 *.local
 .claude/settings.local.json
 filestructure.txt
+.playwright-mcp/
 # Area KB data (cards, proposals) stays local; it may go to a private repo later (ADR 011)
 /kb/*/
 !/kb/common/

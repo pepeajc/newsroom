@@ -1,0 +1,66 @@
+# Documentation map
+
+Everything under `docs/` is in English, like the rest of the repo (ADR 003). This page is the index: if you
+add a document, add a line here. `scripts/check_docs.py` fails when a file under `docs/` (outside `archive/`)
+is not linked from this page, so nothing gets lost.
+
+Start with [`STATUS.md`](STATUS.md) (current phase and next step). The design source of truth is
+[`PLAN.md`](PLAN.md); the rules for agents are in [`../AGENTS.md`](../AGENTS.md).
+
+## Decisions (ADRs)
+
+One file per non-trivial decision: context, decision, alternatives, consequences. `000-template.md` is the
+template for the next one.
+
+| ADR | Decision |
+|---|---|
+| [001](decisions/001-strict-grounding-fact-sheet.md) | Strict grounding via a verified fact sheet |
+| [002](decisions/002-multi-area-by-configuration.md) | Multi-area by configuration |
+| [003](decisions/003-english-repo-spanish-output.md) | English repo, Spanish output |
+| [004](decisions/004-agent-instructions-for-claude-code-and-opencode.md) | Agent instructions shared by Claude Code and opencode |
+| [005](decisions/005-models-and-fact-sheet-rules.md) | Models per role and fact-sheet/verifier rules from the Phase 0 benchmark |
+| [006](decisions/006-fetcher-design.md) | Fetcher design: own body extraction, jiff, robots policy |
+| [007](decisions/007-persistence-and-dedup.md) | Persistence and dedup: URL key, title-token story grouping |
+| [008](decisions/008-prefilter-and-editor.md) | Prefilter and editor agent |
+| [009](decisions/009-kb-data-sources.md) | KB data sources (import and roster validation) |
+| [010](decisions/010-kb-cards-and-matching.md) | KB card format, entity matching and temporal graph |
+| [011](decisions/011-player-import.md) | Player import: NBA.com rosters + Wikidata, `kb import` contract |
+| [012](decisions/012-roster-check.md) | Roster check (`kb check-rosters`) |
+| [013](decisions/013-entity-story-grouping.md) | Story grouping by KB entities and mutually confirming ambiguous terms |
+| [014](decisions/014-facts-agent.md) | Facts agent: checks in code, nothing the model says is trusted |
+| [015](decisions/015-k-facts.md) | K facts: KB knowledge injected as deterministic facts |
+| [016](decisions/016-writers-run.md) | `write`: routed writers, compact sheet view, drafts with front matter |
+| [017](decisions/017-verification-a.md) | Verification A: deterministic draft checks |
+| [018](decisions/018-verification-b-and-correction.md) | Verification B, correction loop and trap battery |
+| [019](decisions/019-run-output-scheduling.md) | `run`, publishable output and scheduling |
+| [020](decisions/020-cloud-provider.md) | Optional cloud backend (OpenAI-compatible), local stays the default |
+| [021](decisions/021-dashboard.md) | Local dashboard (`serve`) |
+| [022](decisions/022-documentation-upkeep.md) | Documentation upkeep: index, drift checks, KB backup |
+| [000](decisions/000-template.md) | Template for the next ADR |
+
+## Notes
+
+Working knowledge that is not obvious from the code: measurements, gotchas, guides and the step-by-step
+plans of finished phases (kept for history).
+
+| Note | What it covers |
+|---|---|
+| [benchmarks.md](notes/benchmarks.md) | Phase 0 model benchmark: candidates, tokens/s, JSON validity, decisions |
+| [cloud.md](notes/cloud.md) | Cloudflare Workers AI backend: setup, cost, verifier comparison |
+| [dev-environment.md](notes/dev-environment.md) | Machine, GPU, toolchain |
+| [editor-eval.md](notes/editor-eval.md) | Labelled set and accuracy of the editor model |
+| [first-live-run.md](notes/first-live-run.md) | What the first full `run` (2026-12-12) showed |
+| [history.md](notes/history.md) | Done log of phases 0–8 (moved out of STATUS) |
+| [kb-maintenance.md](notes/kb-maintenance.md) | KB backup, proposal review and roster-check cadence |
+| [new-area.md](notes/new-area.md) | How to add an area from `_template/` |
+| [ollama.md](notes/ollama.md) | Ollama install, GPU detection, model handling |
+| [phase5-plan.md](notes/phase5-plan.md) | Phase 5 (KB) step-by-step plan — CLOSED |
+| [phase6-plan.md](notes/phase6-plan.md) | Phase 6 (facts + writers) step-by-step plan — CLOSED |
+| [phase7-plan.md](notes/phase7-plan.md) | Phase 7 (verifier) step-by-step plan — CLOSED |
+| [scheduling.md](notes/scheduling.md) | systemd timer, first install, dashboard |
+| [sources-nba.md](notes/sources-nba.md) | NBA source survey: accepted and rejected, with reasons |
+
+## Archive
+
+Superseded documents, kept frozen: [`archive/plan-v1-es.md`](archive/plan-v1-es.md) (v1 of the plan, Spanish)
+and [`archive/filestructure-2026-12-06.txt`](archive/filestructure-2026-12-06.txt) (old tree snapshot).

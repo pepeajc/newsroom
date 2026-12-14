@@ -1,5 +1,7 @@
 # Phase 7 — Verifier: step-by-step plan
 
+> **Status: CLOSED** (2026-12-12; ADRs 017–018). See `docs/STATUS.md` for the current state.
+
 Goal: no draft leaves as `verified` unless every claim is backed by its fact sheet (PLAN §6, ADR 005, ADR 017).
 
 1. **Verification A** (DONE, ADR 017): `src/verifier.rs`, `verify --area <id> [--all]`. Numbers, quoted text, proper
