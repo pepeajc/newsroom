@@ -122,10 +122,12 @@ compared against public sources (`kb check-rosters`), never edited by the agents
 cargo run -- kb validate --area nba
 cargo run -- kb search --area nba "Wembanyama Spurs"
 cargo run -- kb proposals                           # list the compare-only reports
-scripts/kb/backup.sh                                # dated tarball of kb/ → ~/backups/
+scripts/kb/backup.sh                                # dated tarball of kb/ → ~/backups/ (newest 8 kept)
 ```
 
-Area KB data is **local only** (git-ignored, ADR 011): a fresh clone has no cards, so back it up. Reviewed
+Area KB data is **local only** (git-ignored, ADR 011): a fresh clone has no cards, so back it up — the
+`newsroom-kb-backup.timer` user timer does this weekly (install it with `deploy/systemd/newsroom-kb-backup.*`,
+ADR 023). Reviewed
 proposals are moved to `kb/_proposals/<area>/done/`; details in
 [`docs/notes/kb-maintenance.md`](docs/notes/kb-maintenance.md).
 

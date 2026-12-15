@@ -36,6 +36,7 @@ template for the next one.
 | [020](decisions/020-cloud-provider.md) | Optional cloud backend (OpenAI-compatible), local stays the default |
 | [021](decisions/021-dashboard.md) | Local dashboard (`serve`) |
 | [022](decisions/022-documentation-upkeep.md) | Documentation upkeep: index, drift checks, KB backup |
+| [023](decisions/023-scheduled-kb-backup.md) | Scheduled local KB backup with rotation |
 | [000](decisions/000-template.md) | Template for the next ADR |
 
 ## Notes

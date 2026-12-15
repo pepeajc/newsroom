@@ -7,13 +7,18 @@ edit `WorkingDirectory`/`ExecStart` if it moves).
 cargo build --release
 mkdir -p ~/.config/systemd/user
 cp deploy/systemd/newsroom.{service,timer} ~/.config/systemd/user/
+cp deploy/systemd/newsroom-kb-backup.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload
-systemctl --user enable --now newsroom.timer
-systemctl --user list-timers newsroom.timer     # next run
+systemctl --user enable --now newsroom.timer newsroom-kb-backup.timer
+systemctl --user list-timers                   # next runs
 systemctl --user start newsroom.service         # run now
 journalctl --user -u newsroom.service -e        # summary of the last run
 loginctl enable-linger $USER                    # optional: run even when not logged in
 ```
+
+`newsroom-kb-backup.timer` is independent of the pipeline: it backs up `kb/` every Sunday at 09:00 Europe/Madrid
+into `~/backups/` (persistent, newest 8 tarballs kept, ADR 023). See `docs/notes/kb-maintenance.md` for rotation and
+destination options.
 
 - `Persistent=true`: a run missed while the machine was off happens at the next boot.
 - `Ollama` is a system service; `run` pings it and skips the LLM stages (reported in the summary) if it is down.

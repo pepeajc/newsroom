@@ -10,6 +10,12 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Weekly local KB backup (ADR 023): `newsroom-kb-backup.timer` installed and enabled 2026-12-15 (Sundays 09:00
+  Europe/Madrid, `Persistent=true`); `scripts/kb/backup.sh` keeps the newest 8 tarballs in `~/backups/`.
+- Re-verified the 2026-12-14 open drafts with the updated verifier (2026-12-15): 298 `verified` (0/9),
+  308 `verified` (0/14, table header skipped), 309 `verified` after 1 retry (attribution fix, 0/12; "Wemby" via KB).
+  Only 301 stays `needs_review`, by the length gate (128 words, `recap` range 150–500), 0/7 sentence issues.
+  Next `run` publishes 4 ready + 1 `needs_review`.
 - Timer live: `newsroom.timer` enabled 2026-12-13; runs 2026-12-14 10:17 and 12:23 (`journalctl --user -u newsroom.service`).
 - Verifier strictness (2026-12-14, ADR 017/018 amendments): B now sees the sheet headline (`t1`) and the event date
   (`d1`); A takes proper-noun vocabulary from the area KB ("Wemby"); B skips Markdown table headers (story 308); a
@@ -28,21 +34,19 @@ found no DNS and stored 0 articles.
   phases 0–8 log in `docs/notes/history.md`.
 
 ## Next step
-1. **Re-check the 3 `needs_review` drafts** of 2026-12-14 (298 lead sentence, 308 table/lead, 309 title):
-   `cargo run -- verify --area nba --all` re-verifies open drafts (~1–2 min each); `run` only takes `pending` drafts.
-   Then watch 2–3 mornings with the new binary (rebuild with `cargo build --release` after code changes) before changing
-   more. The ensemble idea (ADR 005) and a better verifier prompt (cloud note: bigger models were *less* strict) come after.
-2. **Back up the KB** (`kb/nba/`, local only, ADR 011): one tarball exists (`~/backups/newsroom-kb-2026-12-14-0919.tar.zst`);
-   decide whether backups go to a private repo and put `scripts/kb/backup.sh` on a cadence.
-3. Cloud for `facts` (ADR 020 / `docs/notes/cloud.md`), only if the ADR 005 fact-sheet caps hurt in real use.
-4. Optional Phase 8 items (box scores as S source, semantic dedup), then Phase 9 (second area, `docs/notes/new-area.md`).
-5. Known limits: stories already created are never merged with each other (ADR 013); title-case headlines skip the new
+1. **Watch 2–3 mornings** with the new binary (rebuild with `cargo build --release` after code changes) before changing
+   more. 301 (128 words, outside `recap` 150–500) stays for human review or a writer-prompt fix. The ensemble idea
+   (ADR 005) and a better verifier prompt (cloud note: bigger models were *less* strict) come after.
+2. Cloud for `facts` (ADR 020 / `docs/notes/cloud.md`), only if the ADR 005 fact-sheet caps hurt in real use.
+3. Optional Phase 8 items (box scores as S source, semantic dedup), then Phase 9 (second area, `docs/notes/new-area.md`).
+4. Known limits: stories already created are never merged with each other (ADR 013); title-case headlines skip the new
    nickname rule; an untranslated headline passes verification (the verifier is not a language checker, see
    `docs/notes/verifier-headlines.md`).
 
 ## Blockers / open questions
-- Area KB data (`kb/nba/`, `kb/_proposals/nba/`) is local only (git-ignored, ADR 011); back it up
-  (`scripts/kb/backup.sh`) or move it to a private repo. A fresh clone has no NBA cards.
+- Area KB data (`kb/nba/`, `kb/_proposals/nba/`) is local only (git-ignored, ADR 011); weekly local backups are
+  scheduled (ADR 023) but off-machine copies still require choosing a private repo or external disk. A fresh clone
+  has no NBA cards.
 - More sources (Fox Sports etc.): deferred by the user on 2026-12-07; current 5 sources are enough to start.
   Revisit after real use (see `docs/notes/sources-nba.md`).
 - Cloud: `facts` is the next candidate (to drop the ADR 005 caps that exist because the local model

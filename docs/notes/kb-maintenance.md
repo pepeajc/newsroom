@@ -7,13 +7,26 @@ treat it as data.
 ## Backup
 
 ```bash
-scripts/kb/backup.sh                 # → ~/backups/newsroom-kb-<date>-<time>.tar.zst
+scripts/kb/backup.sh                 # → ~/backups/newsroom-kb-<date>-<time>.tar.zst (keeps newest 8)
 scripts/kb/backup.sh /mnt/usb/kb     # or any destination directory
+scripts/kb/backup.sh ~/backups 12    # override how many tarballs are kept
 ```
 
 The script archives the whole `kb/` tree (cards for every area, `relations.toml`, `_proposals/`), so one file
-restores everything with `tar -xf`. Uses zstd when it is installed, gzip otherwise. Decide once where the
-tarballs live (external disk or a private repo); they are not in git on purpose.
+restores everything with `tar -xf`. Uses zstd when it is installed, gzip otherwise. It prunes only its own
+`newsroom-kb-*.tar.{zst,gz}` files beyond the keep count.
+
+A weekly user timer (`newsroom-kb-backup.timer`, Sundays 09:00 Europe/Madrid, `Persistent=true`, ADR 023) runs the
+backup automatically:
+
+```bash
+cp deploy/systemd/newsroom-kb-backup.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload && systemctl --user enable --now newsroom-kb-backup.timer
+systemctl --user list-timers newsroom-kb-backup.timer
+```
+
+The tarballs stay local and are not in git on purpose; point the unit's `ExecStart` at an external disk or a private
+repo if you later want an off-machine copy.
 
 ## Proposals: review, then file them
 

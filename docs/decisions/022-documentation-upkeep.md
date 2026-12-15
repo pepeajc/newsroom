@@ -30,4 +30,4 @@ and two `.playwright-mcp` console logs were committed; `cargo test`/`clippy` ran
 ## Consequences
 - A push costs one check run (clippy cold is the slow part); `git push --no-verify` is the documented escape hatch.
 - The checks catch structure and drift, not truth: STATUS/PLAN still need a human to keep them honest.
-- The KB backup is manual (not part of the timer); scheduling it is a later decision.
+- The KB backup started manual (not part of the pipeline timer); ADR 023 schedules it weekly via its own timer.
