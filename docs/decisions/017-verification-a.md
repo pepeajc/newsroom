@@ -19,3 +19,13 @@ Status: accepted (2026-12-10). Implements PLAN §6 "Verification A".
 - False alarms are possible (e.g. proper nouns the writer spells differently); accepted, they cost one retry (ADR 005).
 - Calibrated on the 4 live drafts: 0 false alarms after accepting quotes embedded in fact texts.
 - Translation fidelity of quotes and everything non-literal is left to Verification B.
+
+## Amendment (2026-12-14): KB names and the length gate
+- Proper nouns also come from the area KB (`kb_vocabulary` in `src/verifier.rs`): card names, aliases and nicknames,
+  accent/case-folded. A nickname the sheet does not carry ("Wemby", alias of `victor-wembanyama`) is no longer a false
+  alarm — story 309 was `needs_review` because of it. The check still catches names the KB does not know. A missing area
+  KB (the KB data is local, ADR 011) is not fatal: it narrows the vocabulary to the sheet and prints a warning.
+- Length: a draft outside its writer's `word_range` cannot be `verified`, even with no issue and no flagged sentence. The
+  report gets a `## Length` section and `verify` prints the count, so `publish` leaves it in `needs_review` (story 301,
+  128 words against the recap range 150–500). It is **not** retried: faithfulness rule 6 forbids padding a short draft,
+  so the human decides (lower the range, give the writer more facts, or publish anyway).

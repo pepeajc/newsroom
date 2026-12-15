@@ -1,5 +1,7 @@
 # Trap battery for the verifier (Phase 7 step 4): `verify --area nba --labelled tests/eval/nba/verifier.toml`.
 # `clean` drafts must pass; `flagged` drafts contain one invention that A (deterministic) or B (LLM) must catch.
+# Headline-specific cases live in `verifier_headlines.toml` (ADR 018 amendment, 2026-12-14): the ones here
+# only check that relaxing the title rule does not let an added evaluation through.
 sheet = "verifier_sheet.json"
 
 [[cases]]
@@ -84,4 +86,12 @@ expect = "flagged"
 draft = """# Los Warriors ganan
 
 Stephen Curry anotó 28 puntos en la victoria 112-108 de los Golden State Warriors. El triunfo mantiene a los Warriors en puestos de playoffs.
+"""
+
+[[cases]]
+name = "invented_title_qualifier"
+expect = "flagged"
+draft = """# Curry anota 28 puntos y los Warriors vencen a los Pelicans en un duelo decisivo
+
+Stephen Curry anotó 28 puntos en la victoria 112-108 de los Golden State Warriors sobre los New Orleans Pelicans.
 """

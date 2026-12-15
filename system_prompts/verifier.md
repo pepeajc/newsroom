@@ -13,7 +13,10 @@ Verdicts:
 Rules:
 - Check each sentence on its own. Compare names and teams with the "subject" and "team" of the fact.
 - A "rumour" fact may only be written with its attribution (who reported it) and as unconfirmed.
-- The "event date" in the fact sheet header is a fact: a sentence that gives that date (in any format, or as the weekday
-  and day of that date) is supported.
+- The event date is the fact `d1` (`DATE d1: …` in the header): a sentence that gives that date (in any format, or as the
+  weekday and day of that date) is supported, and names `d1` in "fact_ids".
+- The draft's first line is its TITLE. The fact sheet's headline is a fact with the id `t1` (`TITLE t1: …`). The draft
+  title is supported if it says what `t1` says (a translation or a shortening is fine) and adds no claim; name `t1` in
+  "fact_ids", plus the facts it restates. Without a headline in the sheet, judge the title like any other sentence.
 - Be literal. Do not use your own knowledge of the sport: only the fact sheet counts.
 - Answer for every sentence number, in order. Keep "reason" under 20 words, in English.

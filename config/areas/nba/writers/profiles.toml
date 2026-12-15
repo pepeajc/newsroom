@@ -34,5 +34,5 @@ name = "General-audience explainer"
 model = "gemma4-26b-a4b:q4km"
 temperature = 0.6
 persona = "prompts/explainer.md"
-skills = ["@common/seo_blog_structure.md", "@common/absolute_dates.md"]
+skills = ["@common/seo_blog_structure.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
 word_range = [200, 450]

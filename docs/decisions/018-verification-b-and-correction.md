@@ -9,6 +9,21 @@ Status: accepted (2026-12-10). Implements PLAN §6 "Verification B" and "Correct
   `reason` first, then `verdict` (`supported`/`unsupported`/`contradicted`) and `fact_ids`.
 - The verifier reads the sheet with `team`, `scope`, `kind`, attribution and K dates per fact, so team swaps and
   season↔game scope swaps are visible. The event date is declared a fact in the prompt.
+- Amendment (2026-12-14): the sheet's `factual_headline` is also sent, as `TITLE t1: …`, and the prompt says the draft
+  title is supported when it says what TITLE says (translation or shortening allowed) without adding claims, naming `t1`
+  (and the facts it restates) in `fact_ids`. Before this, B saw only the facts, so a faithful title that was not literally
+  one of them (e.g. the English headline of a Spanish draft) was flagged as "not in the fact sheet".
+  `t1` counts as a known id only when the sheet has a headline; the first attempt at this amendment sent the headline
+  without an id and the battery caught the consequence (`supported` with no ids ⇒ flagged), see
+  `docs/notes/verifier-headlines.md`.
+- Amendment (2026-12-14, event date id): the event date travels as `DATE d1: …` and counts as a known id only when the
+  sheet has one. It is the same defect as the title: a sentence that only states the event date had no id to name, and a
+  `supported` verdict without an id is flagged (battery case `clean_recap`, measured 2026-12-14).
+- Amendment (2026-12-14, label rows): `split_sentences` drops the header row of a Markdown table (a `| … |` line
+  immediately above a `| :--- |` separator). It is a label row, not a claim: story 308's "Jugador · Puntos (Denver) · …"
+  was flagged as an unsupported sentence and cost a rewrite round. Verification A still reads the whole body, so the
+  header's numbers and names stay checked; only the verdict request to B skips the row. A `|` line with no separator
+  below it is still a sentence (unit test), so the skip cannot hide an invented table sentence.
 - Code decides, not the model: a sentence is **flagged** if its verdict is not `supported`, if the model skipped it, or
   if `supported` names no fact/quote id of the sheet (unknown ids are dropped).
 - Pass rule: no Verification A issue and flagged sentences ≤ `[verification] max_unsupported_claims`.
@@ -18,7 +33,9 @@ Status: accepted (2026-12-10). Implements PLAN §6 "Verification B" and "Correct
   front matter `verification:` rewritten, `<draft>.report.md` next to the draft. `--no-llm` = A only, nothing stored.
 - Trap battery `tests/eval/nba/verifier.toml` (+ `verifier_sheet.json`): `verify --area nba --labelled <file>`.
   Cases: altered stat, altered score, wrong team, season↔game scope swap, invented quote, unattributed rumour,
-  rumour presented as fact, invented context, plus 2 clean drafts.
+  rumour presented as fact, invented context, an evaluation added to the title, plus 2 clean drafts.
+- Headline battery `tests/eval/nba/verifier_headlines.toml` (+ `verifier_headlines_sheet.json`): one clean draft whose
+  title uses words of the sheet headline that no fact states, and the same body with an invented qualifier in the title.
 
 ## Results (2026-12-10)
 - Battery: 8/8 traps caught (A: stats, score, quote, rumour attribution; B: wrong team, scope swap, rumour as fact,

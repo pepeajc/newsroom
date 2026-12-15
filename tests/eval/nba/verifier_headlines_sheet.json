@@ -1,0 +1,29 @@
+{
+  "factual_headline": "Wembanyama's huge game fuels Spurs' overtime comeback win over Clippers",
+  "event_date": "2026-12-13",
+  "facts": [
+    {
+      "id": "f1",
+      "kind": "datum",
+      "text": "Victor Wembanyama anotó 40 puntos y capturó 15 rebotes",
+      "subject": "Victor Wembanyama",
+      "team": "San Antonio Spurs",
+      "scope": "game",
+      "origin": "S",
+      "evidence": "",
+      "source_url": "https://example.com/b"
+    },
+    {
+      "id": "f2",
+      "kind": "datum",
+      "text": "Los San Antonio Spurs vencieron 118-115 a Los Angeles Clippers en la prórroga",
+      "subject": "San Antonio Spurs",
+      "team": "San Antonio Spurs",
+      "scope": "game",
+      "origin": "S",
+      "evidence": "",
+      "source_url": "https://example.com/b"
+    }
+  ],
+  "quotes": []
+}

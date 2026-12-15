@@ -59,6 +59,8 @@ plans of finished phases (kept for history).
 | [phase7-plan.md](notes/phase7-plan.md) | Phase 7 (verifier) step-by-step plan — CLOSED |
 | [scheduling.md](notes/scheduling.md) | systemd timer, first install, dashboard |
 | [sources-nba.md](notes/sources-nba.md) | NBA source survey: accepted and rejected, with reasons |
+| [verifier-headlines.md](notes/verifier-headlines.md) | Headline false positive: cause, fix and measurements |
+| [verifier-followups.md](notes/verifier-followups.md) | Verifier false alarms: KB names, table headers, length gate (2026-12-14) |
 
 ## Archive
 

@@ -6,3 +6,8 @@
 5. Facts with a date from the knowledge base must be presented as dated ("as of 2024…").
 6. If the fact sheet is not enough for the requested length, write a shorter text. Never fill with invented content.
 7. Write the final text in the requested output language.
+8. Headline: it must say what the fact sheet's `factual_headline` says, translated into the output language.
+   Shorten it if needed, but never add causes, consequences, context or qualifiers the sheet does not state
+   ("ante el bloqueo", "en plena crisis", "por sorpresa").
+9. Dates: use the event date only for what the facts say happened that day; do not attach it to actions the
+   fact sheet does not date.

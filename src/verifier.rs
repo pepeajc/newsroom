@@ -4,7 +4,7 @@
 //!
 //! The writer only sees [`crate::writer::writer_view`], so that is also what the draft is checked
 //! against: fact texts, subjects, teams, attributions, quotes, headline and event date (plus the
-//! area glossary and allowed vocabulary).
+//! area glossary, allowed vocabulary and the names of the area KB).
 
 use crate::config::Glossary;
 use crate::facts::{FactSheet, norm, norm_span, num_variants, number_set};
@@ -85,8 +85,13 @@ fn allowed_numbers(sheet: &FactSheet) -> HashSet<String> {
     out
 }
 
-/// Vocabulary a draft may use for capitalised words: words of the sheet and of the glossary.
-fn allowed_words(sheet: &FactSheet, glossary: &Glossary) -> HashSet<String> {
+/// Vocabulary a draft may use for capitalised words: words of the sheet, of the glossary and of the area KB
+/// (`known`, see [`kb_vocabulary`]).
+fn allowed_words(
+    sheet: &FactSheet,
+    glossary: &Glossary,
+    known: &HashSet<String>,
+) -> HashSet<String> {
     let mut texts: Vec<&str> = vec![&sheet.factual_headline];
     for f in &sheet.facts {
         texts.extend([f.text.as_str(), f.subject.as_str(), f.team.as_str()]);
@@ -103,7 +108,29 @@ fn allowed_words(sheet: &FactSheet, glossary: &Glossary) -> HashSet<String> {
         texts.extend([k.as_str(), v.as_str()]);
     }
     texts.extend(glossary.allowed_vocabulary.list.iter().map(String::as_str));
-    texts.iter().flat_map(|t| words(t)).collect()
+    let mut out: HashSet<String> = texts.iter().flat_map(|t| words(t)).collect();
+    out.extend(known.iter().cloned());
+    out
+}
+
+/// Proper nouns the area KB knows (card names, aliases and nicknames, folded), so a draft may use a nickname
+/// the fact sheet does not carry ("Wemby") without a false alarm. Verification A still checks every number and
+/// quote, and Verification B the claim itself, so a known name is not a licence to invent facts.
+///
+/// A missing area KB is not fatal (the KB data is local, ADR 011): it only narrows the vocabulary to the sheet.
+pub fn kb_vocabulary(cfg: &crate::config::Config, area: &crate::config::Area) -> HashSet<String> {
+    let kb = match crate::kb::Kb::load(&cfg.root, area.id()) {
+        Ok(kb) => kb,
+        Err(e) => {
+            println!("Verification A: no KB vocabulary, names must come from the sheet ({e:#})");
+            return HashSet::new();
+        }
+    };
+    kb.cards
+        .iter()
+        .flat_map(|c| c.terms())
+        .flat_map(|(t, _)| words(t))
+        .collect()
 }
 
 /// Text between quotation marks (`"…"`, `“…”`, `«…»`) with at least [`MIN_QUOTE_WORDS`] words.
@@ -161,9 +188,16 @@ fn check_numbers(body: &str, sheet: &FactSheet, issues: &mut Vec<Issue>) {
     }
 }
 
-/// Capitalised words that are not the first word of a sentence and appear nowhere in the sheet.
-fn check_proper_nouns(body: &str, sheet: &FactSheet, glossary: &Glossary, issues: &mut Vec<Issue>) {
-    let allowed = allowed_words(sheet, glossary);
+/// Capitalised words that are not the first word of a sentence and appear nowhere in the sheet, the glossary
+/// or the area KB vocabulary.
+fn check_proper_nouns(
+    body: &str,
+    sheet: &FactSheet,
+    glossary: &Glossary,
+    known: &HashSet<String>,
+    issues: &mut Vec<Issue>,
+) {
+    let allowed = allowed_words(sheet, glossary, known);
     let mut seen = HashSet::new();
     let mut sentence_start = true;
     let mut word = String::new();
@@ -236,8 +270,15 @@ fn check_rumours(body: &str, sheet: &FactSheet, issues: &mut Vec<Issue>) {
     }
 }
 
-/// Runs Verification A on a draft (`body` = headline + text, without front matter).
-pub fn check_draft(body: &str, sheet: &FactSheet, glossary: &Glossary, on: Switches) -> Vec<Issue> {
+/// Runs Verification A on a draft (`body` = headline + text, without front matter). `known` is the area KB
+/// vocabulary ([`kb_vocabulary`]); pass an empty set when there is no KB.
+pub fn check_draft(
+    body: &str,
+    sheet: &FactSheet,
+    glossary: &Glossary,
+    known: &HashSet<String>,
+    on: Switches,
+) -> Vec<Issue> {
     let mut issues = Vec::new();
     if on.numbers {
         check_numbers(body, sheet, &mut issues);
@@ -246,7 +287,7 @@ pub fn check_draft(body: &str, sheet: &FactSheet, glossary: &Glossary, on: Switc
         check_quotes(body, sheet, &mut issues);
     }
     if on.proper_nouns {
-        check_proper_nouns(body, sheet, glossary, &mut issues);
+        check_proper_nouns(body, sheet, glossary, known, &mut issues);
     }
     check_rumours(body, sheet, &mut issues);
     issues
@@ -332,11 +373,12 @@ pub async fn verify_text(
     cfg: &crate::config::Config,
     area: &crate::config::Area,
     ollama: Option<&crate::llm::Llm>,
+    known: &HashSet<String>,
     body: &str,
     sheet: &FactSheet,
     model: &crate::config::ModelSpec,
 ) -> anyhow::Result<Report> {
-    let issues = check_draft(body, sheet, &area.glossary, switches(cfg));
+    let issues = check_draft(body, sheet, &area.glossary, known, switches(cfg));
     let sentences = match ollama {
         Some(o) => crate::verifier_b::verify_body(cfg, area, o, body, sheet, model).await?,
         None => vec![],
@@ -362,6 +404,13 @@ fn print_report(r: &Report) {
     }
 }
 
+/// A draft must stay inside its writer's `word_range` to be published (ADR 017 amendment): the range is a form
+/// rule of the profile, and faithfulness rule 6 forbids padding a short draft to reach it, so an out-of-range
+/// draft is not retried — it goes to a human.
+fn length_ok(range: [u32; 2], words: usize) -> bool {
+    (range[0]..=range[1]).contains(&(words as u32))
+}
+
 /// `verify --area <id> [--all] [--no-llm]`. With the LLM: verify, retry the writer with the concrete
 /// problems up to `writer_retries` times, store `verified`/`needs_review`, attempts and report, rewrite the
 /// front matter and attach `<draft>.report.md`. Without it: deterministic checks printed, nothing stored.
@@ -377,6 +426,7 @@ pub async fn run(
     let v = &cfg.global.verification;
     let model = model_override.unwrap_or(&cfg.global.models.verifier);
     let rows = db.drafts_of_area(area.id(), !all)?;
+    let known = kb_vocabulary(cfg, area);
     println!("Verify: {} drafts.", rows.len());
     for row in rows {
         let path = cfg.root.join(&row.file_path);
@@ -384,6 +434,7 @@ pub async fn run(
             .with_context(|| format!("cannot read {}", path.display()))?;
         let sheet: FactSheet =
             serde_json::from_str(&row.sheet).context("stored fact sheet is not valid JSON")?;
+        let writer = area.writer(&row.writer_id)?;
         println!(
             "- {} [{}] {}",
             row.file_path, row.writer_id, row.verification
@@ -393,7 +444,7 @@ pub async fn run(
         let mut report;
         loop {
             let (_, body) = crate::writer::split_front_matter(&text);
-            report = verify_text(cfg, area, ollama, body, &sheet, model).await?;
+            report = verify_text(cfg, area, ollama, &known, body, &sheet, model).await?;
             print_report(&report);
             let (Some(ollama), false) = (ollama, report.passes(v.max_unsupported_claims)) else {
                 break;
@@ -401,7 +452,6 @@ pub async fn run(
             if attempts > v.writer_retries {
                 break;
             }
-            let writer = area.writer(&row.writer_id)?;
             let (title, body) = crate::writer::split_draft(body);
             let title = title.unwrap_or_else(|| sheet.factual_headline.clone());
             println!(
@@ -426,19 +476,34 @@ pub async fn run(
         if ollama.is_none() {
             continue;
         }
-        let status = if report.passes(v.max_unsupported_claims) {
+        let (_, body) = crate::writer::split_front_matter(&text);
+        let (t, b) = crate::writer::split_draft(body);
+        // Length is a form rule of the writer profile, and faithfulness rule 6 forbids padding a short draft to
+        // reach it, so an out-of-range draft is not retried: it goes to a human as `needs_review`.
+        let words = crate::writer::word_count(&b);
+        let [min, max] = writer.word_range;
+        let in_range = length_ok(writer.word_range, words);
+        let status = if report.passes(v.max_unsupported_claims) && in_range {
             "verified"
         } else {
             "needs_review"
         };
-        let (_, body) = crate::writer::split_front_matter(&text);
-        let (t, b) = crate::writer::split_draft(body);
+        if !in_range {
+            println!(
+                "    length: {words} words, outside the {} range ({min}–{max})",
+                writer.id
+            );
+        }
         text = crate::writer::patch_draft(&text, &t.unwrap_or_default(), &b, status);
         std::fs::write(&path, &text)?;
-        std::fs::write(
-            path.with_extension("report.md"),
-            report.markdown(status, attempts),
-        )?;
+        let mut md = report.markdown(status, attempts);
+        if !in_range {
+            md.push_str(&format!(
+                "\n## Length\n\n{words} words: outside the `{}` range ({min}–{max}).\n",
+                writer.id
+            ));
+        }
+        std::fs::write(path.with_extension("report.md"), md)?;
         db.save_verification(
             row.story_id,
             &row.writer_id,
@@ -493,8 +558,9 @@ pub async fn eval_labelled(
             .with_context(|| format!("cannot read {}", sheet_path.display()))?,
     )?;
     let (mut traps, mut caught, mut clean, mut false_alarms) = (0, 0, 0, 0);
+    let known = kb_vocabulary(cfg, area);
     for c in &eval.cases {
-        let r = verify_text(cfg, area, ollama, &c.draft, &sheet, model).await?;
+        let r = verify_text(cfg, area, ollama, &known, &c.draft, &sheet, model).await?;
         let flagged = !r.issues.is_empty() || !r.flagged().is_empty();
         let by = match (r.issues.is_empty(), r.flagged().is_empty()) {
             (false, false) => "A+B",
@@ -592,6 +658,7 @@ mod tests {
             body,
             &sheet(),
             &Glossary::default(),
+            &HashSet::new(),
             Switches {
                 numbers: true,
                 quotes: true,
@@ -652,6 +719,7 @@ mod tests {
             "Kerr dijo que están \"en el filo de la navaja\" ahora.",
             &sh,
             &Glossary::default(),
+            &HashSet::new(),
             Switches {
                 numbers: true,
                 quotes: true,
@@ -681,6 +749,27 @@ mod tests {
             run("Ayer fue un gran día. Curry y los Warriors ganaron."),
             vec![]
         );
+    }
+
+    /// A nickname the sheet does not carry ("Wemby") is a false alarm when the area KB knows it; the same word
+    /// without the KB vocabulary is still flagged, so the check keeps catching invented names.
+    #[test]
+    fn area_kb_vocabulary_covers_a_nickname_the_sheet_does_not_carry() {
+        let body = "Stephen Curry anotó 28 puntos y Wemby repartió asistencias.";
+        assert_eq!(kinds(&run(body)), vec![(Check::ProperNoun, "Wemby")]);
+        let known: HashSet<String> = ["wemby".to_string()].into_iter().collect();
+        let issues = check_draft(
+            body,
+            &sheet(),
+            &Glossary::default(),
+            &known,
+            Switches {
+                numbers: true,
+                quotes: true,
+                proper_nouns: true,
+            },
+        );
+        assert_eq!(issues, vec![]);
     }
 
     #[test]
@@ -725,12 +814,23 @@ mod tests {
         assert!(r.markdown("needs_review", 2).contains("2 attempt(s)"));
     }
 
+    /// The length gate of `verify`: inside the writer's `word_range` only; the bounds are inclusive and a draft
+    /// outside them is not retried (faithfulness rule 6 forbids padding), it goes to a human.
+    #[test]
+    fn length_gate_uses_the_writer_range() {
+        assert!(!length_ok([150, 500], 128));
+        assert!(length_ok([150, 500], 150));
+        assert!(length_ok([150, 500], 500));
+        assert!(!length_ok([150, 500], 501));
+    }
+
     #[test]
     fn switches_turn_checks_off() {
         let issues = check_draft(
             "Curry anotó 99 puntos y Klay Thompson también.",
             &sheet(),
             &Glossary::default(),
+            &HashSet::new(),
             Switches {
                 numbers: false,
                 quotes: false,
@@ -738,5 +838,43 @@ mod tests {
             },
         );
         assert_eq!(issues, vec![]);
+    }
+
+    /// The shared labelled batteries must stay well formed: unique names, known expectations, a sheet with a
+    /// headline (the title rule of ADR 018 needs it) and every draft starting with its title line.
+    #[test]
+    fn labelled_batteries_are_well_formed() {
+        for (file, want_traps, want_clean) in [
+            ("tests/eval/nba/verifier.toml", 9, 2),
+            ("tests/eval/nba/verifier_headlines.toml", 1, 1),
+        ] {
+            let path = std::path::Path::new(file);
+            let eval: EvalFile =
+                toml::from_str(&std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{file}: {e}")))
+                    .unwrap_or_else(|e| panic!("{file}: {e}"));
+            let sheet: FactSheet = serde_json::from_str(
+                &std::fs::read_to_string(path.parent().unwrap().join(&eval.sheet))
+                    .unwrap_or_else(|e| panic!("{file}: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("{file}: {e}"));
+            assert!(!sheet.factual_headline.is_empty(), "{file}: no headline");
+            let mut names = HashSet::new();
+            for c in &eval.cases {
+                assert!(names.insert(c.name.clone()), "{file}: duplicate {}", c.name);
+                assert!(
+                    matches!(c.expect.as_str(), "clean" | "flagged"),
+                    "{}: unknown expectation {}",
+                    c.name,
+                    c.expect
+                );
+                assert!(c.draft.starts_with("# "), "{}: no title line", c.name);
+            }
+            let traps = eval.cases.iter().filter(|c| c.expect == "flagged").count();
+            assert_eq!(
+                (traps, eval.cases.len() - traps),
+                (want_traps, want_clean),
+                "{file}: update this test and the notes together"
+            );
+        }
     }
 }

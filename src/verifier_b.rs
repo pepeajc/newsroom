@@ -13,17 +13,29 @@ use std::collections::HashSet;
 use std::fs;
 
 const PROMPT: &str = "system_prompts/verifier.md";
+/// Pseudo-id of the sheet's `factual_headline` in the verifier prompt: a title supported only by the headline
+/// has no fact to name, and a `supported` verdict without an id is flagged (ADR 018).
+pub const TITLE_ID: &str = "t1";
+/// Pseudo-id of the sheet's event date, for the same reason: a sentence that only states the date (see
+/// `system_prompts/verifier.md`) has no fact to cite.
+pub const DATE_ID: &str = "d1";
 const ABBREVIATIONS: &[&str] = &[
     "jr", "sr", "dr", "mr", "vs", "st", "sra", "sres", "etc", "ee", "uu", "a.m", "p.m",
 ];
 
 /// Splits a draft body (markdown) into checkable sentences: headings, bullets and table rows are
-/// cleaned; table separators and empty lines are dropped.
+/// cleaned; table separators, table headers and empty lines are dropped.
 pub fn split_sentences(body: &str) -> Vec<String> {
     let mut out = Vec::new();
-    for line in body.lines() {
-        let line = line.trim();
+    let lines: Vec<&str> = body.lines().map(str::trim).collect();
+    for (i, line) in lines.iter().enumerate() {
         if line.is_empty() || line.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
+            continue;
+        }
+        // The header row of a Markdown table is a label row, not a claim (story 308: "Jugador · Puntos · …"
+        // was flagged as an unsupported sentence). Its numbers and names are still checked by Verification A
+        // on the whole body; only the verdict request to B skips it.
+        if is_table_header(&lines, i) {
             continue;
         }
         // Sub-headings (`## …`) are labels that assert nothing; the `# ` headline is checked.
@@ -40,6 +52,14 @@ pub fn split_sentences(body: &str) -> Vec<String> {
         split_line(&line, &mut out);
     }
     out
+}
+
+/// A Markdown table header (`| Stat | … |` immediately above a `| :--- |` separator row) is a label row.
+fn is_table_header(lines: &[&str], i: usize) -> bool {
+    lines[i].starts_with('|')
+        && lines.get(i + 1).is_some_and(|l| {
+            l.contains('|') && l.chars().all(|c| matches!(c, '|' | '-' | ':' | ' '))
+        })
 }
 
 fn split_line(line: &str, out: &mut Vec<String>) {
@@ -171,9 +191,21 @@ pub fn user_prompt(sheet: &FactSheet, sentences: &[String]) -> String {
         .enumerate()
         .map(|(i, s)| format!("{}. {s}\n", i + 1))
         .collect();
+    // The headline and the event date carry ids (`t1`, `d1`) so a sentence supported only by them can name an
+    // id: the merge step flags every `supported` verdict with no valid id (ADR 018).
+    let date = match sheet.event_date.as_deref() {
+        Some(d) => format!("DATE {DATE_ID}: {d}"),
+        None => "DATE: (unknown)".to_string(),
+    };
+    let title = if sheet.factual_headline.is_empty() {
+        "TITLE: (none)".to_string()
+    } else {
+        format!("TITLE {TITLE_ID}: {}", sheet.factual_headline)
+    };
     format!(
-        "FACT SHEET (event date: {}):\n{}\nSENTENCES:\n{}",
-        sheet.event_date.as_deref().unwrap_or("unknown"),
+        "FACT SHEET:\n{}\n{}\n{}\nSENTENCES:\n{}",
+        date,
+        title,
         sheet_view(sheet),
         numbered
     )
@@ -204,12 +236,18 @@ pub fn build_results(
 ) -> Result<Vec<SentenceResult>> {
     let raw: Raw = serde_json::from_value(answer.clone())
         .context("the verifier answered with an unexpected JSON shape")?;
-    let known: HashSet<&str> = sheet
+    let mut known: HashSet<&str> = sheet
         .facts
         .iter()
         .map(|f| f.id.as_str())
         .chain(sheet.quotes.iter().map(|q| q.id.as_str()))
         .collect();
+    if !sheet.factual_headline.is_empty() {
+        known.insert(TITLE_ID);
+    }
+    if sheet.event_date.is_some() {
+        known.insert(DATE_ID);
+    }
     Ok(sentences
         .iter()
         .enumerate()
@@ -328,9 +366,22 @@ mod tests {
                 "Kerr dijo: \"Jugamos bien.\"",
                 "Luego T. J. McConnell y Jimmy Butler Jr. jugaron.",
                 "Primer punto",
-                "Jugador · Puntos",
                 "Curry · 28",
             ]
+        );
+    }
+
+    /// Only a header row (a `|` line right above a separator) is a label; a `|` line on its own is still a claim,
+    /// so the skip cannot hide an invented table sentence.
+    #[test]
+    fn a_pipe_line_without_a_separator_is_still_a_sentence() {
+        assert_eq!(
+            split_sentences("| Curry | 28 |"),
+            vec!["Curry · 28"]
+        );
+        assert_eq!(
+            split_sentences("| Jugador | Puntos |\n| Curry | 28 |"),
+            vec!["Jugador · Puntos", "Curry · 28"]
         );
     }
 
@@ -365,5 +416,42 @@ mod tests {
         assert!(p.contains("f1 [datum, subject: s, team: tm, scope: game] t"));
         assert!(p.contains("1. Uno.\n2. Dos."));
         assert!(p.contains("q1 [quote"));
+        assert!(p.contains("TITLE: (none)"));
+        assert!(p.contains("DATE: (unknown)"));
+    }
+
+    #[test]
+    fn prompt_carries_the_sheet_headline_as_title() {
+        let mut s = sheet();
+        s.factual_headline = "Curry anota 28 ante los Pelicans".into();
+        let p = user_prompt(&s, &["Curry anota 28.".into()]);
+        assert!(p.contains("TITLE t1: Curry anota 28 ante los Pelicans"));
+    }
+
+    /// A title that only the sheet headline supports can name `t1`; the id is accepted only when there is a
+    /// headline, so an empty sheet cannot launder an unproven title.
+    #[test]
+    fn the_headline_id_supports_a_title_only_when_it_exists() {
+        let answer = json!({"items": [{"n": 1, "reason": "title", "verdict": "supported", "fact_ids": ["t1"]}]});
+        let mut s = sheet();
+        s.factual_headline = "Curry anota 28 ante los Pelicans".into();
+        let r = build_results(&answer, &["El gran partido de Curry.".into()], &s).unwrap();
+        assert!(!r[0].flagged);
+        let r = build_results(&answer, &["El gran partido de Curry.".into()], &sheet()).unwrap();
+        assert!(r[0].flagged);
+        assert!(r[0].fact_ids.is_empty());
+    }
+
+    /// Same rule for the event date: `d1` counts only when the sheet has one, and the prompt shows the id.
+    #[test]
+    fn the_date_id_supports_a_sentence_only_when_it_exists() {
+        let answer = json!({"items": [{"n": 1, "reason": "date", "verdict": "supported", "fact_ids": ["d1"]}]});
+        let mut s = sheet();
+        s.event_date = Some("2026-12-07".into());
+        assert!(user_prompt(&s, &["x".into()]).contains("DATE d1: 2026-12-07"));
+        let r = build_results(&answer, &["Curry anotó 28 el 7 de diciembre de 2026.".into()], &s).unwrap();
+        assert!(!r[0].flagged);
+        let r = build_results(&answer, &["Curry anotó 28.".into()], &sheet()).unwrap();
+        assert!(r[0].flagged);
     }
 }

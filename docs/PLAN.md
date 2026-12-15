@@ -423,7 +423,7 @@ Hand-writing ~30 teams and ~450 players is not viable. Plan:
 | Facts | Every fact carries literal `evidence` (source language); checked by normalised substring match against S or K. Missing ⇒ fact dropped. Every number in the fact text must be in its own evidence (ADR 005) | Deterministic |
 | Prompt | Fixed faithfulness block + low temperature + "if a datum is not in the sheet, do not write it" | — |
 | Verification A | Numbers, scores (`112-108`), dates, proper nouns and quoted text in the draft must exist in fact sheet/S/K/glossary | Deterministic |
-| Verification B | Code splits the draft into numbered sentences; the LLM returns one verdict per sentence (`supported`/`unsupported`/`contradicted` + fact ids). Missing item = flagged (ADR 005) | 1 call |
+| Verification B | Code splits the draft into numbered sentences; the LLM returns one verdict per sentence (`supported`/`unsupported`/`contradicted` + fact ids). Missing item = flagged (ADR 005). The sheet's `factual_headline` goes in the prompt as `TITLE` so the draft title can be checked against it (ADR 018 amendment) | 1 call |
 | Correction | 1 retry with the concrete list of issues; still failing → `needs_review` | 1 call |
 | Output | Front matter with sources, writer, model, verification status + attached report | — |
 

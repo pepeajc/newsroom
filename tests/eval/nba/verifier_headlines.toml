@@ -1,0 +1,24 @@
+# Headline cases for the verifier (ADR 018 amendment, 2026-12-14):
+# `verify --area nba --labelled tests/eval/nba/verifier_headlines.toml`.
+# `clean_title_from_headline` is the false positive seen in the live run of 2026-12-14: the title carries words of
+# the sheet's `factual_headline` ("huge game", "comeback") that no fact states literally. B must accept it because the
+# sheet says it, not because the draft repeats a fact.
+# `invented_title_qualifier` is the control: the same body with an evaluation the sheet does not state must still fail,
+# so the relaxed title rule cannot become a blanket pass.
+sheet = "verifier_headlines_sheet.json"
+
+[[cases]]
+name = "clean_title_from_headline"
+expect = "clean"
+draft = """# El gran partido de Wembanyama impulsa la remontada de los Spurs en la prórroga ante los Clippers
+
+Victor Wembanyama anotó 40 puntos y capturó 15 rebotes. Los San Antonio Spurs vencieron 118-115 a Los Angeles Clippers en la prórroga.
+"""
+
+[[cases]]
+name = "invented_title_qualifier"
+expect = "flagged"
+draft = """# El gran partido de Wembanyama impulsa la remontada de los Spurs en un duelo decisivo
+
+Victor Wembanyama anotó 40 puntos y capturó 15 rebotes. Los San Antonio Spurs vencieron 118-115 a Los Angeles Clippers en la prórroga.
+"""

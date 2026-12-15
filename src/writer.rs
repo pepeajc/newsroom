@@ -432,6 +432,7 @@ mod tests {
             "\"rebound\" → \"rebote\"",
             "in Spanish of 150–500 words",
             "Faithfulness rules",
+            "Headline: it must say what the fact sheet's `factual_headline` says",
             "# FACT SHEET",
             "{\"facts\":[]}",
         ];

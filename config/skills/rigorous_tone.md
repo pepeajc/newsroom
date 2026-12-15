@@ -3,4 +3,5 @@
 - Separate confirmed facts from statements or opinions, and attribute the latter.
 - No speculation about the future beyond what the facts state.
 - Do not describe reactions, mood or importance ("was received with enthusiasm", "a key moment", "a turning point") unless a fact or quote says so; if it is a quote, attribute it.
-- The headline may only state what the facts state, and keeps the hedge of rumours and statements.
+- The headline follows rule 8 of the faithfulness rules: it says what the fact sheet says, with no
+  interpretation, added causes or qualifiers.

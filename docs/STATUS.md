@@ -1,19 +1,26 @@
 # Status
 
-_Last updated: 2026-12-14_
+_Last updated: 2026-12-15_
 
 ## Current phase
 **Phases 0–8: DONE** (the per-phase log moved to `docs/notes/history.md`). Phase 8 left only its two optional
 items open (box scores as S source, semantic dedup); the post-8 cloud backend (ADR 020) exists as an opt-in.
-The first live `run` happened on 2026-12-12; **the timer is still not installed** (units are in
-`deploy/systemd/`, the dashboard installs them).
+The first live `run` was on 2026-12-12. The systemd timer is **installed and enabled** (2026-12-13, `Persistent=true`):
+two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 2026-12-15 17:19 catch-up on resume
+found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Timer live: `newsroom.timer` enabled 2026-12-13; runs 2026-12-14 10:17 and 12:23 (`journalctl --user -u newsroom.service`).
+- Verifier strictness (2026-12-14, ADR 017/018 amendments): B now sees the sheet headline (`t1`) and the event date
+  (`d1`); A takes proper-noun vocabulary from the area KB ("Wemby"); B skips Markdown table headers (story 308); a
+  draft outside its writer's `word_range` is `needs_review`, not retried (story 301, 128 words).
+  Batteries: main 9/9 traps + 0/2 false alarms, headlines 1/1 + 0/1 (`docs/notes/verifier-headlines.md`,
+  `verifier-followups.md`). 139 tests green.
 - Dashboard (ADR 021): `serve [--port 8787]` — timer state, schedule, next/last run, stages with models, counts,
   ready drafts, journal tail; Install/Enable/Disable/Run now/Stop. Loopback only, Host + Origin + token checks.
 - First live `run --area nba` (2026-12-12): all stages ok; 59 stories evaluated, 5 approved, 5 drafts all
   `verified` (verify 59–306 s each); totals 8 ready + 1 `needs_review` (`docs/notes/first-live-run.md`).
-- 132 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
+- 139 tests green (synthetic fixtures in `tests/fixtures/`, wiremock), clippy clean.
 - `README.md` rewritten (real requirements, pipeline commands, dashboard, scheduling, KB) — it had been frozen at
   Phase 1.
 - Knowledge maintenance (ADR 022): `docs/README.md` index, `scripts/check.sh` (tests + clippy + config + docs) with a
@@ -21,18 +28,17 @@ The first live `run` happened on 2026-12-12; **the timer is still not installed*
   phases 0–8 log in `docs/notes/history.md`.
 
 ## Next step
-1. **Install the timer** (user): `./target/release/newsroom serve` → Install timer → Enable (units need
-   `target/release/newsroom`, so `cargo build --release` after code changes); `loginctl enable-linger $USER` to run
-   without a session. Watch 2–3 mornings (`journalctl --user -u newsroom.service`, the dashboard) before changing more.
-2. **Verifier strictness on headlines/leads**: the only `needs_review` (market) comes from sentences that interpret the
-   sheet. Try a writer rule "headline = `factual_headline` wording", measure with the trap battery + real drafts; the
-   ensemble idea (ADR 005) and a better verifier prompt (cloud note: bigger models were *less* strict) come after.
-3. **Back up the KB** (`kb/nba/`, local only, ADR 011): `scripts/kb/backup.sh` writes a dated tarball to
-   `~/backups/`; decide whether it goes to a private repo.
-4. Cloud for `facts` (ADR 020 / `docs/notes/cloud.md`), only if the ADR 005 fact-sheet caps hurt in real use.
-5. Optional Phase 8 items (box scores as S source, semantic dedup), then Phase 9 (second area, `docs/notes/new-area.md`).
-6. Known limits: stories already created are never merged with each other (ADR 013); title-case headlines skip the new
-   nickname rule; re-check draft word ranges on live runs.
+1. **Re-check the 3 `needs_review` drafts** of 2026-12-14 (298 lead sentence, 308 table/lead, 309 title):
+   `cargo run -- verify --area nba --all` re-verifies open drafts (~1–2 min each); `run` only takes `pending` drafts.
+   Then watch 2–3 mornings with the new binary (rebuild with `cargo build --release` after code changes) before changing
+   more. The ensemble idea (ADR 005) and a better verifier prompt (cloud note: bigger models were *less* strict) come after.
+2. **Back up the KB** (`kb/nba/`, local only, ADR 011): one tarball exists (`~/backups/newsroom-kb-2026-12-14-0919.tar.zst`);
+   decide whether backups go to a private repo and put `scripts/kb/backup.sh` on a cadence.
+3. Cloud for `facts` (ADR 020 / `docs/notes/cloud.md`), only if the ADR 005 fact-sheet caps hurt in real use.
+4. Optional Phase 8 items (box scores as S source, semantic dedup), then Phase 9 (second area, `docs/notes/new-area.md`).
+5. Known limits: stories already created are never merged with each other (ADR 013); title-case headlines skip the new
+   nickname rule; an untranslated headline passes verification (the verifier is not a language checker, see
+   `docs/notes/verifier-headlines.md`).
 
 ## Blockers / open questions
 - Area KB data (`kb/nba/`, `kb/_proposals/nba/`) is local only (git-ignored, ADR 011); back it up
