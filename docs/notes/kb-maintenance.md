@@ -17,16 +17,19 @@ restores everything with `tar -xf`. Uses zstd when it is installed, gzip otherwi
 `newsroom-kb-*.tar.{zst,gz}` files beyond the keep count.
 
 A weekly user timer (`newsroom-kb-backup.timer`, Sundays 09:00 Europe/Madrid, `Persistent=true`, ADR 023) runs the
-backup automatically:
+backup automatically and mirrors `kb/` to the private GitHub repo `pepeajc/newsroom-kb` (ADR 026):
 
 ```bash
 cp deploy/systemd/newsroom-kb-backup.{service,timer} ~/.config/systemd/user/
 systemctl --user daemon-reload && systemctl --user enable --now newsroom-kb-backup.timer
 systemctl --user list-timers newsroom-kb-backup.timer
+scripts/kb/push.sh                   # manual mirror now (clonable at ~/.local/share/newsroom-kb-mirror)
 ```
 
-The tarballs stay local and are not in git on purpose; point the unit's `ExecStart` at an external disk or a private
-repo if you later want an off-machine copy.
+`newsroom-kb-backup.service` runs `scripts/kb/backup.sh` (local tarball, newest 8 kept) and then
+`scripts/kb/push.sh` (rsync into `~/.local/share/newsroom-kb-mirror`, commit only if changed, push `main`). If the
+push fails, the local tarball already exists and the unit shows failed. The mirror is private and contains only the
+`kb/` tree (cards, relations, proposals): no credentials, database or drafts. Restore with `git clone` or `tar -xf`.
 
 ## Proposals: review, then file them
 

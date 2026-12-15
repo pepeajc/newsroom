@@ -30,6 +30,7 @@ python3 scripts/kb/nba_players.py            # NBA.com rosters + Wikidata → da
 cargo run -- kb import --area nba <file.json> [--dry-run]   # create new cards only; report in kb/_proposals/
 cargo run -- kb check-rosters --area nba     # compare cards with NBA.com team pages; `kb proposals` lists reports
 scripts/kb/backup.sh [dest] [keep]           # dated tarball of kb/ (local only; weekly timer ADR 023, keeps newest 8); reviewed reports go to _proposals/<area>/done/
+scripts/kb/push.sh                           # mirror kb/ to the private GitHub repo (ADR 026; run by the weekly timer after backup.sh)
 cargo run -- facts --area nba --limit 1      # body + fact sheet for approved stories (needs Ollama, ~5 min each)
 cargo run -- write --area nba [--writer recap] [--limit 1]   # drafts for stories with a fact sheet
 cargo run -- verify --area nba [--all] [--story ID] [--no-llm]   # A + B on pending drafts; --story limits to one story (--no-llm: deterministic only, nothing stored)

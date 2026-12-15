@@ -123,11 +123,12 @@ cargo run -- kb validate --area nba
 cargo run -- kb search --area nba "Wembanyama Spurs"
 cargo run -- kb proposals                           # list the compare-only reports
 scripts/kb/backup.sh                                # dated tarball of kb/ → ~/backups/ (newest 8 kept)
+scripts/kb/push.sh                                  # mirror kb/ to the private GitHub repo (ADR 026)
 ```
 
 Area KB data is **local only** (git-ignored, ADR 011): a fresh clone has no cards, so back it up — the
-`newsroom-kb-backup.timer` user timer does this weekly (install it with `deploy/systemd/newsroom-kb-backup.*`,
-ADR 023). Reviewed
+`newsroom-kb-backup.timer` user timer does this weekly, creates a local tarball and mirrors `kb/` to the private
+`pepeajc/newsroom-kb` repo (install with `deploy/systemd/newsroom-kb-backup.*`, ADRs 023/026). Reviewed
 proposals are moved to `kb/_proposals/<area>/done/`; details in
 [`docs/notes/kb-maintenance.md`](docs/notes/kb-maintenance.md).
 

@@ -18,8 +18,10 @@ found no DNS and stored 0 articles.
   faithful but below the old `recap` 150 and `market` 200 minimums; lowered to 120 and 140 (upper bounds and the
   length gate unchanged), regression test in `config.rs`, and `verify --story <ID>` for re-checking one draft.
   Story 301 re-verified `verified` after the calibration (90 s, 1 attempt).
-- Weekly local KB backup (ADR 023): `newsroom-kb-backup.timer` installed and enabled 2026-12-15 (Sundays 09:00
-  Europe/Madrid, `Persistent=true`); `scripts/kb/backup.sh` keeps the newest 8 tarballs in `~/backups/`.
+- Weekly KB backup + private mirror (ADRs 023/026): `newsroom-kb-backup.timer` installed and enabled 2026-12-15
+  (Sundays 09:00 Europe/Madrid, `Persistent=true`); `scripts/kb/backup.sh` keeps the newest 8 tarballs in
+  `~/backups/`, and `scripts/kb/push.sh` mirrors `kb/` to the private GitHub repo `pepeajc/newsroom-kb`
+  (mirror clone at `~/.local/share/newsroom-kb-mirror`, first snapshot pushed 2026-12-15).
 - Re-verified the 2026-12-14 open drafts with the updated verifier (2026-12-15): 298 `verified` (0/9),
   308 `verified` (0/14, table header skipped), 309 `verified` after 1 retry (attribution fix, 0/12; "Wemby" via KB).
   Only 301 stays `needs_review`, by the length gate (128 words, `recap` range 150–500), 0/7 sentence issues.
@@ -56,16 +58,16 @@ found no DNS and stored 0 articles.
 1. Writer length issue — **done 2026-12-15** (ADR 024).
 2. Prepare Phase 9 (second area) from `_template/` with sources `active = false` until reviewed — **scaffold done
    2026-12-15** (tennis, ADR 025); source review/activation pending.
-3. Off-machine KB backup copy (private repo or external disk; local weekly timer already runs, ADR 023).
+3. Off-machine KB backup copy — **done 2026-12-15** (private GitHub repo `pepeajc/newsroom-kb`, ADR 026).
 4. Optional Phase 8 items in a branch/worktree (box scores as S source, semantic dedup), not deployed until the
    morning runs are observed.
 5. Minor cleanup (backup rotation test, dashboard backup-timer status, known limits).
 Do not touch the verifier prompt or the ensemble (ADR 005) until 2–3 mornings of runs have been observed.
 
 ## Blockers / open questions
-- Area KB data (`kb/nba/`, `kb/_proposals/nba/`) is local only (git-ignored, ADR 011); weekly local backups are
-  scheduled (ADR 023) but off-machine copies still require choosing a private repo or external disk. A fresh clone
-  has no NBA cards.
+- Area KB data (`kb/nba/`, `kb/_proposals/nba/`) is local only (git-ignored, ADR 011); weekly local backups
+  (ADR 023) and the private GitHub mirror `pepeajc/newsroom-kb` (ADR 026) cover it. A fresh clone of the main repo
+  still has no NBA cards; restore from the mirror or a tarball.
 - More sources (Fox Sports etc.): deferred by the user on 2026-12-07; current 5 sources are enough to start.
   Revisit after real use (see `docs/notes/sources-nba.md`).
 - Cloud: `facts` is the next candidate (to drop the ADR 005 caps that exist because the local model

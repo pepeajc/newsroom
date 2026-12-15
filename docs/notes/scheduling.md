@@ -16,9 +16,9 @@ journalctl --user -u newsroom.service -e        # summary of the last run
 loginctl enable-linger $USER                    # optional: run even when not logged in
 ```
 
-`newsroom-kb-backup.timer` is independent of the pipeline: it backs up `kb/` every Sunday at 09:00 Europe/Madrid
-into `~/backups/` (persistent, newest 8 tarballs kept, ADR 023). See `docs/notes/kb-maintenance.md` for rotation and
-destination options.
+`newsroom-kb-backup.timer` is independent of the pipeline: every Sunday at 09:00 Europe/Madrid it backs up `kb/`
+into `~/backups/` (persistent, newest 8 tarballs kept, ADR 023) and mirrors it to the private GitHub repo
+`pepeajc/newsroom-kb` (ADR 026). See `docs/notes/kb-maintenance.md` for rotation and restore.
 
 - `Persistent=true`: a run missed while the machine was off happens at the next boot.
 - `Ollama` is a system service; `run` pings it and skips the LLM stages (reported in the summary) if it is down.

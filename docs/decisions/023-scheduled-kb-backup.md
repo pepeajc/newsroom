@@ -25,5 +25,5 @@ decided on 2026-12-15 to automate it locally.
 
 ## Consequences
 - Weekly protection against accidental edits/deletions in `kb/`; the last 8 weeks are kept.
-- Backups do not survive disk loss until an off-machine destination is chosen.
+- Backups did not survive disk loss until an off-machine destination was chosen; ADR 026 adds a private GitHub mirror.
 - A single weekly tarball is enough for a KB of this size; rotation prevents unbounded growth in `~/backups/`.

@@ -1,8 +1,9 @@
 [Unit]
-Description=Back up the local-only newsroom knowledge base
+Description=Back up the local-only newsroom knowledge base and mirror it to the private repo
 
 [Service]
 Type=oneshot
 WorkingDirectory=%h/Escritorio/Proyectos/editoralMultiAgent
 ExecStart=%h/Escritorio/Proyectos/editoralMultiAgent/scripts/kb/backup.sh
+ExecStart=%h/Escritorio/Proyectos/editoralMultiAgent/scripts/kb/push.sh
 Nice=10
