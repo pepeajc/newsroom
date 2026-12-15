@@ -44,7 +44,7 @@ cargo run -- fetch    --area nba                        # store new items + grou
 cargo run -- evaluate --area nba --limit 10             # prefilter + editor (needs Ollama)
 cargo run -- facts    --area nba --limit 1              # fact sheet for approved stories (~5 min each)
 cargo run -- write    --area nba [--writer recap]       # drafts into output/<area>/<date>/
-cargo run -- verify   --area nba [--all]                # check drafts, retry the writer if needed
+cargo run -- verify   --area nba [--all] [--story ID]   # check drafts, retry the writer if needed
 cargo run -- run      --area nba [--dry-run]            # the same, end to end, plus publish
 ```
 

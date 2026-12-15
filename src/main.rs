@@ -108,6 +108,9 @@ enum Command {
         /// Also re-check drafts that were already verified.
         #[arg(long)]
         all: bool,
+        /// Only re-check drafts of this story id (use with --all for one needs_review draft).
+        #[arg(long)]
+        story: Option<i64>,
         /// Deterministic checks only (no Ollama, nothing stored).
         #[arg(long)]
         no_llm: bool,
@@ -274,12 +277,13 @@ fn main() -> Result<()> {
         Command::Verify {
             area,
             all,
+            story,
             no_llm,
             model,
             ..
         } => {
             let model = parse_model(model.as_deref())?;
-            verify(&cfg, area.as_deref(), all, no_llm, model.as_ref())
+            verify(&cfg, area.as_deref(), all, story, no_llm, model.as_ref())
         }
         Command::Kb {
             command: KbCommand::Validate { area },
@@ -632,6 +636,7 @@ fn verify(
     cfg: &Config,
     area: Option<&str>,
     all: bool,
+    story: Option<i64>,
     no_llm: bool,
     model: Option<&config::ModelSpec>,
 ) -> Result<()> {
@@ -644,7 +649,15 @@ fn verify(
     let runtime = tokio::runtime::Runtime::new()?;
     for area in cfg.selected_areas(area)? {
         println!("# Area {}", area.id());
-        runtime.block_on(verifier::run(cfg, area, &db, ollama.as_ref(), all, model))?;
+        runtime.block_on(verifier::run(
+            cfg,
+            area,
+            &db,
+            ollama.as_ref(),
+            all,
+            story,
+            model,
+        ))?;
     }
     Ok(())
 }
@@ -679,7 +692,7 @@ fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
                 ("evaluate", &|| evaluate(cfg, Some(id), None)),
                 ("facts", &|| build_facts(cfg, Some(id), None, None)),
                 ("write", &|| write_drafts(cfg, Some(id), None, None)),
-                ("verify", &|| verify(cfg, Some(id), false, false, None)),
+                ("verify", &|| verify(cfg, Some(id), false, None, false, None)),
             ];
             for (name, stage) in llm {
                 stages.push(if ollama_up {

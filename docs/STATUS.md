@@ -10,6 +10,10 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Writer length calibration (ADR 024): real lean drafts (301 128 words / 8 S facts, 131 136 / 6, 231 144 / 8) were
+  faithful but below the old `recap` 150 and `market` 200 minimums; lowered to 120 and 140 (upper bounds and the
+  length gate unchanged), regression test in `config.rs`, and `verify --story <ID>` for re-checking one draft.
+  Story 301 re-verified `verified` after the calibration (90 s, 1 attempt).
 - Weekly local KB backup (ADR 023): `newsroom-kb-backup.timer` installed and enabled 2026-12-15 (Sundays 09:00
   Europe/Madrid, `Persistent=true`); `scripts/kb/backup.sh` keeps the newest 8 tarballs in `~/backups/`.
 - Re-verified the 2026-12-14 open drafts with the updated verifier (2026-12-15): 298 `verified` (0/9),
@@ -35,13 +39,22 @@ found no DNS and stored 0 articles.
 
 ## Next step
 1. **Watch 2–3 mornings** with the new binary (rebuild with `cargo build --release` after code changes) before changing
-   more. 301 (128 words, outside `recap` 150–500) stays for human review or a writer-prompt fix. The ensemble idea
-   (ADR 005) and a better verifier prompt (cloud note: bigger models were *less* strict) come after.
+   more. 301 was fixed by the range calibration and re-verified `verified` (ADR 024). The ensemble idea (ADR 005)
+   and a better verifier prompt (cloud note: bigger models were *less* strict) come after.
 2. Cloud for `facts` (ADR 020 / `docs/notes/cloud.md`), only if the ADR 005 fact-sheet caps hurt in real use.
 3. Optional Phase 8 items (box scores as S source, semantic dedup), then Phase 9 (second area, `docs/notes/new-area.md`).
 4. Known limits: stories already created are never merged with each other (ADR 013); title-case headlines skip the new
    nickname rule; an untranslated headline passes verification (the verifier is not a language checker, see
    `docs/notes/verifier-headlines.md`).
+
+### Work order while waiting for timer runs (agreed 2026-12-15)
+1. Writer length issue — **done 2026-12-15** (ADR 024).
+2. Prepare Phase 9 (second area) from `_template/` with sources `active = false` until reviewed.
+3. Off-machine KB backup copy (private repo or external disk; local weekly timer already runs, ADR 023).
+4. Optional Phase 8 items in a branch/worktree (box scores as S source, semantic dedup), not deployed until the
+   morning runs are observed.
+5. Minor cleanup (backup rotation test, dashboard backup-timer status, known limits).
+Do not touch the verifier prompt or the ensemble (ADR 005) until 2–3 mornings of runs have been observed.
 
 ## Blockers / open questions
 - Area KB data (`kb/nba/`, `kb/_proposals/nba/`) is local only (git-ignored, ADR 011); weekly local backups are

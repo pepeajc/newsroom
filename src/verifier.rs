@@ -414,18 +414,23 @@ fn length_ok(range: [u32; 2], words: usize) -> bool {
 /// `verify --area <id> [--all] [--no-llm]`. With the LLM: verify, retry the writer with the concrete
 /// problems up to `writer_retries` times, store `verified`/`needs_review`, attempts and report, rewrite the
 /// front matter and attach `<draft>.report.md`. Without it: deterministic checks printed, nothing stored.
+#[allow(clippy::too_many_arguments)]
 pub async fn run(
     cfg: &crate::config::Config,
     area: &crate::config::Area,
     db: &crate::db::Db,
     ollama: Option<&crate::llm::Llm>,
     all: bool,
+    story: Option<i64>,
     model_override: Option<&crate::config::ModelSpec>,
 ) -> anyhow::Result<()> {
     use anyhow::Context;
     let v = &cfg.global.verification;
     let model = model_override.unwrap_or(&cfg.global.models.verifier);
-    let rows = db.drafts_of_area(area.id(), !all)?;
+    let mut rows = db.drafts_of_area(area.id(), !all)?;
+    if let Some(id) = story {
+        rows.retain(|r| r.story_id == id);
+    }
     let known = kb_vocabulary(cfg, area);
     println!("Verify: {} drafts.", rows.len());
     for row in rows {

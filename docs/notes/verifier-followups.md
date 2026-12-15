@@ -36,9 +36,11 @@ Three fixes for the false alarms of the live run of 2026-12-14 (`docs/STATUS.md`
   after the changes (the run before the event-date id gave 9/9 and 1/2, the false alarm being `clean_recap`).
 - Headline battery (`verifier_headlines.toml`): see `verifier-headlines.md`.
 
-## Still open
+## Follow-up (2026-12-15)
 
-- The three drafts of 2026-12-14 (`298`, `308`, `309`) are `needs_review` with one flagged sentence each and are not
-  re-verified by `run` (it only takes `pending` drafts); `verify --area nba --all` re-checks them, at ~1–2 min each.
+- The three drafts of 2026-12-14 (`298`, `308`, `309`) were re-verified `verified` (see `STATUS.md`).
+- Story 301 stayed `needs_review` only by the length gate; its 8 S facts were fully covered by 128 words. The NBA
+  `recap`/`market` minimums were calibrated (`150 → 120`, `200 → 140`, ADR 024), and `verify --story <ID>` allows
+  re-checking one draft without re-verifying the whole area. 301 re-verified `verified` (2026-12-15, 0/7 flagged).
 - Story 309's draft title was the English headline in a Spanish body. The verifier accepts a translation *or* the
   original (it is not a language checker); the writer-side answer is faithfulness rule 8.

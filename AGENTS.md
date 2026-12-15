@@ -32,7 +32,7 @@ cargo run -- kb check-rosters --area nba     # compare cards with NBA.com team p
 scripts/kb/backup.sh [dest] [keep]           # dated tarball of kb/ (local only; weekly timer ADR 023, keeps newest 8); reviewed reports go to _proposals/<area>/done/
 cargo run -- facts --area nba --limit 1      # body + fact sheet for approved stories (needs Ollama, ~5 min each)
 cargo run -- write --area nba [--writer recap] [--limit 1]   # drafts for stories with a fact sheet
-cargo run -- verify --area nba [--all] [--no-llm]   # A + B on pending drafts (--no-llm: deterministic only, nothing stored)
+cargo run -- verify --area nba [--all] [--story ID] [--no-llm]   # A + B on pending drafts; --story limits to one story (--no-llm: deterministic only, nothing stored)
 cargo run -- verify --area nba --labelled tests/eval/nba/verifier.toml [--model cloud:<id>]   # trap battery, no DB writes (ADR 020)
 cargo run -- run [--area <id>] [--dry-run]   # whole pipeline per area + publish (ADR 019); needs Ollama
 cargo run -- serve [--port 8787]             # local dashboard: timer status, schedule, pipeline, controls (ADR 021)

@@ -776,6 +776,20 @@ mod tests {
     }
 
     #[test]
+    fn nba_word_ranges_accept_lean_live_drafts() {
+        // ADR 024: faithful drafts backed by 6–8 S facts reached 128 (recap) and 144 (market) words.
+        let cfg = Config::load(&repo_root()).unwrap();
+        let nba = cfg.area("nba").unwrap();
+        let fits = |writer: &str, words: u32| {
+            let [min, max] = nba.writer(writer).unwrap().word_range;
+            (min..=max).contains(&words)
+        };
+        assert!(fits("recap", 128));
+        assert!(fits("recap", 136));
+        assert!(fits("market", 144));
+    }
+
+    #[test]
     fn template_area_is_valid_apart_from_its_id() {
         let root = repo_root();
         let area = Area::load(&root.join("config/areas/_template")).unwrap();

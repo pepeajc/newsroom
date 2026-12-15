@@ -430,7 +430,7 @@ mod tests {
             "Skill: Game recap structure",
             "Skill: Absolute dates",
             "\"rebound\" → \"rebote\"",
-            "in Spanish of 150–500 words",
+            "in Spanish of 120–500 words",
             "Faithfulness rules",
             "Headline: it must say what the fact sheet's `factual_headline` says",
             "# FACT SHEET",
