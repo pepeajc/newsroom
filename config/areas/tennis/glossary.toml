@@ -1,0 +1,31 @@
+# EN -> output-language terminology. Also feeds the verifier's allowed vocabulary.
+[terms]
+"Grand Slam" = "Grand Slam"
+"seed" = "cabeza de serie"
+"seeded" = "cabeza de serie"
+"draw" = "cuadro"
+"tiebreak" = "tie-break"
+"tie-breaker" = "tie-break"
+"match point" = "punto de partido"
+"break point" = "punto de break"
+"set point" = "punto de set"
+"break" = "break"
+"ace" = "ace"
+"retirement" = "retirada"
+"walkover" = "walkover"
+"quarterfinals" = "cuartos de final"
+"semifinals" = "semifinales"
+"final" = "final"
+"runner-up" = "subcampeón"
+"title" = "título"
+"ranking" = "ranking"
+"wild card" = "invitación"
+"straight sets" = "dos sets a cero"
+"clay court" = "tierra batida"
+"hard court" = "pista dura"
+"grass court" = "hierba"
+
+[allowed_vocabulary]
+list = ["ATP", "WTA", "ITF", "Grand Slam", "Australian Open", "Roland Garros", "Wimbledon", "US Open",
+        "Masters 1000", "ATP Finals", "WTA Finals", "Copa Davis", "Davis Cup", "Billie Jean King Cup",
+        "Laver Cup", "tie-break", "break", "ace", "set"]

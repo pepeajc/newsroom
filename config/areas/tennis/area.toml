@@ -1,0 +1,60 @@
+# Tennis area (ATP/WTA). Prepared in Phase 9; inactive until sources are reviewed.
+id = "tennis"
+name = "Tennis"
+active = false
+output_language = "es"
+
+[general]
+relevance_threshold = 7
+max_stories_per_day = 5
+editor_batch_size = 10
+max_age_hours = 36
+
+[prefilter]
+include_words = []
+exclude_words = ["betting", "odds", "apuestas", "cuotas", "fantasy", "sponsored"]
+
+[classification]
+categories = ["results", "rankings", "injuries", "tournaments", "analysis", "off_court", "business", "discard"]
+
+# One line per category, shown to the editor. Say what belongs and what does not.
+[classification.descriptions]
+results     = "A match or tournament that was played: winner, score/sets, key moments, standout performance. Not previews, draws or schedules."
+rankings    = "Rankings, seeding changes, records and statistical milestones (career totals, firsts, streaks)."
+injuries    = "Injuries, medical withdrawals, retirements during a match and return updates."
+tournaments = "Tournament operations: draw, schedule, venue, surface, format changes, invitations and qualification."
+analysis    = "Trends and explanations built on stats (form, surface performance, tactics). Not opinion columns or predictions."
+off_court   = "Player and team news off the court: coaching changes, retirements, discipline, personal announcements, sponsorships."
+business    = "Tour and tournament business: prize money, TV rights, governance, calendar changes, league/ITF business."
+discard     = "Off-topic (other sports), promotional, betting, TV listings, gossip, fan anecdotes, predictions, old events."
+
+# Allowed writers per category. The editor may pick a subset, never a writer outside the list.
+# "discard" must not be routed.
+[routing]
+results     = ["recap", "explainer"]
+rankings    = ["analyst", "explainer"]
+injuries    = ["explainer"]
+tournaments = ["explainer", "recap"]
+analysis    = ["analyst"]
+off_court   = ["explainer"]
+business    = ["explainer"]
+
+[selection]
+priority_topics = [
+  "Grand Slam, Masters 1000, ATP Finals and WTA Finals results",
+  "Notable upsets and exceptional individual performances",
+  "Rankings, records and historic milestones",
+  "Injuries and withdrawals of relevant players",
+  "Major off-court or business news",
+]
+ignore_topics = ["Clickbait", "Betting content", "Advertorials", "Predictions", "Power rankings"]
+rumours = "attributed_only"          # attributed_only | reject | allow
+editor_instructions = """
+Prefer items with verifiable data (scores, rankings, results, official confirmations).
+Predictions, previews, listicles and "who can win" pieces score 5 or less unless they report new facts.
+Second-hand versions of a story score lower than the direct report.
+A journalist's report is a normal attributed report, not second-hand.
+Events older than a week are not news.
+Our readers are Spanish: Spanish players and Spanish tournaments (Madrid, Barcelona, Davis Cup/Billie Jean King Cup ties in Spain)
+are of special interest.
+"""

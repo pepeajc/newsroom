@@ -1,0 +1,29 @@
+# Tennis writers. Paths are relative to this folder; "@common/" = config/skills/.
+# Skills govern FORM only. system_prompts/faithfulness_rules.md is always appended.
+
+[[writers]]
+id = "recap"
+name = "Match recap writer"
+model = "gemma4-26b-a4b:q4km"
+temperature = 0.4
+persona = "prompts/recap.md"
+skills = ["skills/match_recap.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
+word_range = [120, 500]
+
+[[writers]]
+id = "analyst"
+name = "Stats and rankings analyst"
+model = "gemma4-26b-a4b:q4km"
+temperature = 0.3
+persona = "prompts/analyst.md"
+skills = ["@common/absolute_dates.md", "@common/rigorous_tone.md"]
+word_range = [250, 700]
+
+[[writers]]
+id = "explainer"
+name = "General-audience explainer"
+model = "gemma4-26b-a4b:q4km"
+temperature = 0.6
+persona = "prompts/explainer.md"
+skills = ["@common/seo_blog_structure.md", "@common/source_attribution.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
+word_range = [200, 450]

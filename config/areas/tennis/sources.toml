@@ -1,0 +1,35 @@
+# Tennis sources. Candidates only: all inactive until robots/terms and extraction are reviewed
+# (Phase 9, see docs/notes/sources-tennis.md). Body extraction order:
+# JSON-LD articleBody → body_selector → automatic (src/fetcher/extract.rs).
+
+[[sources]]
+name = "Mundo Deportivo Tenis"
+active = false
+kind = "rss"
+language = "es"
+url = "https://www.mundodeportivo.com/rss/tenis.xml"
+max_items = 40
+
+[[sources]]
+name = "Marca Tenis"
+active = false
+kind = "rss"
+language = "es"
+url = "https://www.marca.com/rss/tenis.xml"
+max_items = 40
+
+[[sources]]
+name = "ESPN Tennis"
+active = false
+kind = "rss"
+language = "en"
+url = "https://www.espn.com/espn/rss/tennis/news"
+max_items = 30
+
+[[sources]]
+name = "BBC Sport Tennis"
+active = false
+kind = "rss"
+language = "en"
+url = "https://feeds.bbci.co.uk/sport/tennis/rss.xml"
+max_items = 20

@@ -38,6 +38,7 @@ template for the next one.
 | [022](decisions/022-documentation-upkeep.md) | Documentation upkeep: index, drift checks, KB backup |
 | [023](decisions/023-scheduled-kb-backup.md) | Scheduled local KB backup with rotation |
 | [024](decisions/024-writer-length-ranges.md) | Writer length ranges calibrated to lean fact sheets |
+| [025](decisions/025-tennis-area.md) | Second area: tennis (ATP/WTA), prepared inactive |
 | [000](decisions/000-template.md) | Template for the next ADR |
 
 ## Notes
@@ -61,6 +62,7 @@ plans of finished phases (kept for history).
 | [phase7-plan.md](notes/phase7-plan.md) | Phase 7 (verifier) step-by-step plan — CLOSED |
 | [scheduling.md](notes/scheduling.md) | systemd timer, first install, dashboard |
 | [sources-nba.md](notes/sources-nba.md) | NBA source survey: accepted and rejected, with reasons |
+| [sources-tennis.md](notes/sources-tennis.md) | Tennis source candidates (inactive) and activation checklist |
 | [verifier-headlines.md](notes/verifier-headlines.md) | Headline false positive: cause, fix and measurements |
 | [verifier-followups.md](notes/verifier-followups.md) | Verifier false alarms: KB names, table headers, length gate (2026-12-14) |
 
