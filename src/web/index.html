@@ -32,6 +32,163 @@
   .name { font-weight:600; } .model { display:inline-block; margin:4px 6px 0 0; padding:0 8px; border:1px solid var(--line); border-radius:10px; font-size:12px; color:var(--muted); }
   .counts { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 10px; }
   .chip { padding:1px 10px; border:1px solid var(--line); border-radius:10px; font-size:13px; }
+  .draft-card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:16px; transition: opacity .3s, transform .3s; }
+  .draft-card.verified { border-left:4px solid var(--ok); }
+  .draft-card.needs_review { border-left:4px solid var(--warn); }
+  .draft-card.pending { border-left:4px solid var(--muted); }
+  .draft-card.approved-anim { opacity:0; transform:translateX(20px); }
+  .draft-header { display:flex; justify-content:space-between; align-items:start; margin-bottom:12px; }
+  .draft-title { font-size:16px; font-weight:600; margin:0 0 4px; }
+  .draft-meta { display:flex; flex-wrap:wrap; gap:12px; font-size:13px; color:var(--muted); }
+  .badge { padding:2px 8px; border-radius:4px; font-size:12px; font-weight:600; }
+  .badge.verified { background:var(--ok); color:#fff; }
+  .badge.needs_review { background:var(--warn); color:#fff; }
+  .badge.pending { background:var(--muted); color:#fff; }
+  .draft-body { margin:12px 0; padding:12px; background:var(--bg); border-radius:6px; max-height:400px; overflow:auto; }
+  .draft-body h1 { font-size:18px; margin:0 0 8px; }
+  .draft-body h2 { font-size:15px; margin:12px 0 6px; }
+  .draft-body h3 { font-size:14px; margin:10px 0 4px; }
+  .draft-body p { margin:0 0 8px; }
+  .draft-body ul { margin:4px 0 8px; padding-left:24px; }
+  .draft-body table { font-size:13px; }
+  .draft-body table td, .draft-body table th { padding:4px 8px; border:1px solid var(--line); }
+  .draft-sources { margin:8px 0; }
+  .draft-sources a { display:inline-block; margin:2px 4px 2px 0; padding:4px 8px; background:var(--accent); color:#fff; text-decoration:none; border-radius:4px; font-size:12px; }
+  .draft-sources a:hover { opacity:0.8; }
+  .draft-media { margin:12px 0; display:flex; flex-direction:column; gap:8px; }
+  .draft-media-image { max-width:100%; max-height:400px; border-radius:6px; object-fit:contain; background:#000; }
+  .draft-media-video { width:100%; aspect-ratio:16/9; border:none; border-radius:6px; }
+  .draft-media-tweet { display:inline-flex; align-items:center; gap:6px; padding:8px 12px; background:#15202b; color:#fff; text-decoration:none; border-radius:6px; font-size:14px; }
+  .draft-media-tweet:hover { background:#1d2f3f; }
+  .collapsible { margin:8px 0; }
+  .collapsible summary { cursor:pointer; padding:6px 10px; background:var(--bg); border-radius:4px; font-size:13px; }
+  .collapsible[open] summary { margin-bottom:8px; }
+  .fact-list { list-style:none; padding:0; margin:8px 0; }
+  .fact-list li { padding:6px 0; border-bottom:1px solid var(--line); font-size:13px; }
+  .fact-list li:last-child { border-bottom:0; }
+  .fact-id { font-weight:600; color:var(--accent); margin-right:8px; }
+  .draft-actions { display:flex; gap:8px; margin-top:12px; align-items:center; }
+  .draft-actions button { font-size:13px; padding:6px 12px; }
+  button.approve { background:var(--ok); border-color:var(--ok); color:#fff; }
+  button.approve:hover { opacity:.9; }
+  button.approve:disabled { opacity:.45; cursor:wait; }
+  table.runs { width:100%; border-collapse:collapse; font-size:13px; }
+  table.runs th, table.runs td { padding:8px; text-align:left; border-bottom:1px solid var(--line); }
+  table.runs th { font-weight:600; color:var(--muted); text-transform:uppercase; font-size:12px; }
+  .tabs { display:flex; gap:2px; border-bottom:2px solid var(--line); margin-bottom:16px; }
+  .tab { padding:8px 16px; cursor:pointer; border:none; background:transparent; color:var(--muted); font-size:14px; font-weight:500; border-bottom:2px solid transparent; margin-bottom:-2px; transition:color .15s, border-color .15s; }
+  .tab:hover { color:var(--ink); }
+  .tab.active { color:var(--accent); border-bottom-color:var(--accent); }
+  .tab .count { display:inline-block; margin-left:6px; padding:1px 6px; border-radius:8px; background:var(--line); font-size:11px; font-weight:600; }
+  .tab.active .count { background:var(--accent); color:#fff; }
+  .filters { display:flex; gap:12px; align-items:center; margin-bottom:16px; font-size:13px; }
+  .filters label { color:var(--muted); }
+  .filters select { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:4px; background:var(--card); color:var(--ink); }
+  .empty-state { text-align:center; padding:32px 16px; color:var(--muted); font-size:14px; }
+  .toast { position:fixed; bottom:20px; right:20px; padding:12px 20px; border-radius:8px; font-size:14px; font-weight:500; box-shadow:0 4px 12px rgba(0,0,0,.15); z-index:1000; animation:slideIn .3s ease-out; max-width:400px; }
+  .toast.success { background:var(--ok); color:#fff; }
+  .toast.error { background:var(--bad); color:#fff; }
+  .toast.info { background:var(--accent); color:#fff; }
+  @keyframes slideIn { from { transform:translateX(100%); opacity:0; } to { transform:translateX(0); opacity:1; } }
+  @keyframes slideOut { from { transform:translateX(0); opacity:1; } to { transform:translateX(100%); opacity:0; } }
+  .progress-meta { font-size:13px; color:var(--muted); }
+  .progress-stages { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+  .stage-badge { display:flex; align-items:center; gap:6px; padding:6px 12px; border-radius:6px; font-size:14px; font-weight:500; background:var(--bg); color:var(--muted); border:2px solid transparent; transition:all .3s; }
+  .stage-badge.running { background:var(--accent); color:#fff; border-color:var(--accent); animation:pulse 2s infinite; }
+  .stage-badge.completed { background:var(--ok); color:#fff; border-color:var(--ok); }
+  .stage-badge.failed { background:var(--bad); color:#fff; border-color:var(--bad); }
+  .stage-badge.skipped { background:var(--muted); color:#fff; border-color:var(--muted); opacity:.6; }
+  .stage-icon { font-size:16px; }
+  .progress-log { margin-top:16px; padding:12px; background:var(--bg); border-radius:6px; font-family:'Courier New', monospace; font-size:12px; color:var(--muted); max-height:200px; overflow-y:auto; white-space:pre-wrap; }
+  @keyframes pulse { 0%, 100% { opacity:1; } 50% { opacity:.7; } }
+  
+  /* Kanban view */
+  .kanban-container {
+    display: flex;
+    gap: 12px;
+    overflow-x: auto;
+    padding: 16px 0;
+  }
+  
+  .kanban-column {
+    min-width: 280px;
+    background: var(--bg);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 12px;
+  }
+  
+  .kanban-column-title {
+    font-size: 14px;
+    font-weight: 600;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 2px solid var(--accent);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  
+  .kanban-count {
+    background: var(--accent);
+    color: var(--fg);
+    padding: 2px 8px;
+    border-radius: 12px;
+    font-size: 12px;
+  }
+  
+  .kanban-card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 10px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    transition: transform 0.2s, box-shadow 0.2s;
+  }
+  
+  .kanban-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+  }
+  
+  .kanban-card-title {
+    font-size: 13px;
+    font-weight: 500;
+    margin-bottom: 6px;
+    line-height: 1.3;
+  }
+  
+  .kanban-card-meta {
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  
+  .kanban-card-badge {
+    display: inline-block;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 600;
+  }
+  
+  .badge-evaluated { background: #f0ad4e; color: white; }
+  .badge-approved { background: #5cb85c; color: white; }
+  .badge-fact_sheet { background: #5bc0de; color: white; }
+  .badge-written { background: #337ab7; color: white; }
+  .badge-fetched { background: #777; color: white; }
+  .badge-new { background: #999; color: white; }
+  
+  .kanban-empty {
+    text-align: center;
+    color: var(--muted);
+    padding: 20px;
+    font-size: 13px;
+  }
+  
   ul.files { margin:4px 0 8px; padding-left:20px; } pre { margin:0; max-height:280px; overflow:auto; font-size:12px; white-space:pre-wrap; }
 </style>
 </head>
@@ -44,7 +201,7 @@
 
   <div class="grid" id="summary"></div>
 
-  <section class="card">
+  <section class="card" id="controls-section">
     <h2>Controls</h2>
     <div class="actions">
       <button id="b-install">Install timer</button>
@@ -55,9 +212,54 @@
     </div>
     <div id="msg" class="small"></div>
     <div id="hints" class="small muted"></div>
+    <div id="pipeline-status" class="small" style="margin-top:8px; display:none;">
+      <span id="pipeline-indicator" class="badge" style="background:var(--accent); color:#fff; padding:2px 8px; border-radius:4px; font-size:12px; font-weight:600;">
+        <span class="dot" style="background:#fff; width:8px; height:8px; border-radius:50%; display:inline-block; margin-right:6px; animation:pulse 2s infinite;"></span>
+        Pipeline running
+      </span>
+      <button id="progress-toggle" style="margin-left:12px; font-size:12px; padding:4px 10px;">Show progress</button>
+      <button id="kanban-toggle" style="margin-left:8px; font-size:12px; padding:4px 10px;">Kanban View</button>
+    </div>
+    <div id="progress-wrapper" style="max-height:0; overflow:hidden; transition:max-height 0.4s ease-in-out;">
+      <div id="progress-panel" style="margin-top:12px; padding-top:12px; border-top:1px solid var(--line);">
+        <div class="progress-meta" id="progress-meta" style="margin-bottom:12px;"></div>
+        <div class="progress-stages" id="progress-stages"></div>
+        <div class="progress-log" id="progress-log"></div>
+      </div>
+    </div>
   </section>
 
+  <div id="kanban-section" style="display:none;">
+    <div class="tabs" style="margin-top:16px;">
+      <button class="tab-button active" data-section="kanban">Kanban</button>
+    </div>
+    <div id="kanban-content" style="margin-top:12px;">
+      <div class="kanban-container" id="kanban-container"></div>
+    </div>
+  </div>
+
   <div id="areas"></div>
+
+  <section class="card">
+    <h2>Approval queue</h2>
+    <div class="tabs" id="approval-tabs">
+      <button class="tab active" data-status="verified">Verified <span class="count" id="count-verified">0</span></button>
+      <button class="tab" data-status="needs_review">Needs review <span class="count" id="count-needs_review">0</span></button>
+      <button class="tab" data-status="pending">Pending <span class="count" id="count-pending">0</span></button>
+    </div>
+    <div class="filters">
+      <label>Date:</label>
+      <select id="date-filter">
+        <option value="">All dates</option>
+      </select>
+    </div>
+    <div id="approval-queue">Loading…</div>
+  </section>
+
+  <section class="card">
+    <h2>Run history</h2>
+    <div id="run-history">Loading…</div>
+  </section>
 
   <section class="card">
     <h2>Last log lines</h2>
@@ -157,12 +359,427 @@ function renderAreas(s) {
   }
 }
 
+function renderMarkdown(text) {
+  // Basic Markdown to HTML: headers, bold, italic, links, lists, tables
+  let html = text
+    .replace(/^### (.+)$/gm, '<h3>$1</h3>')
+    .replace(/^## (.+)$/gm, '<h2>$1</h2>')
+    .replace(/^# (.+)$/gm, '<h1>$1</h1>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+    .replace(/\*(.+?)\*/g, '<em>$1</em>')
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/^- (.+)$/gm, '<li>$1</li>')
+    .replace(/^(\d+)\. (.+)$/gm, '<li>$2</li>');
+  // Wrap consecutive <li> in <ul>
+  html = html.replace(/(<li>.*<\/li>\n?)+/g, (match) => '<ul>' + match + '</ul>');
+  // Tables (basic)
+  html = html.replace(/^\|(.+)\|$/gm, (match) => {
+    const cells = match.split('|').filter(c => c.trim()).map(c => c.trim());
+    if (cells.every(c => /^[-:]+$/.test(c))) return ''; // separator
+    const tag = 'td';
+    return '<tr>' + cells.map(c => `<${tag}>${c}</${tag}>`).join('') + '</tr>';
+  });
+  html = html.replace(/(<tr>.*<\/tr>\n?)+/g, (match) => '<table style="width:100%;border-collapse:collapse;margin:8px 0;">' + match + '</table>');
+  // Paragraphs
+  html = html.split(/\n\n+/).map(block => {
+    if (/^<(h\d|ul|ol|table|tr)/.test(block.trim())) return block;
+    return '<p>' + block.replace(/\n/g, '<br>') + '</p>';
+  }).join('\n');
+  return html;
+}
+
+// --- Toast notifications ---
+function showToast(message, type = 'success', duration = 4000) {
+  const toast = el('div', 'toast ' + type, message);
+  document.body.append(toast);
+  setTimeout(() => {
+    toast.style.animation = 'slideOut .3s ease-in';
+    setTimeout(() => toast.remove(), 300);
+  }, duration);
+}
+
+// --- Tab and filter state ---
+let currentTab = 'verified';
+let currentDateFilter = '';
+let allDrafts = [];
+
+// --- Approval queue ---
+async function loadDrafts(area) {
+  try {
+    allDrafts = await (await fetch(`/api/drafts/${area}`)).json();
+    updateTabs();
+    updateDateFilter();
+    renderFilteredDrafts(area);
+  } catch (e) {
+    $('approval-queue').textContent = 'Failed to load drafts.';
+  }
+}
+
+function updateTabs() {
+  const counts = { verified: 0, needs_review: 0, pending: 0 };
+  for (const d of allDrafts) {
+    if (counts[d.verification] !== undefined) counts[d.verification]++;
+  }
+  for (const [status, n] of Object.entries(counts)) {
+    const countEl = $('count-' + status);
+    if (countEl) countEl.textContent = n;
+  }
+}
+
+function updateDateFilter() {
+  const dates = [...new Set(allDrafts.map(d => d.event_date).filter(Boolean))].sort().reverse();
+  const sel = $('date-filter');
+  const prev = sel.value;
+  sel.replaceChildren(el('option', '', 'All dates'));
+  for (const dt of dates) {
+    const opt = el('option', '', dt);
+    opt.value = dt;
+    sel.append(opt);
+  }
+  sel.value = dates.includes(prev) ? prev : '';
+  currentDateFilter = sel.value;
+}
+
+function renderFilteredDrafts(area) {
+  const box = $('approval-queue');
+  box.replaceChildren();
+  const filtered = allDrafts.filter(d => {
+    if (d.verification !== currentTab) return false;
+    if (currentDateFilter && d.event_date !== currentDateFilter) return false;
+    return true;
+  });
+  if (!filtered.length) {
+    box.append(el('div', 'empty-state', currentTab === 'verified' ? 'No verified drafts to approve.' : currentTab === 'needs_review' ? 'No drafts need review.' : 'No pending drafts.'));
+    return;
+  }
+  for (const d of filtered) {
+    box.append(renderDraftCard(d, area));
+  }
+}
+
+function renderDraftCard(d, area) {
+  const card = el('div', 'draft-card ' + d.verification);
+  card.dataset.storyId = d.story_id;
+  card.dataset.writerId = d.writer_id;
+
+  // Header
+  const header = el('div', 'draft-header');
+  const left = el('div');
+  left.append(el('div', 'draft-title', d.title));
+  const meta = el('div', 'draft-meta');
+  meta.append(el('span', '', 'writer: ' + d.writer_id));
+  if (d.event_date) meta.append(el('span', '', 'event: ' + d.event_date));
+  meta.append(el('span', '', d.words + ' words'));
+  meta.append(el('span', '', 'attempts: ' + d.attempts));
+  left.append(meta);
+  header.append(left);
+  header.append(el('span', 'badge ' + d.verification, d.verification.replace('_', ' ')));
+  card.append(header);
+
+  // Sources
+  if (d.sources.length) {
+    const src = el('div', 'draft-sources');
+    src.append(el('div', 'muted small', 'Sources:'));
+    const links = el('div');
+    for (const s of d.sources) {
+      const a = el('a', '', s.name);
+      a.href = s.url; a.target = '_blank'; a.rel = 'noopener';
+      links.append(a);
+    }
+    src.append(links);
+    card.append(src);
+  }
+
+  // Media (images, YouTube, tweets)
+  if (d.media && d.media.length) {
+    const mediaDiv = el('div', 'draft-media');
+    for (const m of d.media) {
+      if (m.kind === 'image') {
+        const img = el('img', 'draft-media-image');
+        img.src = m.url;
+        img.alt = m.caption || '';
+        img.loading = 'lazy';
+        img.onerror = () => img.style.display = 'none';
+        mediaDiv.append(img);
+      } else if (m.kind === 'youtube') {
+        const videoId = m.url.match(/v=([^&]+)/)?.[1] || m.url.split('/').pop();
+        if (videoId) {
+          const iframe = el('iframe', 'draft-media-video');
+          iframe.src = 'https://www.youtube.com/embed/' + videoId;
+          iframe.allowFullscreen = true;
+          iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
+          mediaDiv.append(iframe);
+        }
+      } else if (m.kind === 'tweet') {
+        const a = el('a', 'draft-media-tweet', '🐦 View tweet');
+        a.href = m.url;
+        a.target = '_blank';
+        a.rel = 'noopener';
+        mediaDiv.append(a);
+      }
+    }
+    if (mediaDiv.children.length > 0) {
+      card.append(mediaDiv);
+    }
+  }
+
+  // Body
+  const body = el('div', 'draft-body');
+  body.innerHTML = renderMarkdown(d.body);
+  card.append(body);
+
+  // Fact sheet (collapsible)
+  if (d.fact_sheet.length) {
+    const coll = el('details', 'collapsible');
+    coll.append(el('summary', '', 'Fact sheet (' + d.fact_sheet.length + ' facts)'));
+    const ul = el('ul', 'fact-list');
+    for (const f of d.fact_sheet) {
+      const li = el('li');
+      li.append(el('span', 'fact-id', f.id));
+      li.append(document.createTextNode('[' + f.kind + '] ' + f.text));
+      if (f.evidence) li.append(el('div', 'muted small', 'Evidence: ' + f.evidence));
+      ul.append(li);
+    }
+    coll.append(ul);
+    card.append(coll);
+  }
+
+  // Report (collapsible)
+  if (d.report) {
+    const coll = el('details', 'collapsible');
+    coll.append(el('summary', '', 'Verification report'));
+    coll.append(el('pre', 'muted', d.report));
+    card.append(coll);
+  }
+
+  // Actions
+  const actions = el('div', 'draft-actions');
+  if (d.verification === 'verified') {
+    const btn = el('button', 'approve', '✓ Approve');
+    btn.onclick = () => approveDraft(d, card, area);
+    actions.append(btn);
+  } else if (d.verification === 'needs_review') {
+    const info = el('span', 'muted small', 'Needs manual review — check the report above and approve via CLI.');
+    actions.append(info);
+  } else {
+    const info = el('span', 'muted small', 'Waiting for verification…');
+    actions.append(info);
+  }
+  card.append(actions);
+  return card;
+}
+
+async function approveDraft(d, cardEl, area) {
+  const btn = cardEl.querySelector('.approve');
+  if (!btn) return;
+  btn.disabled = true;
+  btn.textContent = 'Approving…';
+
+  try {
+    const r = await (await fetch(`/api/drafts/${d.story_id}/${d.writer_id}/approve`, {
+      method: 'POST',
+      headers: { 'X-Newsroom-Token': TOKEN }
+    })).json();
+
+    if (r.ok) {
+      // Animate the card out
+      cardEl.classList.add('approved-anim');
+      // Remove from local list
+      allDrafts = allDrafts.filter(x => !(x.story_id === d.story_id && x.writer_id === d.writer_id));
+      showToast('✓ Approved: "' + d.title.slice(0, 60) + '" moved to output/nba/' + (d.event_date || 'unknown') + '/ready/', 'success', 5000);
+      // Remove from DOM after animation
+      setTimeout(() => {
+        cardEl.remove();
+        updateTabs();
+        // If the current tab is now empty, show the empty state
+        renderFilteredDrafts(area);
+      }, 300);
+    } else {
+      showToast('✗ ' + r.message, 'error', 5000);
+      btn.disabled = false;
+      btn.textContent = '✓ Approve';
+    }
+  } catch (e) {
+    showToast('✗ Request failed', 'error', 5000);
+    btn.disabled = false;
+    btn.textContent = '✓ Approve';
+  }
+}
+
+// Tab click handlers
+document.addEventListener('click', (e) => {
+  if (e.target.closest('.tab')) {
+    const tab = e.target.closest('.tab');
+    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+    currentTab = tab.dataset.status;
+    if ($('approval-queue')) {
+      const area = getCurrentArea();
+      if (area) renderFilteredDrafts(area);
+    }
+  }
+});
+
+// Date filter handler
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'date-filter') {
+    currentDateFilter = e.target.value;
+    const area = getCurrentArea();
+    if (area) renderFilteredDrafts(area);
+  }
+});
+
+function getCurrentArea() {
+  // The first area loaded is cached in the refresh function
+  return window.__currentArea || null;
+}
+
+// --- Pipeline progress tracking ---
+const STAGE_ICONS = {
+  pending: '○',
+  running: '◌',
+  completed: '✓',
+  failed: '✗',
+  skipped: '⊘'
+};
+
+const STAGE_NAMES = {
+  fetch: 'Fetch articles',
+  evaluate: 'Evaluate',
+  facts: 'Build facts',
+  write: 'Write drafts',
+  verify: 'Verify drafts',
+  publish: 'Publish',
+  rosters: 'Check rosters'
+};
+
+let progressCollapsed = false;
+
+async function updateProgress() {
+  try {
+    const progress = await (await fetch('/api/progress')).json();
+    const status = $('pipeline-status');
+    const wrapper = $('progress-wrapper');
+    
+    if (!progress.running) {
+      status.style.display = 'none';
+      wrapper.style.maxHeight = '0';
+      return;
+    }
+    
+    status.style.display = 'block';
+    
+    // Update meta info
+    const meta = $('progress-meta');
+    meta.textContent = `Area: ${progress.current_area} · Started: ${new Date(progress.started_at).toLocaleTimeString()}`;
+    
+    // Update stages
+    const stagesDiv = $('progress-stages');
+    stagesDiv.replaceChildren();
+    
+    const allStages = ['fetch', 'evaluate', 'facts', 'write', 'verify', 'publish'];
+    if (progress.total_stages === 7) allStages.push('rosters');
+    
+    for (const stage of allStages) {
+      const badge = el('div', 'stage-badge');
+      let status = 'pending';
+      
+      if (progress.completed_stages.includes(stage)) {
+        status = 'completed';
+      }
+      if (progress.current_stage === stage && progress.stage_status === 'running') {
+        status = 'running';
+      }
+      if (progress.current_stage === stage && progress.stage_status === 'failed') {
+        status = 'failed';
+      }
+      if (progress.current_stage === stage && progress.stage_status === 'skipped') {
+        status = 'skipped';
+      }
+      
+      badge.className = 'stage-badge ' + status;
+      const icon = el('span', 'stage-icon', STAGE_ICONS[status]);
+      const label = el('span', '', STAGE_NAMES[stage] || stage);
+      badge.append(icon, label);
+      stagesDiv.append(badge);
+    }
+    
+    // Update log (last 20 lines from main log)
+    const logDiv = $('progress-log');
+    const mainLog = $('log');
+    if (mainLog && mainLog.textContent) {
+      const lines = mainLog.textContent.split('\n');
+      const recentLines = lines.slice(-20);
+      logDiv.textContent = recentLines.join('\n');
+    }
+    
+  } catch (e) {
+    // Silently fail - progress tracking is optional
+  }
+}
+
+// Toggle progress panel visibility
+let progressExpanded = false;
+document.addEventListener('click', (e) => {
+  if (e.target.id === 'progress-toggle') {
+    const wrapper = $('progress-wrapper');
+    const btn = $('progress-toggle');
+    progressExpanded = !progressExpanded;
+    if (progressExpanded) {
+      wrapper.style.maxHeight = wrapper.scrollHeight + 'px';
+      btn.textContent = 'Hide progress';
+    } else {
+      wrapper.style.maxHeight = '0';
+      btn.textContent = 'Show progress';
+    }
+  }
+});
+
+async function loadRuns() {
+  try {
+    const runs = await (await fetch('/api/runs')).json();
+    const box = $('run-history');
+    if (!runs.length) {
+      box.textContent = 'No runs yet.';
+      return;
+    }
+    const table = el('table', 'runs');
+    const thead = el('thead');
+    const tr = el('tr');
+    for (const h of ['Date', 'Area', 'Ready', 'Needs review', 'Pending']) {
+      tr.append(el('th', '', h));
+    }
+    thead.append(tr);
+    table.append(thead);
+    const tbody = el('tbody');
+    for (const r of runs) {
+      const tr = el('tr');
+      tr.append(el('td', '', r.date));
+      tr.append(el('td', '', r.area));
+      tr.append(el('td', '', String(r.ready)));
+      tr.append(el('td', '', String(r.needs_review)));
+      tr.append(el('td', '', String(r.pending)));
+      tbody.append(tr);
+    }
+    table.append(tbody);
+    box.replaceChildren(table);
+  } catch (e) {
+    $('run-history').textContent = 'Failed to load run history.';
+  }
+}
+
 async function refresh() {
   try {
     const s = await (await fetch("/api/status")).json();
     $("now").textContent = s.now;
     renderSummary(s); renderControls(s); renderAreas(s);
     $("log").textContent = s.log_tail.length ? s.log_tail.join("\n") : "(no log yet)";
+    if (s.areas.length) {
+      window.__currentArea = s.areas[0].id;
+      loadDrafts(s.areas[0].id);
+    }
+    loadRuns();
+    updateProgress();
   } catch (e) { $("now").textContent = "dashboard not reachable"; }
 }
 
@@ -181,6 +798,136 @@ $("b-disable").onclick = () => act("disable", "Disable the daily timer? Nothing 
 $("b-run").onclick = () => act("run-now", "Start a full run now? With the local 26B model it takes more than an hour.");
 $("b-stop").onclick = () => act("stop", "Stop the run in progress? Pending work is resumed on the next run.");
 refresh(); setInterval(refresh, 10000);
+
+// Kanban view
+async function loadKanban() {
+  try {
+    const response = await fetch('/api/kanban');
+    if (!response.ok) throw new Error('Failed to load kanban');
+    const stories = await response.json();
+    renderKanban(stories);
+  } catch (e) {
+    console.error('Error loading kanban:', e);
+    document.getElementById('kanban-container').innerHTML = '<div class="kanban-empty">Error loading kanban data</div>';
+  }
+}
+
+function renderKanban(stories) {
+  const columns = [
+    { id: 'new', title: 'New', stories: [] },
+    { id: 'fetched', title: 'Fetched', stories: [] },
+    { id: 'evaluated', title: 'Evaluated', stories: [] },
+    { id: 'approved', title: 'Approved', stories: [] },
+    { id: 'fact_sheet', title: 'Fact Sheet', stories: [] },
+    { id: 'written', title: 'Written', stories: [] }
+  ];
+  
+  // Agrupar historias por etapa
+  stories.forEach(story => {
+    const col = columns.find(c => c.id === story.current_stage);
+    if (col) col.stories.push(story);
+  });
+  
+  const container = document.getElementById('kanban-container');
+  container.innerHTML = '';
+  
+  columns.forEach(col => {
+    const colDiv = document.createElement('div');
+    colDiv.className = 'kanban-column';
+    
+    const titleDiv = document.createElement('div');
+    titleDiv.className = 'kanban-column-title';
+    titleDiv.innerHTML = `<span>${col.title}</span><span class="kanban-count">${col.stories.length}</span>`;
+    colDiv.appendChild(titleDiv);
+    
+    if (col.stories.length === 0) {
+      const emptyDiv = document.createElement('div');
+      emptyDiv.className = 'kanban-empty';
+      emptyDiv.textContent = 'No stories';
+      colDiv.appendChild(emptyDiv);
+    } else {
+      col.stories.forEach(story => {
+        const card = createKanbanCard(story);
+        colDiv.appendChild(card);
+      });
+    }
+    
+    container.appendChild(colDiv);
+  });
+}
+
+function createKanbanCard(story) {
+  const card = document.createElement('div');
+  card.className = 'kanban-card';
+  
+  const title = document.createElement('div');
+  title.className = 'kanban-card-title';
+  title.textContent = story.ref_title;
+  card.appendChild(title);
+  
+  const meta = document.createElement('div');
+  meta.className = 'kanban-card-meta';
+  
+  // Artículos
+  const articlesSpan = document.createElement('span');
+  articlesSpan.textContent = `${story.article_count} articles`;
+  meta.appendChild(articlesSpan);
+  
+  // Badge de etapa
+  const badge = document.createElement('span');
+  badge.className = `kanban-card-badge badge-${story.current_stage}`;
+  badge.textContent = story.current_stage.replace('_', ' ');
+  meta.appendChild(badge);
+  
+  // Score si hay evaluación
+  if (story.evaluation) {
+    const scoreSpan = document.createElement('span');
+    scoreSpan.textContent = `Score: ${story.evaluation.score}`;
+    meta.appendChild(scoreSpan);
+  }
+  
+  // Drafts
+  if (story.drafts.length > 0) {
+    const draftsSpan = document.createElement('span');
+    draftsSpan.textContent = `${story.drafts.length} drafts`;
+    meta.appendChild(draftsSpan);
+  }
+  
+  card.appendChild(meta);
+  
+  // Click para mostrar detalles (futuro)
+  card.addEventListener('click', () => {
+    console.log('Story clicked:', story);
+  });
+  
+  return card;
+}
+
+// Toggle kanban view
+let kanbanVisible = false;
+document.getElementById('kanban-toggle').addEventListener('click', () => {
+  kanbanVisible = !kanbanVisible;
+  const kanbanSection = document.getElementById('kanban-section');
+  const approvalSection = document.querySelector('section.card:nth-of-type(2)');
+  const runHistorySection = document.querySelector('section.card:nth-of-type(3)');
+  const logSection = document.querySelector('section.card:nth-of-type(4)');
+  
+  if (kanbanVisible) {
+    kanbanSection.style.display = 'block';
+    if (approvalSection) approvalSection.style.display = 'none';
+    if (runHistorySection) runHistorySection.style.display = 'none';
+    if (logSection) logSection.style.display = 'none';
+    document.getElementById('kanban-toggle').textContent = 'Approval View';
+    loadKanban();
+  } else {
+    kanbanSection.style.display = 'none';
+    if (approvalSection) approvalSection.style.display = 'block';
+    if (runHistorySection) runHistorySection.style.display = 'block';
+    if (logSection) logSection.style.display = 'block';
+    document.getElementById('kanban-toggle').textContent = 'Kanban View';
+  }
+});
+
 </script>
 </body>
 </html>

@@ -48,16 +48,45 @@ pub struct Extracted {
     /// Plain text, paragraphs separated by a blank line.
     pub text: String,
     pub method: Method,
+    /// Multimedia items found in the page (images, YouTube, tweets). Not downloaded.
+    pub media: Vec<MediaItem>,
+}
+
+/// A multimedia item extracted from an article page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MediaItem {
+    pub kind: MediaKind,
+    pub url: String,
+    pub caption: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaKind {
+    Image,
+    YouTube,
+    Tweet,
+}
+
+impl std::fmt::Display for MediaKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            MediaKind::Image => "image",
+            MediaKind::YouTube => "youtube",
+            MediaKind::Tweet => "tweet",
+        })
+    }
 }
 
 /// Extracts the article body from a full HTML page.
 pub fn extract(html: &str, body_selector: Option<&str>) -> Result<Extracted> {
     let doc = Html::parse_document(html);
+    let media = extract_media(&doc);
 
     if let Some(text) = from_json_ld(&doc).filter(|t| long_enough(t)) {
         return Ok(Extracted {
             text,
             method: Method::JsonLd,
+            media,
         });
     }
     if let Some(s) = body_selector {
@@ -68,6 +97,7 @@ pub fn extract(html: &str, body_selector: Option<&str>) -> Result<Extracted> {
             return Ok(Extracted {
                 text,
                 method: Method::Selector,
+                media,
             });
         }
     }
@@ -76,6 +106,7 @@ pub fn extract(html: &str, body_selector: Option<&str>) -> Result<Extracted> {
         return Ok(Extracted {
             text,
             method: Method::Auto,
+            media,
         });
     }
     bail!(
@@ -214,6 +245,142 @@ fn auto(doc: &Html) -> String {
     clean(&blocks.join("\n\n"))
 }
 
+// ---------------------------------------------------------------- multimedia
+
+static OG_IMAGE_SEL: LazyLock<Selector> =
+    LazyLock::new(|| sel(r#"meta[property="og:image"]"#));
+static TWITTER_IMAGE_SEL: LazyLock<Selector> =
+    LazyLock::new(|| sel(r#"meta[name="twitter:image"]"#));
+static LINK_SEL: LazyLock<Selector> = LazyLock::new(|| sel("a[href]"));
+static IFRAME_SEL: LazyLock<Selector> = LazyLock::new(|| sel("iframe[src]"));
+
+/// Extracts multimedia items from an HTML page (images, YouTube, tweets).
+/// Only URLs are captured; nothing is downloaded.
+fn extract_media(doc: &Html) -> Vec<MediaItem> {
+    let mut items = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+
+    // 1. og:image — the main thumbnail of the article
+    if let Some(url) = doc
+        .select(&OG_IMAGE_SEL)
+        .next()
+        .and_then(|el| el.value().attr("content"))
+        .map(|s| s.to_string())
+        .filter(|u| !u.is_empty())
+        && seen.insert(format!("og:{url}"))
+    {
+        items.push(MediaItem {
+            kind: MediaKind::Image,
+            url,
+            caption: None,
+        });
+    }
+
+    // 2. twitter:image — fallback if no og:image
+    if items.is_empty()
+        && let Some(url) = doc
+            .select(&TWITTER_IMAGE_SEL)
+            .next()
+            .and_then(|el| el.value().attr("content"))
+            .map(|s| s.to_string())
+            .filter(|u| !u.is_empty())
+    {
+        items.push(MediaItem {
+            kind: MediaKind::Image,
+            url,
+            caption: None,
+        });
+    }
+
+    // 3. YouTube embeds (iframes)
+    for el in doc.select(&IFRAME_SEL) {
+        if let Some(src) = el.value().attr("src") {
+            if let Some(video_id) = youtube_video_id(src)
+                && seen.insert(format!("yt:{video_id}"))
+            {
+                items.push(MediaItem {
+                    kind: MediaKind::YouTube,
+                    url: format!("https://www.youtube.com/watch?v={video_id}"),
+                    caption: None,
+                });
+            }
+        }
+    }
+
+    // 4. Links to YouTube and X/Twitter posts
+    for el in doc.select(&LINK_SEL) {
+        if let Some(href) = el.value().attr("href") {
+            // YouTube links
+            if let Some(video_id) = youtube_video_id(href)
+                && seen.insert(format!("yt:{video_id}"))
+            {
+                items.push(MediaItem {
+                    kind: MediaKind::YouTube,
+                    url: format!("https://www.youtube.com/watch?v={video_id}"),
+                    caption: None,
+                });
+            }
+            // X/Twitter posts
+            if is_tweet_url(href) && seen.insert(format!("tw:{href}")) {
+                let canonical = normalize_tweet_url(href);
+                items.push(MediaItem {
+                    kind: MediaKind::Tweet,
+                    url: canonical,
+                    caption: None,
+                });
+            }
+        }
+    }
+
+    items
+}
+
+/// Extracts the YouTube video ID from a URL (embed or watch).
+fn youtube_video_id(url: &str) -> Option<String> {
+    // https://www.youtube.com/embed/<ID>
+    if let Some(rest) = url.split("youtube.com/embed/").nth(1) {
+        let id = rest.split(|c: char| c == '?' || c == '/' || c == '&' || c == '"')
+            .next()?;
+        if !id.is_empty() {
+            return Some(id.to_string());
+        }
+    }
+    // https://www.youtube.com/watch?v=<ID>
+    if url.contains("youtube.com/watch") {
+        for pair in url.split('?').nth(1)?.split('&') {
+            if let Some(id) = pair.strip_prefix("v=") {
+                if !id.is_empty() {
+                    return Some(id.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+/// Checks whether a URL points to a tweet/post on X or Twitter.
+fn is_tweet_url(url: &str) -> bool {
+    (url.contains("x.com/") || url.contains("twitter.com/"))
+        && url.contains("/status/")
+}
+
+/// Normalizes a tweet URL to the canonical `https://x.com/<user>/status/<id>` form.
+fn normalize_tweet_url(url: &str) -> String {
+    // Strip protocol and leading www
+    let stripped = url
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .trim_start_matches("www.");
+    // Replace twitter.com with x.com
+    let normalized = stripped.replace("twitter.com/", "x.com/");
+    // Strip trailing query/fragment
+    let clean = normalized
+        .split(|c: char| c == '?' || c == '#')
+        .next()
+        .unwrap_or(&normalized);
+    format!("https://{clean}")
+}
+
 // ---------------------------------------------------------------- cleanup
 
 /// Normalises whitespace: one paragraph per blank-line-separated block, single
@@ -342,6 +509,84 @@ mod tests {
         assert_eq!(
             inline_text("<p>Sam <b>Okafor</b>\n scored &amp; won</p>"),
             "Sam Okafor scored & won"
+        );
+    }
+
+    #[test]
+    fn extracts_og_image_as_main_thumbnail() {
+        let body_text = "This is article text. ".repeat(20);
+        let html = format!(r#"<html><head>
+            <meta property="og:image" content="https://example.com/photo.jpg">
+        </head><body>
+            <p>{}</p>
+        </body></html>"#, body_text);
+        let ex = extract(&html, None).unwrap();
+        assert_eq!(ex.media.len(), 1);
+        assert_eq!(ex.media[0].kind, MediaKind::Image);
+        assert_eq!(ex.media[0].url, "https://example.com/photo.jpg");
+    }
+
+    #[test]
+    fn extracts_youtube_embeds() {
+        let body_text = "This is article text. ".repeat(20);
+        let html = format!(r#"<html><body>
+            <p>{}</p>
+            <iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe>
+            <a href="https://www.youtube.com/watch?v=abc123XYZ">Another video</a>
+        </body></html>"#, body_text);
+        let ex = extract(&html, None).unwrap();
+        let yt: Vec<_> = ex.media.iter().filter(|m| m.kind == MediaKind::YouTube).collect();
+        assert_eq!(yt.len(), 2);
+        assert!(yt[0].url.contains("dQw4w9WgXcQ"));
+        assert!(yt[1].url.contains("abc123XYZ"));
+    }
+
+    #[test]
+    fn extracts_tweet_urls_from_links() {
+        let body_text = "This is article text. ".repeat(20);
+        let html = format!(r#"<html><body>
+            <p>{}</p>
+            <a href="https://twitter.com/NBA/status/1234567890">Tweet 1</a>
+            <a href="https://x.com/ESPNNBA/status/9876543210">Tweet 2</a>
+        </body></html>"#, body_text);
+        let ex = extract(&html, None).unwrap();
+        let tweets: Vec<_> = ex.media.iter().filter(|m| m.kind == MediaKind::Tweet).collect();
+        assert_eq!(tweets.len(), 2);
+        // Both normalized to x.com
+        assert!(tweets[0].url.starts_with("https://x.com/"));
+        assert!(tweets[1].url.starts_with("https://x.com/"));
+    }
+
+    #[test]
+    fn deduplicates_youtube_videos() {
+        let body_text = "This is article text. ".repeat(20);
+        let html = format!(r#"<html><body>
+            <p>{}</p>
+            <iframe src="https://www.youtube.com/embed/same_id"></iframe>
+            <a href="https://www.youtube.com/watch?v=same_id">Same video</a>
+        </body></html>"#, body_text);
+        let ex = extract(&html, None).unwrap();
+        let yt: Vec<_> = ex.media.iter().filter(|m| m.kind == MediaKind::YouTube).collect();
+        assert_eq!(yt.len(), 1);
+    }
+
+    #[test]
+    fn youtube_video_id_extraction() {
+        assert_eq!(youtube_video_id("https://www.youtube.com/embed/dQw4w9WgXcQ"), Some("dQw4w9WgXcQ".into()));
+        assert_eq!(youtube_video_id("https://www.youtube.com/watch?v=abc123"), Some("abc123".into()));
+        assert_eq!(youtube_video_id("https://www.youtube.com/watch?v=abc123&t=10"), Some("abc123".into()));
+        assert_eq!(youtube_video_id("https://example.com/not-youtube"), None);
+    }
+
+    #[test]
+    fn tweet_url_normalization() {
+        assert_eq!(
+            normalize_tweet_url("https://twitter.com/NBA/status/123"),
+            "https://x.com/NBA/status/123"
+        );
+        assert_eq!(
+            normalize_tweet_url("http://www.x.com/user/status/456?ref=src"),
+            "https://x.com/user/status/456"
         );
     }
 }

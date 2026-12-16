@@ -83,6 +83,12 @@ fn migrations() -> Vec<String> {
         ALTER TABLE evaluations ADD COLUMN approved_at TEXT;
         "
         .to_string(),
+        // Phase B: multimedia extracted from article pages (images, YouTube, tweets).
+        // Stored as JSON: [{ kind, url, caption? }].
+        "
+        ALTER TABLE articles ADD COLUMN media TEXT DEFAULT '[]';
+        "
+        .to_string(),
     ]
 }
 
@@ -514,13 +520,24 @@ impl Db {
         .collect()
     }
 
-    /// Stores the extracted body of an approved article (state `has_body`).
-    pub fn save_body(&self, article_id: i64, body: &str) -> Result<()> {
+    /// Stores the extracted body and multimedia of an approved article (state `has_body`).
+    /// `media_json` is a JSON array of `MediaItem` (images, YouTube, tweets).
+    pub fn save_body(&self, article_id: i64, body: &str, media_json: &str) -> Result<()> {
         self.conn.execute(
-            "UPDATE articles SET body = ?2, state = ?3, error = NULL WHERE id = ?1",
-            params![article_id, body, state::HAS_BODY],
+            "UPDATE articles SET body = ?2, state = ?3, media = ?4, error = NULL WHERE id = ?1",
+            params![article_id, body, state::HAS_BODY, media_json],
         )?;
         Ok(())
+    }
+
+    /// Reads the multimedia JSON for an article.
+    pub fn article_media(&self, article_id: i64) -> Result<String> {
+        let media: String = self.conn.query_row(
+            "SELECT COALESCE(media, '[]') FROM articles WHERE id = ?1",
+            [article_id],
+            |r| r.get(0),
+        )?;
+        Ok(media)
     }
 
     /// Records why a step failed; the state stays as it was so the next run retries.
@@ -729,6 +746,152 @@ impl Db {
     }
 }
 
+/// Story information for the kanban view.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct KanbanStory {
+    pub story_id: i64,
+    pub ref_title: String,
+    pub created_at: String,
+    pub article_count: usize,
+    pub evaluation: Option<KanbanEvaluation>,
+    pub fact_sheet: bool,
+    pub drafts: Vec<KanbanDraft>,
+    pub current_stage: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct KanbanEvaluation {
+    pub article_id: i64,
+    pub score: u8,
+    pub category: String,
+    pub rumour: String,
+    pub reason: String,
+    pub approved: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct KanbanDraft {
+    pub writer_id: String,
+    pub verification: String,
+    pub attempts: u32,
+}
+
+impl Db {
+    /// Returns all stories with their complete information for the kanban view.
+    pub fn kanban_stories(&self, area: &str) -> Result<Vec<KanbanStory>> {
+        let mut stories: Vec<KanbanStory> = Vec::new();
+
+        // Get all stories for this area
+        let mut stmt = self.conn.prepare(
+            "SELECT s.id, s.ref_title, s.created_at,
+                    (SELECT COUNT(*) FROM articles a WHERE a.story_id = s.id) as article_count
+             FROM stories s
+             JOIN articles a ON a.story_id = s.id
+             WHERE s.area = ?1
+             GROUP BY s.id
+             ORDER BY s.created_at DESC
+             LIMIT 50"
+        )?;
+
+        let story_rows: Vec<(i64, String, String, usize)> = stmt.query_map([area], |row| {
+            let count: i64 = row.get(3)?;
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, count as usize))
+        })?.collect::<std::result::Result<Vec<_>, _>>()?;
+
+        for (story_id, ref_title, created_at, article_count) in story_rows {
+            // Get evaluation if exists
+            let evaluation = self.get_kanban_evaluation(story_id)?;
+
+            // Check if fact sheet exists
+            let fact_sheet: bool = self.conn.query_row(
+                "SELECT COUNT(*) FROM fact_sheets WHERE story_id = ?1",
+                [story_id],
+                |row| {
+                    let count: i64 = row.get(0)?;
+                    Ok(count > 0)
+                },
+            )?;
+
+            // Get drafts
+            let drafts = self.get_kanban_drafts(story_id)?;
+
+            // Determine current stage
+            let current_stage = if !drafts.is_empty() {
+                "written".to_string()
+            } else if fact_sheet {
+                "fact_sheet".to_string()
+            } else if evaluation.is_some() {
+                if evaluation.as_ref().unwrap().approved {
+                    "approved".to_string()
+                } else {
+                    "evaluated".to_string()
+                }
+            } else if article_count > 0 {
+                "fetched".to_string()
+            } else {
+                "new".to_string()
+            };
+
+            stories.push(KanbanStory {
+                story_id,
+                ref_title,
+                created_at,
+                article_count,
+                evaluation,
+                fact_sheet,
+                drafts,
+                current_stage,
+            });
+        }
+
+        Ok(stories)
+    }
+
+    fn get_kanban_evaluation(&self, story_id: i64) -> Result<Option<KanbanEvaluation>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT e.article_id, e.score, e.category, e.rumour, e.reason,
+                    e.approved_at
+             FROM evaluations e
+             JOIN articles a ON e.article_id = a.id
+             WHERE a.story_id = ?1
+             LIMIT 1"
+        )?;
+
+        let eval = stmt.query_row([story_id], |row| {
+            let approved_at: Option<String> = row.get(5)?;
+            Ok(KanbanEvaluation {
+                article_id: row.get(0)?,
+                score: row.get(1)?,
+                category: row.get(2)?,
+                rumour: row.get(3)?,
+                reason: row.get(4)?,
+                approved: approved_at.is_some(),
+            })
+        }).optional()?;
+
+        Ok(eval)
+    }
+
+    fn get_kanban_drafts(&self, story_id: i64) -> Result<Vec<KanbanDraft>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT writer_id, verification, attempts
+             FROM drafts
+             WHERE story_id = ?1
+             ORDER BY writer_id"
+        )?;
+
+        let drafts = stmt.query_map([story_id], |row| {
+            Ok(KanbanDraft {
+                writer_id: row.get(0)?,
+                verification: row.get(1)?,
+                attempts: row.get(2)?,
+            })
+        })?.collect::<std::result::Result<Vec<_>, _>>()?;
+
+        Ok(drafts)
+    }
+}
+
 fn fmt_ts(t: Timestamp) -> String {
     t.strftime(TS_FORMAT).to_string()
 }
@@ -869,7 +1032,7 @@ mod tests {
         db.approve(a.id).unwrap();
         let todo = db.approved_articles("nba").unwrap();
         assert_eq!((todo.len(), todo[0].body.clone()), (1, None));
-        db.save_body(a.id, "body text").unwrap();
+        db.save_body(a.id, "body text", "[]").unwrap();
         db.set_error(a.id, "boom").unwrap();
         let todo = db.approved_articles("nba").unwrap();
         assert_eq!(todo[0].body.as_deref(), Some("body text"));

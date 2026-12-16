@@ -152,10 +152,34 @@ fn render(
     body: &str,
     words: usize,
     now: &str,
+    media_json: &str,
 ) -> String {
+    // Parse media and format as YAML list
+    let media_yaml = if let Ok(media) = serde_json::from_str::<Vec<serde_json::Value>>(media_json) {
+        if media.is_empty() {
+            String::new()
+        } else {
+            let mut yaml = String::from("media:\n");
+            for item in media {
+                if let (Some(kind), Some(url)) = (
+                    item.get("kind").and_then(|v| v.as_str()),
+                    item.get("url").and_then(|v| v.as_str()),
+                ) {
+                    yaml.push_str(&format!("  - kind: {}\n    url: {}\n", q(kind), q(url)));
+                    if let Some(caption) = item.get("caption").and_then(|v| v.as_str()) {
+                        yaml.push_str(&format!("    caption: {}\n", q(caption)));
+                    }
+                }
+            }
+            yaml
+        }
+    } else {
+        String::new()
+    };
+
     format!(
         "---\ntitle: {}\narea: {}\nlanguage: {}\nwriter: {}\nmodel: {}\nstatus: draft\nverification: pending\n\
-         generated: {}\nevent_date: {}\nwords: {}\nsources:\n  - name: {}\n    url: {}\n---\n\n# {}\n\n{}\n",
+         generated: {}\nevent_date: {}\nwords: {}\nsources:\n  - name: {}\n    url: {}\n{}---\n\n# {}\n\n{}\n",
         q(title),
         area.id(),
         area.settings.output_language,
@@ -166,6 +190,7 @@ fn render(
         words,
         q(&job.source),
         q(&job.url),
+        media_yaml,
         title,
         body
     )
@@ -268,9 +293,13 @@ async fn one(
         writer.id
     ));
     fs::create_dir_all(dir)?;
+
+    // Retrieve multimedia for this article
+    let media_json = db.article_media(job.article_id).unwrap_or_else(|_| "[]".to_string());
+
     fs::write(
         &path,
-        render(area, job, writer, &sheet, &title, &body, words, now),
+        render(area, job, writer, &sheet, &title, &body, words, now, &media_json),
     )?;
     db.save_draft(
         job.article_id,

@@ -17,6 +17,7 @@ mod ollama;
 mod output;
 mod pipeline;
 mod prefilter;
+mod progress;
 mod serve;
 mod sysd;
 mod verifier;
@@ -671,6 +672,12 @@ fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
     let ollama = llm::Llm::new(&cfg.global)?;
     let ollama_up = !dry_run && tokio::runtime::Runtime::new()?.block_on(ollama.ping());
     let mut failed = false;
+
+    // Start progress tracking
+    if !dry_run {
+        progress::start(&areas.first().map(|a| a.id()).unwrap_or("unknown").to_string());
+    }
+
     println!(
         "# newsroom run {today}{}",
         if dry_run { " (dry run)" } else { "" }
@@ -687,7 +694,21 @@ fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
             );
         } else {
             println!("\n# Area {id}");
-            stages.push(StageResult::from("fetch", fetch_store(cfg, Some(id))));
+
+            // Fetch stage
+            progress::update_stage(id, "fetch", progress::StageStatus::Running);
+            let fetch_result = fetch_store(cfg, Some(id));
+            stages.push(StageResult::from("fetch", fetch_result));
+            progress::update_stage(
+                id,
+                "fetch",
+                if stages.last().unwrap().failed() {
+                    progress::StageStatus::Failed
+                } else {
+                    progress::StageStatus::Completed
+                },
+            );
+
             let llm: [(&'static str, &dyn Fn() -> Result<()>); 4] = [
                 ("evaluate", &|| evaluate(cfg, Some(id), None)),
                 ("facts", &|| build_facts(cfg, Some(id), None, None)),
@@ -695,23 +716,58 @@ fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
                 ("verify", &|| verify(cfg, Some(id), false, None, false, None)),
             ];
             for (name, stage) in llm {
-                stages.push(if ollama_up {
-                    StageResult::from(name, stage())
-                } else {
-                    StageResult::skipped(name, "Ollama not reachable")
-                });
-            }
-            stages.push(StageResult::from(
-                "publish",
-                output::publish(&cfg.root, &db, id).map(|p| {
-                    println!(
-                        "Publish: {} ready, {} needs_review, {} pending, {} stale copies removed.",
-                        p.ready, p.needs_review, p.pending, p.removed
+                if ollama_up {
+                    progress::update_stage(id, name, progress::StageStatus::Running);
+                    let result = stage();
+                    stages.push(StageResult::from(name, result));
+                    progress::update_stage(
+                        id,
+                        name,
+                        if stages.last().unwrap().failed() {
+                            progress::StageStatus::Failed
+                        } else {
+                            progress::StageStatus::Completed
+                        },
                     );
-                }),
-            ));
+                } else {
+                    stages.push(StageResult::skipped(name, "Ollama not reachable"));
+                    progress::update_stage(id, name, progress::StageStatus::Skipped);
+                }
+            }
+
+            // Publish stage
+            progress::update_stage(id, "publish", progress::StageStatus::Running);
+            let publish_result = output::publish(&cfg.root, &db, id).map(|p| {
+                println!(
+                    "Publish: {} ready, {} needs_review, {} pending, {} stale copies removed.",
+                    p.ready, p.needs_review, p.pending, p.removed
+                );
+            });
+            stages.push(StageResult::from("publish", publish_result));
+            progress::update_stage(
+                id,
+                "publish",
+                if stages.last().unwrap().failed() {
+                    progress::StageStatus::Failed
+                } else {
+                    progress::StageStatus::Completed
+                },
+            );
+
+            // Rosters stage (optional)
             if roster_due {
-                stages.push(StageResult::from("rosters", kb_check_rosters(cfg, id)));
+                progress::update_stage(id, "rosters", progress::StageStatus::Running);
+                let rosters_result = kb_check_rosters(cfg, id);
+                stages.push(StageResult::from("rosters", rosters_result));
+                progress::update_stage(
+                    id,
+                    "rosters",
+                    if stages.last().unwrap().failed() {
+                        progress::StageStatus::Failed
+                    } else {
+                        progress::StageStatus::Completed
+                    },
+                );
             }
         }
         failed |= stages.iter().any(StageResult::failed);
@@ -723,6 +779,12 @@ fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
         );
         println!("\n{summary}");
     }
+
+    // Finish progress tracking
+    if !dry_run {
+        progress::finish();
+    }
+
     if failed {
         bail!("one or more stages failed (see summary above; a re-run resumes the pending work)");
     }

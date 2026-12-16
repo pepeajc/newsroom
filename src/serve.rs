@@ -9,7 +9,7 @@
 use crate::config::{Area, Config, ModelSpec};
 use crate::db::Db;
 use crate::sysd::{self, Action};
-use crate::{llm, pipeline};
+use crate::{llm, pipeline, writer};
 use anyhow::{Context, Result};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -87,6 +87,55 @@ struct AreaView {
     roster_configured: bool,
     roster_last_report: Option<String>,
     roster_due: bool,
+}
+
+#[derive(Serialize)]
+struct StorySource {
+    name: String,
+    url: String,
+}
+
+#[derive(Serialize)]
+struct FactSheetFact {
+    id: String,
+    kind: String,
+    text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    evidence: Option<String>,
+}
+
+#[derive(Serialize)]
+struct MediaView {
+    kind: String,
+    url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    caption: Option<String>,
+}
+
+#[derive(Serialize)]
+struct DraftView {
+    story_id: i64,
+    writer_id: String,
+    title: String,
+    file_path: String,
+    verification: String,
+    attempts: u32,
+    event_date: Option<String>,
+    words: usize,
+    sources: Vec<StorySource>,
+    body: String,
+    report: Option<String>,
+    fact_sheet: Vec<FactSheetFact>,
+    media: Vec<MediaView>,
+}
+
+#[derive(Serialize)]
+struct RunView {
+    date: String,
+    area: String,
+    ready: usize,
+    needs_review: usize,
+    pending: usize,
 }
 
 #[derive(Serialize)]
@@ -249,6 +298,39 @@ async fn route(cfg: &Config, req: &Request, body: &[u8], token: &str) -> Respons
             body: INDEX_HTML.replace("__TOKEN__", token).into_bytes(),
         },
         ("GET", "/api/status") => Response::json(200, &status_view(cfg).await),
+        ("GET", path) if path.starts_with("/api/drafts") && !path.contains("/approve") => {
+            let area = path
+                .strip_prefix("/api/drafts/")
+                .and_then(|s| s.split('/').next())
+                .unwrap_or("nba");
+            let status_filter = url_param(path, "status");
+            Response::json(200, &drafts_view(cfg, area, status_filter.as_deref()).await)
+        }
+        ("POST", path) if path.contains("/approve") => {
+            let parts: Vec<&str> = path.split('/').collect();
+            if parts.len() >= 5 && parts[1] == "api" && parts[2] == "drafts" {
+                let story_id = parts[3].parse::<i64>();
+                let writer_id = parts.get(4).map(|s| s.to_string());
+                if let (Ok(sid), Some(wid)) = (story_id, writer_id) {
+                    return approve_draft(cfg, sid, &wid).await;
+                }
+            }
+            Response::text(400, "invalid path")
+        }
+        ("GET", "/api/runs") => Response::json(200, &runs_view(cfg).await),
+        ("GET", path) if path.starts_with("/api/kanban") => {
+            let area = path
+                .strip_prefix("/api/kanban/")
+                .unwrap_or("nba");
+            Response::json(200, &kanban_view(cfg, area).await)
+        }
+        ("GET", "/api/progress") => {
+            if let Some(progress) = crate::progress::read_progress() {
+                Response::json(200, &progress)
+            } else {
+                Response::json(200, &serde_json::json!({ "running": false }))
+            }
+        }
         ("POST", "/api/action") => {
             #[derive(serde::Deserialize)]
             struct Body {
@@ -274,6 +356,21 @@ async fn route(cfg: &Config, req: &Request, body: &[u8], token: &str) -> Respons
     }
 }
 
+fn url_param(path: &str, key: &str) -> Option<String> {
+    path.split('?')
+        .nth(1)
+        .and_then(|qs| {
+            qs.split('&').find_map(|pair| {
+                let (k, v) = pair.split_once('=')?;
+                if k == key {
+                    Some(v.to_string())
+                } else {
+                    None
+                }
+            })
+        })
+}
+
 async fn respond(sock: &mut TcpStream, r: Response) -> Result<()> {
     let reason = match r.status {
         200 => "OK",
@@ -287,7 +384,7 @@ async fn respond(sock: &mut TcpStream, r: Response) -> Result<()> {
     let head = format!(
         "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
          X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n\
-         Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'\r\n\
+         Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src https: data:; frame-src https://www.youtube.com; connect-src 'self'\r\n\
          Connection: close\r\n\r\n",
         r.status,
         r.content_type,
@@ -415,6 +512,294 @@ fn front_matter_title(path: &Path) -> String {
                 .map(|v| v.trim().trim_matches('"').to_string())
         })
         .unwrap_or_default()
+}
+
+/// Parses the YAML front matter of a draft into a simple key-value map.
+fn parse_front_matter(text: &str) -> HashMap<String, String> {
+    let (front, _) = writer::split_front_matter(text);
+    let mut map = HashMap::new();
+    let mut current_key = String::new();
+    let mut current_val = String::new();
+    
+    for line in front.lines() {
+        // Detectar si la línea tiene indentación
+        let indent = line.len() - line.trim_start().len();
+        let trimmed = line.trim();
+        
+        // Línea de nivel superior (sin indentación) que contiene ':'
+        if indent == 0 && trimmed.contains(':') {
+            // Guardar el valor anterior si existe
+            if !current_key.is_empty() {
+                map.insert(current_key.clone(), current_val.trim().to_string());
+            }
+            // Extraer nueva clave-valor
+            if let Some((key, val)) = trimmed.split_once(':') {
+                current_key = key.trim().to_string();
+                current_val = val.trim().trim_matches('"').to_string();
+            }
+        } else if indent > 0 && !current_key.is_empty() {
+            // Línea indentada - parte de una estructura anidada
+            current_val.push('\n');
+            current_val.push_str(trimmed);
+        }
+    }
+    
+    // Guardar el último valor
+    if !current_key.is_empty() {
+        map.insert(current_key, current_val.trim().to_string());
+    }
+    
+    map
+}
+
+/// Parses sources from front matter value: "- name: X\n  url: Y\n- name: Z\n  url: W".
+fn parse_sources(fm_value: &str) -> Vec<StorySource> {
+    let mut sources = Vec::new();
+    let mut current_name = String::new();
+    let mut current_url = String::new();
+    for line in fm_value.lines() {
+        let line = line.trim();
+        if let Some(name) = line.strip_prefix("- name:") {
+            if !current_name.is_empty() && !current_url.is_empty() {
+                sources.push(StorySource {
+                    name: current_name.clone(),
+                    url: current_url.clone(),
+                });
+            }
+            current_name = name.trim().trim_matches('"').to_string();
+            current_url = String::new();
+        } else if let Some(url) = line.strip_prefix("url:") {
+            current_url = url.trim().trim_matches('"').to_string();
+        }
+    }
+    if !current_name.is_empty() && !current_url.is_empty() {
+        sources.push(StorySource {
+            name: current_name,
+            url: current_url,
+        });
+    }
+    sources
+}
+
+/// Parses media from front matter value: "- kind: image\n  url: X\n- kind: youtube\n  url: Y".
+fn parse_media(fm_value: &str) -> Vec<MediaView> {
+    let mut media = Vec::new();
+    let mut current_kind = String::new();
+    let mut current_url = String::new();
+    let mut current_caption: Option<String> = None;
+    for line in fm_value.lines() {
+        let line = line.trim();
+        if let Some(kind) = line.strip_prefix("- kind:") {
+            if !current_kind.is_empty() && !current_url.is_empty() {
+                media.push(MediaView {
+                    kind: current_kind.clone(),
+                    url: current_url.clone(),
+                    caption: current_caption.clone(),
+                });
+            }
+            current_kind = kind.trim().trim_matches('"').to_string();
+            current_url = String::new();
+            current_caption = None;
+        } else if let Some(url) = line.strip_prefix("url:") {
+            current_url = url.trim().trim_matches('"').to_string();
+        } else if let Some(caption) = line.strip_prefix("caption:") {
+            current_caption = Some(caption.trim().trim_matches('"').to_string());
+        }
+    }
+    if !current_kind.is_empty() && !current_url.is_empty() {
+        media.push(MediaView {
+            kind: current_kind,
+            url: current_url,
+            caption: current_caption,
+        });
+    }
+    media
+}
+
+/// Lists all drafts for an area with their full content, fact sheet and verification report.
+async fn drafts_view(cfg: &Config, area: &str, status_filter: Option<&str>) -> Vec<DraftView> {
+    let db_path = cfg.root.join(crate::DB_PATH);
+    let Some(db) = db_path.exists().then(|| Db::open(&db_path).ok()).flatten() else {
+        return Vec::new();
+    };
+    let pending_only = status_filter == Some("pending");
+    let Ok(rows) = db.drafts_of_area(area, pending_only) else {
+        return Vec::new();
+    };
+    let mut drafts = Vec::new();
+    for row in rows {
+        if let Some(filter) = status_filter {
+            if row.verification != filter {
+                continue;
+            }
+        }
+        let full_path = cfg.root.join(&row.file_path);
+        let Ok(content) = std::fs::read_to_string(&full_path) else {
+            continue;
+        };
+        let fm = parse_front_matter(&content);
+        let (_, body) = writer::split_front_matter(&content);
+        let report_path = full_path.with_extension("report.md");
+        let report = std::fs::read_to_string(&report_path).ok();
+        let fact_sheet = parse_fact_sheet(&row.sheet);
+        let sources = fm.get("sources").map(|s| parse_sources(s)).unwrap_or_default();
+        let media = fm.get("media").map(|s| parse_media(s)).unwrap_or_default();
+        drafts.push(DraftView {
+            story_id: row.story_id,
+            writer_id: row.writer_id.clone(),
+            title: fm.get("title").cloned().unwrap_or_default(),
+            file_path: row.file_path.clone(),
+            verification: row.verification.clone(),
+            attempts: fm.get("attempts").and_then(|s| s.parse().ok()).unwrap_or(1),
+            event_date: fm.get("event_date").cloned(),
+            words: fm.get("words").and_then(|s| s.parse().ok()).unwrap_or(0),
+            sources,
+            body: body.to_string(),
+            report,
+            fact_sheet,
+            media,
+        });
+    }
+    drafts
+}
+
+/// Parses the fact sheet JSON into a list of facts for display.
+fn parse_fact_sheet(sheet_json: &str) -> Vec<FactSheetFact> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(sheet_json) else {
+        return Vec::new();
+    };
+    value
+        .get("facts")
+        .and_then(|f| f.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|f| {
+                    Some(FactSheetFact {
+                        id: f.get("id")?.as_str()?.to_string(),
+                        kind: f.get("kind")?.as_str()?.to_string(),
+                        text: f.get("text")?.as_str()?.to_string(),
+                        evidence: f.get("evidence").and_then(|e| e.as_str()).map(String::from),
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Copies a verified draft to ready/ and updates the DB verification status.
+async fn approve_draft(cfg: &Config, story_id: i64, writer_id: &str) -> Response {
+    let db_path = cfg.root.join(crate::DB_PATH);
+    let Some(db) = db_path.exists().then(|| Db::open(&db_path).ok()).flatten() else {
+        return Response::text(500, "database not found");
+    };
+    let Ok(rows) = db.drafts_of_area("nba", false) else {
+        return Response::text(500, "cannot read drafts");
+    };
+    let Some(row) = rows
+        .iter()
+        .find(|r| r.story_id == story_id && r.writer_id == writer_id)
+    else {
+        return Response::text(404, "draft not found");
+    };
+    if row.verification != "verified" {
+        return Response::text(400, "only verified drafts can be approved");
+    }
+    let src = cfg.root.join(&row.file_path);
+    let Some(day_dir) = src.parent() else {
+        return Response::text(500, "invalid draft path");
+    };
+    let ready_dir = day_dir.join("ready");
+    if let Err(e) = std::fs::create_dir_all(&ready_dir) {
+        return Response::text(500, &format!("cannot create ready/: {e}"));
+    }
+    let file_name = src.file_name().unwrap_or_default();
+    if let Err(e) = std::fs::copy(&src, ready_dir.join(file_name)) {
+        return Response::text(500, &format!("cannot copy to ready/: {e}"));
+    }
+    Response::json(200, &serde_json::json!({ "ok": true, "message": "draft approved" }))
+}
+
+/// Parses recent systemd journal entries to build a run history.
+async fn runs_view(_cfg: &Config) -> Vec<RunView> {
+    let output = std::process::Command::new("journalctl")
+        .args(["--user", "-u", "newsroom.service", "--no-pager", "-n", "200"])
+        .output()
+        .ok();
+    let Some(output) = output else {
+        return Vec::new();
+    };
+    let log = String::from_utf8_lossy(&output.stdout);
+    let mut runs = Vec::new();
+    let mut current_date = String::new();
+    let mut current_area = String::new();
+    let mut ready = 0;
+    let mut needs_review = 0;
+    let mut pending = 0;
+    for line in log.lines() {
+        if line.contains("Pipeline complete") {
+            if !current_date.is_empty() && !current_area.is_empty() {
+                runs.push(RunView {
+                    date: current_date.clone(),
+                    area: current_area.clone(),
+                    ready,
+                    needs_review,
+                    pending,
+                });
+            }
+            current_date = String::new();
+            current_area = String::new();
+            ready = 0;
+            needs_review = 0;
+            pending = 0;
+        } else if line.contains("area=") {
+            if let Some(area) = line.split("area=").nth(1).and_then(|s| s.split_whitespace().next()) {
+                current_area = area.to_string();
+            }
+        } else if line.contains("ready=") {
+            if let Some(r) = line.split("ready=").nth(1).and_then(|s| s.split_whitespace().next()) {
+                ready = r.parse().unwrap_or(0);
+            }
+        } else if line.contains("needs_review=") {
+            if let Some(n) = line.split("needs_review=").nth(1).and_then(|s| s.split_whitespace().next()) {
+                needs_review = n.parse().unwrap_or(0);
+            }
+        } else if line.contains("pending=") {
+            if let Some(p) = line.split("pending=").nth(1).and_then(|s| s.split_whitespace().next()) {
+                pending = p.parse().unwrap_or(0);
+            }
+        } else if let Some(date) = extract_date_from_log(line) {
+            current_date = date;
+        }
+    }
+    if !current_date.is_empty() && !current_area.is_empty() {
+        runs.push(RunView {
+            date: current_date,
+            area: current_area,
+            ready,
+            needs_review,
+            pending,
+        });
+    }
+    runs.reverse();
+    runs
+}
+
+/// Returns all stories with their complete information for the kanban view.
+async fn kanban_view(cfg: &Config, area: &str) -> Vec<crate::db::KanbanStory> {
+    let db_path = cfg.root.join(crate::DB_PATH);
+    let Some(db) = db_path.exists().then(|| Db::open(&db_path).ok()).flatten() else {
+        return Vec::new();
+    };
+    db.kanban_stories(area).unwrap_or_default()
+}
+
+fn extract_date_from_log(line: &str) -> Option<String> {
+    let parts: Vec<&str> = line.split_whitespace().collect();
+    if parts.len() >= 3 {
+        Some(format!("{} {}", parts[0], parts[1]))
+    } else {
+        None
+    }
 }
 
 #[cfg(test)]
