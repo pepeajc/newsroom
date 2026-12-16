@@ -14,7 +14,8 @@ scripts/kb/backup.sh ~/backups 12    # override how many tarballs are kept
 
 The script archives the whole `kb/` tree (cards for every area, `relations.toml`, `_proposals/`), so one file
 restores everything with `tar -xf`. Uses zstd when it is installed, gzip otherwise. It prunes only its own
-`newsroom-kb-*.tar.{zst,gz}` files beyond the keep count.
+`newsroom-kb-*.tar.{zst,gz}` files beyond the keep count (covered by `scripts/tests/kb_backup_rotation.sh` in
+`scripts/check.sh`).
 
 A weekly user timer (`newsroom-kb-backup.timer`, Sundays 09:00 Europe/Madrid, `Persistent=true`, ADR 023) runs the
 backup automatically and mirrors `kb/` to the private GitHub repo `pepeajc/newsroom-kb` (ADR 026):

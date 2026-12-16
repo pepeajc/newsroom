@@ -56,6 +56,7 @@ plans of finished phases (kept for history).
 | [first-live-run.md](notes/first-live-run.md) | What the first full `run` (2026-12-12) showed |
 | [history.md](notes/history.md) | Done log of phases 0–8 (moved out of STATUS) |
 | [kb-maintenance.md](notes/kb-maintenance.md) | KB backup, proposal review and roster-check cadence |
+| [known-limits.md](notes/known-limits.md) | Triage of the open known limits (story merge, title-case nickname, headline language) |
 | [new-area.md](notes/new-area.md) | How to add an area from `_template/` |
 | [ollama.md](notes/ollama.md) | Ollama install, GPU detection, model handling |
 | [phase5-plan.md](notes/phase5-plan.md) | Phase 5 (KB) step-by-step plan — CLOSED |

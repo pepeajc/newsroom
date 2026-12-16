@@ -28,7 +28,8 @@ into `~/backups/` (persistent, newest 8 tarballs kept, ADR 023) and mirrors it t
 
 ## Dashboard
 `newsroom serve [--port 8787]` serves http://127.0.0.1:8787: timer state, schedule, next run, last run, the stages the
-run executes (with the model of each), article/draft counts, ready drafts and the log tail. Buttons: install the units
+run executes (with the model of each), article/draft counts, ready drafts, the weekly KB backup timer/service state
+and the log tail. Buttons: install the units
 (written with this repo's path), enable/disable the timer, run now, stop. It is a foreground process that nothing
 starts for you; README §Dashboard has the background launch (`nohup`), how to stop it safely and the SSH tunnel
 recipe for remote access. See ADR 021.

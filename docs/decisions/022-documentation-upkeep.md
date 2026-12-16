@@ -12,8 +12,9 @@ and two `.playwright-mcp` console logs were committed; `cargo test`/`clippy` ran
 - `docs/README.md` is the index of every document under `docs/`. `scripts/check_docs.py` (stdlib) fails on a broken
   relative link, a doc not linked from the index, a gap or duplicate in ADR numbering, or a `cargo run -- <cmd>` /
   `newsroom <cmd>` in `README.md`/`AGENTS.md` that is not a real subcommand (parsed from `src/main.rs`).
-- `scripts/check.sh` runs tests, `clippy --all-targets -D warnings`, `config check` and the doc checks. `.githooks/`
-  (`core.hooksPath`) runs it on `pre-push`; `/wrap-up` runs it before proposing a commit.
+- `scripts/check.sh` runs tests, `clippy --all-targets -D warnings`, `config check`, the doc checks and the script
+  tests (`scripts/tests/kb_backup_rotation.sh`). `.githooks/` (`core.hooksPath`) runs it on `pre-push`; `/wrap-up`
+  runs it before proposing a commit.
 - `/wrap-up` now also updates `README.md` when the launch flow or user-facing commands change, ticks `PLAN.md` §10 and
   marks a finished phase note `Status: CLOSED`. `STATUS.md` keeps recent work; the log of phases 0–8 lives in
   `docs/notes/history.md`.

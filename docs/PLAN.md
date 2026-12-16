@@ -654,7 +654,7 @@ Default to the mid-size model; move up only where the work is design-heavy, down
 | `docs/README.md` | Index of every document; `scripts/check_docs.py` enforces it and the ADR numbering (ADR 022) | Adding or renaming a document |
 | `README.md` | Human on-ramp: requirements, pipeline commands, dashboard, scheduling | Launch flow or user-facing commands change |
 | `docs/notes/history.md` | Done log of finished phases (STATUS keeps only the recent ones) | A phase closes |
-| `scripts/check.sh` | tests + clippy + config + docs, also the `pre-push` hook (ADR 022) | Checks change |
+| `scripts/check.sh` | tests + clippy + config + docs + script tests, also the `pre-push` hook (ADR 022) | Checks change |
 | Agent-private memory | User preferences and personal context (not shared between tools — anything project-relevant goes in the repo) | As they come up |
 
 Rule: if it took effort to discover and cannot be inferred from the code, write it down in `docs/notes/`.

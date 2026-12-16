@@ -1,15 +1,19 @@
 # Status
 
-_Last updated: 2026-12-15_
+_Last updated: 2026-12-16_
 
 ## Current phase
-**Phases 0–8: DONE** (the per-phase log moved to `docs/notes/history.md`). Phase 8 left only its two optional
-items open (box scores as S source, semantic dedup); the post-8 cloud backend (ADR 020) exists as an opt-in.
+**Phases 0–8: DONE** (the per-phase log moved to `docs/notes/history.md`). Phase 8's two optional items are
+implemented in worktrees (semantic dedup `semantic-dedup`, box scores `box-scores`), pending merge/deploy after
+observing the morning runs; the post-8 cloud backend (ADR 020) exists as an opt-in.
 The first live `run` was on 2026-12-12. The systemd timer is **installed and enabled** (2026-12-13, `Persistent=true`):
 two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 2026-12-15 17:19 catch-up on resume
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Minor cleanup (2026-12-16): `scripts/tests/kb_backup_rotation.sh` (keep=2 and default 8) runs in `check.sh`;
+  dashboard summary shows the weekly KB backup timer/service state (`sysd::Status.backup_timer/backup_service`);
+  known limits reviewed and triaged in `docs/notes/known-limits.md` (no verifier/grouping changes while observing).
 - Phase 9 scaffold (ADR 025): second area `tennis` (ATP/WTA) created from `_template/` — 8 categories, 3 writers
   (recap/analyst/explainer) with calibrated ranges, glossary, local `kb/tennis/{players,tournaments}` dirs; area and
   4 RSS source candidates `active = false` pending robots/terms review (`docs/notes/sources-tennis.md`).
@@ -48,20 +52,24 @@ found no DNS and stored 0 articles.
    more. 301 was fixed by the range calibration and re-verified `verified` (ADR 024). The ensemble idea (ADR 005)
    and a better verifier prompt (cloud note: bigger models were *less* strict) come after.
 2. Cloud for `facts` (ADR 020 / `docs/notes/cloud.md`), only if the ADR 005 fact-sheet caps hurt in real use.
-3. Optional Phase 8 items (box scores as S source, semantic dedup). Phase 9 (`tennis`) is scaffolded and inactive;
-   next for it is the source review/activation (`docs/notes/sources-tennis.md`) and an initial KB import.
+3. Optional Phase 8 items: both implemented in worktrees not merged/deployed yet (semantic dedup `semantic-dedup`
+   branch, ADR 027; box scores `box-scores` branch, ADR 027 on that branch, renumber to 028 when merging). Phase 9
+   (`tennis`) is scaffolded and inactive; next for it is the source review/activation (`docs/notes/sources-tennis.md`)
+   and an initial KB import.
 4. Known limits: stories already created are never merged with each other (ADR 013); title-case headlines skip the new
    nickname rule; an untranslated headline passes verification (the verifier is not a language checker, see
-   `docs/notes/verifier-headlines.md`).
+   `docs/notes/verifier-headlines.md`). Reviewed and triaged 2026-12-16 in `docs/notes/known-limits.md`; each has a
+   concrete fix sketch but waits until the morning runs are observed.
 
 ### Work order while waiting for timer runs (agreed 2026-12-15)
 1. Writer length issue — **done 2026-12-15** (ADR 024).
 2. Prepare Phase 9 (second area) from `_template/` with sources `active = false` until reviewed — **scaffold done
    2026-12-15** (tennis, ADR 025); source review/activation pending.
 3. Off-machine KB backup copy — **done 2026-12-15** (private GitHub repo `pepeajc/newsroom-kb`, ADR 026).
-4. Optional Phase 8 items in a branch/worktree (box scores as S source, semantic dedup), not deployed until the
-   morning runs are observed.
-5. Minor cleanup (backup rotation test, dashboard backup-timer status, known limits).
+4. Optional Phase 8 items in a branch/worktree (box scores as S source, semantic dedup) — **both implemented
+   2026-12-15** in worktrees; not deployed until the morning runs are observed (merge order: `semantic-dedup`, then
+   `box-scores` and renumber its ADR to 028).
+5. Minor cleanup — **done 2026-12-16** (backup rotation test, dashboard backup-timer status, known limits note).
 Do not touch the verifier prompt or the ensemble (ADR 005) until 2–3 mornings of runs have been observed.
 
 ## Blockers / open questions

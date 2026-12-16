@@ -14,4 +14,6 @@ echo "== config check"
 cargo run -q -- config check
 echo "== docs"
 python3 scripts/check_docs.py
+echo "== script tests"
+scripts/tests/kb_backup_rotation.sh
 echo "All checks passed."

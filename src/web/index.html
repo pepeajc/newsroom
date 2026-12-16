@@ -70,8 +70,10 @@ const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; }
 
 function humanCalendar(cal) {
-  const m = /^\*-\*-\* (\d\d:\d\d):\d\d(?: (.+))?$/.exec(cal || "");
-  return m ? "Every day at " + m[1] + (m[2] ? " (" + m[2] + ")" : "") : (cal || "—");
+  const days = { Sun: "Sunday", Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday" };
+  const m = /^(?:(Sun|Mon|Tue|Wed|Thu|Fri|Sat) )?\*-\*-\* (\d\d:\d\d):\d\d(?: (.+))?$/.exec(cal || "");
+  if (!m) return cal || "—";
+  return (m[1] ? "Every " + days[m[1]] : "Every day") + " at " + m[2] + (m[3] ? " (" + m[3] + ")" : "");
 }
 
 function card(kind, label, big, small) {
@@ -97,6 +99,14 @@ function renderSummary(s) {
     const svKind = running ? "warn" : (sv.state === "failed" ? "bad" : (sv.finished ? "ok" : ""));
     const svText = running ? "Running…" : (sv.state === "failed" ? "Failed" : (sv.finished ? "Finished" : "No run yet"));
     box.append(card(svKind, "Last run", svText, running ? "since " + sv.started : (sv.finished ? sv.finished + " (" + (sv.result || "?") + ")" : "")));
+    const bt = s.systemd.backup_timer, bsv = s.systemd.backup_service;
+    if (bt) {
+      const btKind = !bt.installed ? "warn" : (bt.active ? "ok" : "warn");
+      const btText = !bt.installed ? "Not installed" : (bt.active ? "Active" : "Inactive");
+      const next = bt.next_run ? "next " + bt.next_run : humanCalendar(bt.calendar);
+      const last = bsv ? (bsv.state === "failed" ? "last failed" : (bsv.finished ? "last " + (bsv.result || "ok") : "")) : "";
+      box.append(card(btKind, "KB backup", btText, [next, last].filter(Boolean).join(" · ")));
+    }
   }
   box.append(card(s.ollama_up ? "ok" : "bad", "LLM backend", s.ollama_up ? "Reachable" : "Not reachable", s.ollama_up ? "Ollama / cloud ready" : "LLM stages would be skipped"));
 }

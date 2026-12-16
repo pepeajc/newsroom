@@ -19,7 +19,7 @@ fact sheet → specialised writers draft in Spanish → verifier checks every cl
 ## Commands
 Rust lives in `~/.cargo/bin` (run `. "$HOME/.cargo/env"` if `cargo` is not on PATH).
 ```
-scripts/check.sh                             # tests + clippy + config check + docs; also the pre-push hook
+scripts/check.sh                             # tests + clippy + config check + docs + script tests; also the pre-push hook
 cargo test                                   # unit tests (use real config/ + temp copies)
 cargo clippy --all-targets
 cargo run -- config check                    # validate config/, print summary

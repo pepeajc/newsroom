@@ -9,9 +9,28 @@ use std::process::Command;
 
 pub const TIMER: &str = "newsroom.timer";
 pub const SERVICE: &str = "newsroom.service";
+/// Weekly KB backup timer/service (ADR 023), shown read-only in the dashboard.
+pub const BACKUP_TIMER: &str = "newsroom-kb-backup.timer";
+pub const BACKUP_SERVICE: &str = "newsroom-kb-backup.service";
 /// Where the unit templates live (repo-relative) and the literal repo path they contain.
 const TEMPLATE_DIR: &str = "deploy/systemd";
 const TEMPLATE_ROOT: &str = "%h/Escritorio/Proyectos/editoralMultiAgent";
+const TIMER_PROPS: &[&str] = &[
+    "LoadState",
+    "ActiveState",
+    "UnitFileState",
+    "TimersCalendar",
+    "NextElapseUSecRealtime",
+    "LastTriggerUSec",
+];
+const SERVICE_PROPS: &[&str] = &[
+    "LoadState",
+    "ActiveState",
+    "Result",
+    "ExecMainStatus",
+    "ExecMainStartTimestamp",
+    "ExecMainExitTimestamp",
+];
 
 /// The fixed set of things the dashboard may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +88,9 @@ pub struct Status {
     pub available: bool,
     pub timer: TimerStatus,
     pub service: ServiceStatus,
+    /// Weekly KB backup timer/service (ADR 023); defaults to empty/not installed if not present.
+    pub backup_timer: TimerStatus,
+    pub backup_service: ServiceStatus,
     /// `loginctl enable-linger`: runs without an open session.
     pub linger: Option<bool>,
 }
@@ -139,28 +161,10 @@ fn show(unit: &str, props: &[&str]) -> Result<HashMap<String, String>> {
 }
 
 pub fn status() -> Status {
-    let timer = show(
-        TIMER,
-        &[
-            "LoadState",
-            "ActiveState",
-            "UnitFileState",
-            "TimersCalendar",
-            "NextElapseUSecRealtime",
-            "LastTriggerUSec",
-        ],
-    );
-    let service = show(
-        SERVICE,
-        &[
-            "LoadState",
-            "ActiveState",
-            "Result",
-            "ExecMainStatus",
-            "ExecMainStartTimestamp",
-            "ExecMainExitTimestamp",
-        ],
-    );
+    let timer = show(TIMER, TIMER_PROPS);
+    let service = show(SERVICE, SERVICE_PROPS);
+    let backup_timer = show(BACKUP_TIMER, TIMER_PROPS);
+    let backup_service = show(BACKUP_SERVICE, SERVICE_PROPS);
     let (Ok(timer), Ok(service)) = (timer, service) else {
         return Status::default();
     };
@@ -168,6 +172,11 @@ pub fn status() -> Status {
         available: true,
         timer: timer_from(&timer),
         service: service_from(&service),
+        backup_timer: backup_timer.as_ref().map(timer_from).unwrap_or_default(),
+        backup_service: backup_service
+            .as_ref()
+            .map(service_from)
+            .unwrap_or_default(),
         linger: linger(),
     }
 }
@@ -299,6 +308,24 @@ mod tests {
         assert!(out.contains("WorkingDirectory=/srv/news\n"));
         assert!(out.contains("ExecStart=/srv/news/target/release/newsroom run"));
         assert!(!out.contains("%h"));
+    }
+
+    #[test]
+    fn status_serializes_backup_units_as_well() {
+        let v = serde_json::to_value(Status::default()).unwrap();
+        for key in ["timer", "service", "backup_timer", "backup_service"] {
+            assert!(v.get(key).is_some(), "missing {key}");
+        }
+    }
+
+    #[test]
+    fn backup_timer_calendar_is_parsed_like_the_daily_one() {
+        let t = timer_from(&parse_show(
+            "LoadState=loaded\nActiveState=active\nUnitFileState=enabled\n\
+             TimersCalendar={ OnCalendar=Sun *-*-* 09:00:00 Europe/Madrid ; next_elapse=Sun 2026-12-20 09:00:00 CET }\n",
+        ));
+        assert!(t.installed && t.enabled && t.active);
+        assert_eq!(t.calendar, "Sun *-*-* 09:00:00 Europe/Madrid");
     }
 
     #[test]

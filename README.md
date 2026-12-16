@@ -153,7 +153,7 @@ it. `docs/README.md` indexes the ADRs and notes.
 Before committing, run the same checks the project requires:
 
 ```bash
-scripts/check.sh                  # cargo test + clippy --all-targets + config check + docs
+scripts/check.sh                  # cargo test + clippy --all-targets + config check + docs + script tests
 git config core.hooksPath .githooks   # once: the same script runs on git push
 ```
 
