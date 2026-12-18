@@ -51,14 +51,16 @@ pub fn parse(src: &Source, json: &str, now: Timestamp) -> Result<Vec<Item>> {
             continue;
         };
         let title = format!("Preview: {away_name} at {home_name}");
+        // The editor judges title + summary only: give it the same facts the body carries.
+        let text = body(e, comp, home, away, &home_name, &away_name, start);
         items.push(Item {
             source: src.name.clone(),
             language: src.language.clone(),
             url: url.to_string(),
-            summary: None,
+            summary: Some(text.clone()),
             published_at: Some(now),
             body_selector: None,
-            body: Some(body(e, comp, home, away, &home_name, &away_name, start)),
+            body: Some(text),
             title,
         });
     }

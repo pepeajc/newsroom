@@ -241,9 +241,9 @@ summary = "Brooklyn gets another crack at Chicago after coming up way short in t
 source = "Yahoo Sports NBA"
 language = "en"
 published = "2026-12-07T16:34:51Z"
-categories = ["games", "discard"]
+categories = ["previews", "games", "discard"]
 pass = false
-note = "Routine game preview"
+note = "Routine game preview: no concrete facts (ADR 030 accepts the previews category, still below threshold)"
 
 [[items]]
 title = "Five Unheralded Freshman Developing into NBA Draft Prospects"
@@ -344,3 +344,34 @@ published = "2026-12-07T15:12:06Z"
 categories = ["analysis", "discard"]
 pass = false
 note = "Opinion column"
+
+# Game previews (ADR 030)
+[[items]]
+title = "Preview: Oklahoma City Thunder at Charlotte Hornets"
+summary = "Oklahoma City Thunder play Charlotte Hornets on 2026-12-19 at 00:00 UTC. The game is at Spectrum Center in Charlotte, NC.\n\nOklahoma City Thunder come in with a record of 21-3 (9-2 at home, 12-1 on the road). Charlotte Hornets come in with a record of 8-17 (6-8 at home, 2-9 on the road)."
+source = "ESPN Scoreboard"
+language = "en"
+published = "2026-12-18T22:00:00Z"
+categories = ["previews"]
+pass = true
+note = "Calendar item: matchup, time, venue and records from the scoreboard"
+
+[[items]]
+title = "Lakers vs. Nuggets prediction, picks and odds for Saturday"
+summary = "Our best bets and a score prediction for Saturday's Lakers-Nuggets game, with the latest betting lines."
+source = "Yahoo Sports NBA"
+language = "en"
+published = "2026-12-18T15:00:00Z"
+categories = ["discard", "previews"]
+pass = false
+note = "Betting picks are not previews"
+
+[[items]]
+title = "Knicks vs. Wizards: injury report and what to expect Friday night"
+summary = "New York visits Washington on Friday night. OG Anunoby is listed as questionable with a toe injury, while Wizards guard Bub Carrington is out; the Knicks enter on a four-game winning streak."
+source = "ESPN NBA"
+language = "en"
+published = "2026-12-18T14:00:00Z"
+categories = ["previews", "injuries"]
+pass = true
+note = "Upcoming game with confirmed absences and form"
