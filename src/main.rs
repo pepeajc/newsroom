@@ -137,6 +137,14 @@ enum Command {
         #[arg(long)]
         force: bool,
     },
+    /// Write the day's publishable drafts as `export.json` (for another app; independent of the email).
+    Export {
+        #[arg(long)]
+        area: Option<String>,
+        /// Output day folder (YYYY-MM-DD); default today.
+        #[arg(long)]
+        day: Option<String>,
+    },
     /// Local dashboard: timer status, schedule, pipeline, last run; install/enable/run controls (ADR 021).
     Serve {
         /// Port on 127.0.0.1.
@@ -235,6 +243,7 @@ fn main() -> Result<()> {
             dry_run,
             force,
         } => deliver_digest(&cfg, area.as_deref(), day.as_deref(), dry_run, force),
+        Command::Export { area, day } => export_day(&cfg, area.as_deref(), day.as_deref()),
         Command::Serve { port } => tokio::runtime::Runtime::new()?.block_on(serve::run(&cfg, port)),
         Command::Run { area, dry_run } => run_pipeline(&cfg, area.as_deref(), dry_run),
         Command::Fetch {
@@ -711,6 +720,29 @@ fn deliver_digest(
     }
     if failed {
         bail!("delivery failed");
+    }
+    Ok(())
+}
+
+/// `export`: `output/<area>/<day>/export.json` with the publishable drafts, one file per area.
+fn export_day(cfg: &Config, area: Option<&str>, day: Option<&str>) -> Result<()> {
+    let day = day.map_or_else(
+        || jiff::ZonedDateTime::now().date().to_string(),
+        str::to_string,
+    );
+    let db = db::Db::open(&cfg.root.join(DB_PATH))?;
+    for area in cfg.selected_areas(area)? {
+        let value = deliver::export_json(cfg, area, &db, &day)?;
+        let dir = cfg.root.join("output").join(area.id()).join(&day);
+        std::fs::create_dir_all(&dir)?;
+        let path = dir.join("export.json");
+        std::fs::write(&path, serde_json::to_string_pretty(&value)?)?;
+        println!(
+            "{}: {} item(s) → {}",
+            area.id(),
+            value["count"],
+            path.display()
+        );
     }
     Ok(())
 }

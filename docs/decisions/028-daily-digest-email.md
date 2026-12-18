@@ -43,3 +43,14 @@ the day's content every morning. The run finishes around 08:00 and humans need a
 - Drafts approved after 08:30 go out in the 11:30 update, or at once with "Send update" in the dashboard; one
   approved after 11:30 waits for the next send. A draft edited or rejected after it was sent is not re-sent/retracted.
 - A sender domain must be verified with the provider before real sends work.
+
+## Amendment: JSON export for another app (2026-12-18)
+The email is for people; a second consumer app needs structured data, so the export is separate and sends nothing:
+`newsroom export --area <id> [--day D]` writes `output/<area>/<day>/export.json`, and the dashboard serves the same
+document (`GET /api/export/<area>?day=`, "Download JSON" in the edition strip). It carries the day's `verified` +
+`approved_manual` drafts (whole day, independent of delivery state): id, section, title, `body_markdown`, sources,
+`image` and the full `media` list (`image`/`youtube`/`tweet`).
+- **An image is mandatory**: drafts without one are left out and listed in `skipped_no_image`.
+- **Tweet and YouTube are wanted but never invented**: they exist only when the source article carried them, so the
+  document reports `coverage` (`has_tweet`, `has_youtube`, `has_tweet_and_youtube`, counts) and each item has `has.*`.
+  Making selection prefer stories with embeds is a possible follow-up.

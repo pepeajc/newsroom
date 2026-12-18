@@ -35,10 +35,10 @@ max_unsupported_claims = 0
 # Daily email digest of the day's ready drafts (ADR 028). Disabled until you set recipients and enable it.
 # The API key is read from the environment (env.local: RESEND_API_KEY=...), never from this file.
 [delivery]
-enabled = false
+enabled = true
 transport = "resend"                 # resend | file (file = only write digest.html)
-from = ""                            # e.g. "Newsroom <newsroom@your-verified-domain>"
-to = []                              # recipients
+from = "onboarding@resend.dev"       # test sender: only delivers to the Resend account email; use a verified domain for others
+to = ["pepeajc@gmail.com"]           # recipients
 api_url = "https://api.resend.com/emails"
 api_key_env = "RESEND_API_KEY"
 subject_prefix = "Newsroom"

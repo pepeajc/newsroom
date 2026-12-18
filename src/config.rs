@@ -1025,7 +1025,19 @@ mod tests {
     fn enabled_delivery_needs_recipients_and_a_known_transport() {
         let tmp = temp_repo();
         let global = tmp.path().join("config/global.toml");
-        edit(&global, "enabled = false", "enabled = true");
+        // Independent of the values the real config ships with: enabled, no recipients, no sender.
+        let text = fs::read_to_string(&global).unwrap();
+        let text: String = text
+            .lines()
+            .map(|l| match l.split('=').next().map(str::trim) {
+                Some("enabled") => "enabled = true".to_string(),
+                Some("to") => "to = []".to_string(),
+                Some("from") => "from = \"\"".to_string(),
+                _ => l.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        fs::write(&global, text).unwrap();
         let err = load_err(tmp.path());
         assert!(
             err.contains("delivery.to") && err.contains("delivery.from"),

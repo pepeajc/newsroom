@@ -362,6 +362,16 @@ async fn route(cfg: &Config, req: &Request, body: &[u8], token: &str) -> Respons
             };
             digest_preview(cfg, area, url_param(path, "day").as_deref())
         }
+        ("GET", path) if path.starts_with("/api/export/") => {
+            let Some(area) = path
+                .strip_prefix("/api/export/")
+                .and_then(|s| s.split('?').next())
+                .filter(|s| !s.is_empty())
+            else {
+                return Response::text(400, "missing area");
+            };
+            export_json(cfg, area, url_param(path, "day").as_deref())
+        }
         ("GET", path) if path.starts_with("/api/delivery/") => {
             let area = path
                 .strip_prefix("/api/delivery/")
@@ -1055,6 +1065,24 @@ fn digest_preview(cfg: &Config, area: &str, day: Option<&str>) -> Response {
                 .into_bytes(),
         },
         Err(e) => Response::text(500, &format!("cannot build the digest: {e:#}")),
+    }
+}
+
+/// The day's publishable drafts as JSON for another app (independent of the email). Never sends or records anything.
+fn export_json(cfg: &Config, area: &str, day: Option<&str>) -> Response {
+    let Some(day) = digest_day(day) else {
+        return Response::text(400, "invalid day");
+    };
+    let db_path = cfg.root.join(crate::DB_PATH);
+    let Some(db) = db_path.exists().then(|| Db::open(&db_path).ok()).flatten() else {
+        return Response::text(500, "database not found");
+    };
+    let Ok(area) = cfg.area(area) else {
+        return Response::text(404, "unknown area");
+    };
+    match crate::deliver::export_json(cfg, area, &db, &day) {
+        Ok(v) => Response::json(200, &v),
+        Err(e) => Response::text(500, &format!("cannot build the export: {e:#}")),
     }
 }
 

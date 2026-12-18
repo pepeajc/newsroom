@@ -37,6 +37,7 @@ cargo run -- verify --area nba [--all] [--story ID] [--no-llm]   # A + B on pend
 cargo run -- verify --area nba --labelled tests/eval/nba/verifier.toml [--model cloud:<id>]   # trap battery, no DB writes (ADR 020)
 cargo run -- run [--area <id>] [--dry-run]   # whole pipeline per area + publish (ADR 019); needs Ollama
 cargo run -- deliver --area nba [--dry-run] [--force]   # daily digest email of today's ready drafts (ADR 028); disabled until [delivery] is set
+cargo run -- export --area nba [--day D]     # day's ready drafts as output/<area>/<day>/export.json for another app (ADR 028); image mandatory
 cargo run -- serve [--port 8787]             # local dashboard: timer status, schedule, pipeline, controls (ADR 021)
 ```
 

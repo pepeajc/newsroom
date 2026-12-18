@@ -25,6 +25,8 @@ pub struct Item {
     pub body_md: String,
     pub sources: Vec<(String, String)>,
     pub image: Option<String>,
+    /// Every media link of the draft (`image`, `youtube`, `tweet`), exactly as the source article carried them.
+    pub media: Vec<(String, String)>,
 }
 
 /// A rendered digest.
@@ -73,13 +75,17 @@ pub fn collect(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<Vec<Item
             .into_iter()
             .map(|s| (s.name, s.url))
             .collect();
-        let image = fm
+        let media: Vec<(String, String)> = fm
             .get("media")
             .map(|s| parse_media(s))
             .unwrap_or_default()
             .into_iter()
-            .find(|m| m.kind == "image")
-            .map(|m| m.url);
+            .map(|m| (m.kind, m.url))
+            .collect();
+        let image = media
+            .iter()
+            .find(|(k, _)| k == "image")
+            .map(|(_, u)| u.clone());
         items.push(Item {
             story_id: row.story_id,
             writer_id: row.writer_id.clone(),
@@ -91,9 +97,82 @@ pub fn collect(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<Vec<Item
             body_md: body,
             sources,
             image,
+            media,
         });
     }
     Ok(items)
+}
+
+/// Machine-readable export of the day's publishable drafts, for another app to ingest (separate from the email).
+/// Same selection as the digest (`verified` + `approved_manual`), whole day, no delivery state involved.
+pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serde_json::Value> {
+    let mut items = collect(cfg, area, db, day)?;
+    items.sort_by_key(|it| (it.story_id, it.writer_id.clone())); // stable order for the consumer
+    // An image is mandatory for the consumer app: drafts without one are left out and listed, never given a made-up one.
+    let (items, no_image): (Vec<Item>, Vec<Item>) =
+        items.into_iter().partition(|it| it.image.is_some());
+    let skipped: Vec<serde_json::Value> = no_image
+        .iter()
+        .map(|it| serde_json::json!({ "story_id": it.story_id, "writer": it.writer_id, "title": it.title, "reason": "no image" }))
+        .collect();
+    let items: Vec<serde_json::Value> = items
+        .into_iter()
+        .map(|it| {
+            serde_json::json!({
+                "id": format!("{}-{}-{}-{}", area.id(), day, it.story_id, it.writer_id),
+                "story_id": it.story_id,
+                "writer": it.writer_id,
+                "section": it.section,
+                "title": it.title,
+                "body_markdown": it.body_md,
+                "event_date": it.event_date,
+                "image": it.image,
+                "media": media_json(&it.media),
+                "has": {
+                    "image": it.media.iter().any(|(k, _)| k == "image"),
+                    "tweet": it.media.iter().any(|(k, _)| k == "tweet"),
+                    "youtube": it.media.iter().any(|(k, _)| k == "youtube"),
+                },
+                "sources": it.sources.iter()
+                    .map(|(name, url)| serde_json::json!({ "name": name, "url": url }))
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    let count = |kind: &str| {
+        items
+            .iter()
+            .filter(|i| i["has"][kind].as_bool() == Some(true))
+            .count()
+    };
+    // Media is never invented: it is what the source article carried. The day-level check says what is missing.
+    let coverage = serde_json::json!({
+        "items_with_image": count("image"),
+        "items_with_tweet": count("tweet"),
+        "items_with_youtube": count("youtube"),
+        "has_image": count("image") > 0,
+        "has_tweet": count("tweet") > 0,
+        "has_youtube": count("youtube") > 0,
+        "has_tweet_and_youtube": count("tweet") > 0 && count("youtube") > 0,
+    });
+    Ok(serde_json::json!({
+        "schema_version": 1,
+        "coverage": coverage,
+        "skipped_no_image": skipped,
+        "area": area.id(),
+        "day": day,
+        "language": area.settings.output_language,
+        "generated_at": jiff::Timestamp::now().to_string(),
+        "count": items.len(),
+        "items": items,
+    }))
+}
+
+fn media_json(media: &[(String, String)]) -> Vec<serde_json::Value> {
+    media
+        .iter()
+        .map(|(kind, url)| serde_json::json!({ "kind": kind, "url": url }))
+        .collect()
 }
 
 /// Groups items by section: `section_order` first, then the rest alphabetically; stable inside a section.
@@ -578,6 +657,7 @@ mod tests {
             body_md: String::new(),
             sources: vec![],
             image: None,
+            media: vec![],
         };
         let g = group_sections(
             vec![
@@ -610,14 +690,64 @@ mod tests {
             (4, "recap", "pending", "Aprobado tarde"),
         ] {
             let rel = format!("output/nba/2026-12-11/{id}-x--{writer}.md");
+            let extra = if id == 1 {
+                "  - kind: \"youtube\"\n    url: \"https://www.youtube.com/watch?v=abc\"\n  - kind: \"tweet\"\n    url: \"https://x.com/a/status/1\"\n"
+            } else {
+                ""
+            };
             std::fs::write(
                 tmp.join(&rel),
-                format!("---\ntitle: {title}\nevent_date: 2026-12-10\nsources:\n  - name: Fuente\n    url: https://a.com/{id}\n---\n\n# {title}\n\nTexto **claro**.\n"),
+                format!("---\ntitle: {title}\nevent_date: 2026-12-10\nsources:\n  - name: Fuente\n    url: https://a.com/{id}\nmedia:\n  - kind: \"image\"\n    url: \"https://i.com/{id}.jpg\"\n{extra}---\n\n# {title}\n\nTexto **claro**.\n"),
             )
             .unwrap();
             db.test_insert_draft(id, writer, &rel, status).unwrap();
         }
         (cfg, db)
+    }
+
+    #[test]
+    fn export_has_only_publishable_drafts_and_no_delivery_state() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (cfg, db) = setup(tmp.path());
+        let area = cfg.area("nba").unwrap();
+        let v = export_json(&cfg, area, &db, "2026-12-11").unwrap();
+        assert_eq!(v["schema_version"], 1);
+        assert_eq!(v["count"], 2);
+        let titles: Vec<_> = v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["title"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(titles, ["Resumen listo", "Fichaje aprobado"]);
+        assert_eq!(v["skipped_no_image"].as_array().unwrap().len(), 0);
+        assert_eq!(v["items"][0]["sources"][0]["url"], "https://a.com/1");
+        assert_eq!(v["items"][0]["image"], "https://i.com/1.jpg");
+        assert_eq!(v["items"][0]["media"].as_array().unwrap().len(), 3);
+        assert_eq!(v["items"][0]["has"]["tweet"], true);
+        assert_eq!(v["items"][1]["has"]["youtube"], false);
+        assert_eq!(v["coverage"]["items_with_image"], 2);
+        assert_eq!(v["coverage"]["items_with_youtube"], 1);
+        assert_eq!(v["coverage"]["has_tweet_and_youtube"], true);
+        assert!(
+            v["items"][0]["body_markdown"]
+                .as_str()
+                .unwrap()
+                .contains("**claro**")
+        );
+    }
+
+    #[test]
+    fn export_skips_drafts_without_an_image() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (cfg, db) = setup(tmp.path());
+        let rel = "output/nba/2026-12-11/1-x--recap.md";
+        let text = std::fs::read_to_string(tmp.path().join(rel)).unwrap();
+        let text = text.replace("kind: \"image\"", "kind: \"video\"");
+        std::fs::write(tmp.path().join(rel), text).unwrap();
+        let v = export_json(&cfg, cfg.area("nba").unwrap(), &db, "2026-12-11").unwrap();
+        assert_eq!(v["count"], 1);
+        assert_eq!(v["skipped_no_image"][0]["title"], "Resumen listo");
     }
 
     #[tokio::test]

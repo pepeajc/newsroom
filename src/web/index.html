@@ -526,6 +526,10 @@ async function renderDelivery(box, day, seq) {
     preview.href = '/api/digest/' + encodeURIComponent(area) + '?day=' + encodeURIComponent(day);
     preview.target = '_blank'; preview.rel = 'noopener';
     box.append(preview);
+    const json = el('a', '', 'Download JSON');
+    json.href = '/api/export/' + encodeURIComponent(area) + '?day=' + encodeURIComponent(day);
+    json.download = 'newsroom-' + area + '-' + day + '.json';
+    box.append(json);
     if (dv.sent) {
       box.append(el('span', 'chip ok', 'digest sent ' + dv.sent.sent_at.replace('T', ' ').replace('Z', ' UTC') + ' (' + dv.sent.recipients + ' recipients)'));
       if (dv.pending) box.append(el('span', 'chip warn', dv.pending + ' approved since: goes out as an update'));

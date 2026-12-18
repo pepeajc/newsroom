@@ -15,6 +15,7 @@ found no DNS and stored 0 articles.
   approved → rejected → verifying), collapsed cards, approve only for `needs_review`, `rejected` state with
   restore, edition strip, YouTube as thumbnail link, editor no longer wiped by the 10 s refresh, Markdown escaped.
   Next from the dashboard plan: NBA previews.
+- JSON export for another app (2026-12-18, ADR 028 amendment): `newsroom export` / `GET /api/export/<area>` / "Download JSON"; image mandatory (others skipped and listed), tweet/YouTube reported in `coverage`, never invented.
 - Duplicate guard + late items (2026-12-18, ADR 029 and ADR 028 amendment): the daily selection skips a second
   report of the same single-subject event (the Kawhi pair 518/530; `semantic-dedup` measured 0.74 < 0.80, would not
   have merged them); the digest is idempotent per draft, late approvals go out as an update (timer also at 11:30).
