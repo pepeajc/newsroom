@@ -425,6 +425,10 @@ pub async fn deliver(
     let stem = if update { "digest-update" } else { "digest" };
     std::fs::write(dir.join(format!("{stem}.html")), &digest.html)?;
     std::fs::write(dir.join(format!("{stem}.txt")), &digest.text)?;
+    // The machine-readable export of the whole day travels with every email (ADR 028 amendment) and is kept on disk.
+    let export = serde_json::to_string_pretty(&export_json(cfg, area, db, day)?)?;
+    let attachment = (format!("newsroom-{}-{day}.json", area.id()), export);
+    std::fs::write(dir.join("export.json"), &attachment.1)?;
     let skipped = |message: String| Outcome {
         sent: false,
         items: digest.items,
@@ -446,7 +450,7 @@ pub async fn deliver(
     }
     match settings.transport.as_str() {
         "file" => {}
-        "resend" => send_resend(settings, &digest).await?,
+        "resend" => send_resend(settings, &digest, &attachment).await?,
         other => bail!("unknown delivery transport '{other}'"),
     }
     db.mark_delivered(area.id(), day, &keys)?;
@@ -476,7 +480,11 @@ fn digest_dir(cfg: &Config, area: &Area, day: &str) -> PathBuf {
 }
 
 /// Resend API: `POST {api_url}` with the key as bearer token.
-async fn send_resend(settings: &DeliverySettings, digest: &Digest) -> Result<()> {
+async fn send_resend(
+    settings: &DeliverySettings,
+    digest: &Digest,
+    attachment: &(String, String),
+) -> Result<()> {
     let key = std::env::var(&settings.api_key_env)
         .ok()
         .filter(|k| !k.trim().is_empty())
@@ -492,6 +500,7 @@ async fn send_resend(settings: &DeliverySettings, digest: &Digest) -> Result<()>
         "subject": digest.subject,
         "html": digest.html,
         "text": digest.text,
+        "attachments": [{ "filename": attachment.0, "content": base64(attachment.1.as_bytes()) }],
     });
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(5))
@@ -514,6 +523,26 @@ async fn send_resend(settings: &DeliverySettings, digest: &Digest) -> Result<()>
         );
     }
     Ok(())
+}
+
+/// Standard base64 (RFC 4648, padded): the email API takes attachments encoded.
+fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let n = chunk
+            .iter()
+            .enumerate()
+            .fold(0u32, |acc, (i, b)| acc | (u32::from(*b) << (16 - 8 * i)));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(char::from(T[((n >> (18 - 6 * i)) & 63) as usize]));
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
 }
 
 // ------------------------------------------------------------------ Markdown → HTML
@@ -765,6 +794,21 @@ mod tests {
     }
 
     #[test]
+    fn base64_matches_the_rfc_vectors() {
+        for (plain, enc) in [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ] {
+            assert_eq!(base64(plain.as_bytes()), enc);
+        }
+    }
+
+    #[test]
     fn export_has_only_publishable_drafts_and_no_delivery_state() {
         let tmp = tempfile::tempdir().unwrap();
         let (cfg, db) = setup(tmp.path());
@@ -824,7 +868,10 @@ mod tests {
         Mock::given(method("POST"))
             .and(path("/emails"))
             .and(header("authorization", "Bearer k-test"))
-            .and(body_partial_json(serde_json::json!({ "to": ["a@b.es"] })))
+            .and(body_partial_json(serde_json::json!({
+                "to": ["a@b.es"],
+                "attachments": [{ "filename": "newsroom-nba-2026-12-11.json" }]
+            })))
             .respond_with(
                 ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": "1" })),
             )

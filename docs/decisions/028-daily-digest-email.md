@@ -54,3 +54,7 @@ document (`GET /api/export/<area>?day=`, "Download JSON" in the edition strip). 
 - **Tweet and YouTube are wanted but never invented**: they exist only when the source article carried them, so the
   document reports `coverage` (`has_tweet`, `has_youtube`, `has_tweet_and_youtube`, counts) and each item has `has.*`.
   Making selection prefer stories with embeds is a possible follow-up.
+- **The email carries the JSON**: every digest and update has the day's `export.json` attached
+  (`newsroom-<area>-<day>.json`, whole day, same document as above, base64 in the Resend `attachments` field) and
+  it is also written to `output/<area>/<day>/export.json`. An update therefore attaches the whole day again;
+  consumers should key on each item's `id`.
