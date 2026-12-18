@@ -545,7 +545,7 @@ async function renderDelivery(box, day, seq) {
         if (!confirm((again ? 'Send the whole digest AGAIN' : (dv.sent ? 'Send the ' + dv.pending + ' new item(s)' : 'Send the digest')) + ' to ' + dv.recipients + ' recipient(s)? Only ready and approved drafts are included.')) return;
         b.disabled = true;
         try {
-          const r = await (await fetch('/api/deliver', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Newsroom-Token': TOKEN }, body: JSON.stringify({ area, force: again }) })).json();
+          const r = await asJson(await fetch('/api/deliver', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Newsroom-Token': TOKEN }, body: JSON.stringify({ area, force: again }) }));
           showToast((r.ok ? '✓ ' : '✗ ') + r.message, r.ok ? 'success' : 'error', 6000);
         } catch (e) { showToast('✗ Request failed', 'error', 5000); }
         renderEdition();
@@ -756,11 +756,11 @@ function editDraft(d, cardEl, area) {
     btnSave.disabled = true;
     btnSave.textContent = 'Saving…';
     try {
-      const r = await (await fetch(`/api/drafts/${d.story_id}/${d.writer_id}/save`, {
+      const r = await asJson(await fetch(`/api/drafts/${d.story_id}/${d.writer_id}/save`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Newsroom-Token': TOKEN },
         body: JSON.stringify({ body: textarea.value })
-      })).json();
+      }));
       if (r.ok) {
         showToast('✓ Draft saved', 'success', 3000);
         finish();
@@ -796,12 +796,21 @@ function rejectBtn(d, area, label) {
   return b;
 }
 
+// Server errors are plain text, and a 403 means this page belongs to a previous server process (new token).
+async function asJson(resp) {
+  const text = await resp.text();
+  try { return JSON.parse(text); } catch (e) { /* not JSON */ }
+  return { ok: false, message: resp.status === 403
+    ? 'Session expired: reload this page (the dashboard was restarted).'
+    : (text || 'HTTP ' + resp.status).slice(0, 200) };
+}
+
 async function draftAction(d, area, action, doneText) {
   try {
-    const r = await (await fetch(`/api/drafts/${d.story_id}/${d.writer_id}/${action}`, {
+    const r = await asJson(await fetch(`/api/drafts/${d.story_id}/${d.writer_id}/${action}`, {
       method: 'POST',
       headers: { 'X-Newsroom-Token': TOKEN }
-    })).json();
+    }));
     if (r.ok) { showToast('✓ ' + doneText + ': "' + d.title.slice(0, 60) + '"', 'success', 3000); reloadDrafts(area); }
     else showToast('✗ ' + r.message, 'error', 5000);
   } catch (e) { showToast('✗ Request failed', 'error', 5000); }
@@ -813,10 +822,10 @@ async function approveDraft(d, cardEl, area) {
   btn.disabled = true;
   btn.textContent = 'Approving…';
   try {
-    const r = await (await fetch(`/api/drafts/${d.story_id}/${d.writer_id}/approve`, {
+    const r = await asJson(await fetch(`/api/drafts/${d.story_id}/${d.writer_id}/approve`, {
       method: 'POST',
       headers: { 'X-Newsroom-Token': TOKEN }
-    })).json();
+    }));
     if (r.ok) {
       cardEl.classList.add('approved-anim');
       showToast('✓ Approved: "' + d.title.slice(0, 60) + '" moved to ready/', 'success', 3000);
@@ -840,14 +849,14 @@ async function publishNow(area) {
   btn.textContent = 'Publishing…';
 
   try {
-    const r = await (await fetch(`/api/publish`, {
+    const r = await asJson(await fetch(`/api/publish`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-Newsroom-Token': TOKEN
       },
       body: JSON.stringify({ area })
-    })).json();
+    }));
 
     if (r.ok) {
       showToast('✓ ' + r.message, 'success', 5000);
@@ -993,7 +1002,7 @@ async function act(action, confirmText) {
   if (confirmText && !confirm(confirmText)) return;
   const msg = $("msg"); msg.className = "small"; msg.textContent = "Working…";
   try {
-    const r = await (await fetch("/api/action", { method: "POST", headers: { "Content-Type": "application/json", "X-Newsroom-Token": TOKEN }, body: JSON.stringify({ action }) })).json();
+    const r = await asJson(await fetch("/api/action", { method: "POST", headers: { "Content-Type": "application/json", "X-Newsroom-Token": TOKEN }, body: JSON.stringify({ action }) }));
     msg.className = "small" + (r.ok ? "" : " err"); msg.textContent = r.message;
   } catch (e) { msg.className = "small err"; msg.textContent = "Request failed"; }
   refresh();
