@@ -126,7 +126,11 @@ pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serd
                 "title": it.title,
                 "body_markdown": it.body_md,
                 "event_date": it.event_date,
+                "slug": slugify(&it.title),
+                "word_count": words(&it.body_md),
+                "reading_time_min": reading_minutes(&it.body_md),
                 "image": it.image,
+                "embeds": embeds_json(&it.media),
                 "media": media_json(&it.media),
                 "has": {
                     "image": it.media.iter().any(|(k, _)| k == "image"),
@@ -166,6 +170,61 @@ pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serd
         "count": items.len(),
         "items": items,
     }))
+}
+
+/// URL-safe last path segment: lowercase ASCII words joined by `-`, accents folded, at most 80 characters.
+fn slugify(title: &str) -> String {
+    let folded: String = title
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' | 'Á' | 'À' | 'Ä' | 'Â' => 'a',
+            'é' | 'è' | 'ë' | 'ê' | 'É' | 'È' | 'Ë' | 'Ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' | 'Í' | 'Ì' | 'Ï' | 'Î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' | 'Ó' | 'Ò' | 'Ö' | 'Ô' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' | 'Ú' | 'Ù' | 'Ü' | 'Û' => 'u',
+            'ñ' | 'Ñ' => 'n',
+            'ç' | 'Ç' => 'c',
+            c => c.to_ascii_lowercase(),
+        })
+        .collect();
+    let mut slug = String::new();
+    for word in folded
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+    {
+        if slug.len() + word.len() + 1 > 80 {
+            break;
+        }
+        if !slug.is_empty() {
+            slug.push('-');
+        }
+        slug.push_str(word);
+    }
+    slug
+}
+
+fn words(md: &str) -> usize {
+    md.split_whitespace().count()
+}
+
+/// Minutes of reading at 200 words/minute, clamped to 1–60 (the range the website accepts).
+fn reading_minutes(md: &str) -> usize {
+    words(md).div_ceil(200).clamp(1, 60)
+}
+
+/// Tweets and YouTube videos with the `embedType` names the website's `embedItem` uses.
+fn embeds_json(media: &[(String, String)]) -> Vec<serde_json::Value> {
+    media
+        .iter()
+        .filter_map(|(kind, url)| {
+            let ty = match kind.as_str() {
+                "tweet" => "twitter",
+                "youtube" => "youtube",
+                _ => return None,
+            };
+            Some(serde_json::json!({ "embed_type": ty, "url": url }))
+        })
+        .collect()
 }
 
 fn media_json(media: &[(String, String)]) -> Vec<serde_json::Value> {
@@ -723,6 +782,13 @@ mod tests {
         assert_eq!(v["skipped_no_image"].as_array().unwrap().len(), 0);
         assert_eq!(v["items"][0]["sources"][0]["url"], "https://a.com/1");
         assert_eq!(v["items"][0]["image"], "https://i.com/1.jpg");
+        assert_eq!(v["items"][0]["slug"], "resumen-listo");
+        assert_eq!(v["items"][0]["reading_time_min"], 1);
+        assert_eq!(v["items"][0]["embeds"][1]["embed_type"], "twitter");
+        assert_eq!(
+            slugify("¡Kawhi Leonard, baja 2 meses: cirugía!"),
+            "kawhi-leonard-baja-2-meses-cirugia"
+        );
         assert_eq!(v["items"][0]["media"].as_array().unwrap().len(), 3);
         assert_eq!(v["items"][0]["has"]["tweet"], true);
         assert_eq!(v["items"][1]["has"]["youtube"], false);

@@ -352,8 +352,8 @@ impl Db {
         };
         tx.execute(
             "INSERT INTO articles
-               (area, url, normalized_url, source, language, title, summary, published_at, story_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+               (area, url, normalized_url, source, language, title, summary, published_at, story_id, body)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
             params![
                 area,
                 item.url,
@@ -363,7 +363,8 @@ impl Db {
                 item.title,
                 item.summary,
                 item.published_at.map(fmt_ts),
-                story_id
+                story_id,
+                item.body
             ],
         )?;
         let article_id = tx.last_insert_rowid();
@@ -1091,6 +1092,7 @@ mod tests {
             summary: None,
             published_at: Some(published.parse().unwrap()),
             body_selector: None,
+            body: None,
         }
     }
 

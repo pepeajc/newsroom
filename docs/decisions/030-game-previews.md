@@ -13,9 +13,16 @@ The daily digest should carry three formats: news, game recaps and game previews
   predictions or listings) routed to a new writer `preview` (section "Previas" in the digest).
 - The writer uses the same zero-invention contract as every other: only the fact sheet (S) and KB cards (K). Its
   skill forbids predicting or hinting at a result and keeps "doubtful" from becoming "out".
-- Source is the existing RSS/HTML articles only. The planned NBA.com calendar source is **dropped**: `www.nba.com`
-  and `cdn.nba.com` answer automated requests with 403 (including `robots.txt`), and circumventing that is not an
-  option (ADR 009). Kick-off time/venue therefore appear only when an article states them.
+- Sources: the existing RSS/HTML articles **plus a game calendar** from the ESPN scoreboard
+  (`kind = "schedule"`, `src/fetcher/schedule.rs`): one item per game that starts within 48 h, whose body is built
+  only from the feed's fields (teams, UTC time and the feed's own time text, venue, overall/home/road records,
+  broadcast channels). Odds in the payload are ignored. The item has `published_at = now`, the Gamecast link as URL
+  (so a game is stored once) and goes through the normal editor → facts → writer → verifier chain.
+- The NBA.com calendar originally planned is **not used**: `www.nba.com` and `cdn.nba.com` answer automated
+  requests with 403 (even `robots.txt`) and circumventing that is not an option (ADR 009).
+- Caveat to review: `site.api.espn.com` is an undocumented API with no published terms and no readable
+  `robots.txt` (403, treated as "no restrictions" by `Http`). Use is read-only, 2 requests per fetch, with our
+  identified User-Agent; deactivate the source (`active = false`) if ESPN objects.
 - No code change for dates: `facts.rs` already accepts an `event_date` up to 48 h after publication.
 
 ## Consequences

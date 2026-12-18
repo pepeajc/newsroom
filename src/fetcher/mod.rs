@@ -4,6 +4,7 @@
 pub mod extract;
 mod http;
 mod listing;
+mod schedule;
 
 pub use http::Http;
 
@@ -23,6 +24,8 @@ pub struct Item {
     pub published_at: Option<Timestamp>,
     /// Copied from the source so the body can be extracted later without the config.
     pub body_selector: Option<String>,
+    /// Body supplied by the source itself (`schedule` sources); `None` = download the article page later.
+    pub body: Option<String>,
 }
 
 /// Listing result of one source; a failing source never aborts the others.
@@ -47,8 +50,24 @@ pub async fn fetch_area<'a>(http: &Http, area: &'a Area) -> Vec<SourceResult<'a>
 }
 
 pub async fn fetch_source(http: &Http, src: &Source) -> Result<Vec<Item>> {
+    if src.kind == SourceKind::Schedule {
+        let now = Timestamp::now();
+        let mut items = Vec::new();
+        for day in schedule::dates(now) {
+            let url = format!(
+                "{}{}dates={day}",
+                src.url,
+                if src.url.contains('?') { '&' } else { '?' }
+            );
+            let json = http.get_text(&url).await?;
+            items.extend(schedule::parse(src, &json, now)?);
+        }
+        items.truncate(src.max_items);
+        return Ok(items);
+    }
     let body = http.get_text(&src.url).await?;
     match src.kind {
+        SourceKind::Schedule => unreachable!("handled above"),
         SourceKind::Rss => listing::parse_feed(src, &body),
         SourceKind::Html => listing::parse_listing(src, &src.url, &body),
     }

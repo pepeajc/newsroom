@@ -1,0 +1,299 @@
+{
+ "events": [
+  {
+   "id": "401910145",
+   "date": "2026-12-19T23:00Z",
+   "name": "Portland Trail Blazers at Charlotte Hornets",
+   "links": [
+    {
+     "language": "en-US",
+     "rel": [
+      "summary",
+      "desktop",
+      "event"
+     ],
+     "href": "https://www.espn.com/nba/game/_/gameId/401910145/trail-blazers-hornets",
+     "text": "Gamecast",
+     "shortText": "Gamecast",
+     "isExternal": false,
+     "isPremium": false
+    }
+   ],
+   "status": {
+    "type": {
+     "state": "pre",
+     "detail": "Sat, December 19th at 6:00 PM EST"
+    }
+   },
+   "competitions": [
+    {
+     "venue": {
+      "id": "1893",
+      "fullName": "Spectrum Center",
+      "address": {
+       "city": "Charlotte",
+       "state": "NC"
+      },
+      "indoor": true
+     },
+     "broadcasts": [
+      {
+       "market": "away",
+       "names": [
+        "NBA League Pass",
+        "KUNP 16",
+        "BlazerVision"
+       ]
+      }
+     ],
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "displayName": "Charlotte Hornets"
+       },
+       "records": [
+        {
+         "name": "overall",
+         "abbreviation": "Total",
+         "type": "total",
+         "summary": "8-17"
+        },
+        {
+         "name": "Home",
+         "type": "home",
+         "summary": "6-8"
+        },
+        {
+         "name": "Road",
+         "type": "road",
+         "summary": "2-9"
+        }
+       ]
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "displayName": "Portland Trail Blazers"
+       },
+       "records": [
+        {
+         "name": "overall",
+         "abbreviation": "Total",
+         "type": "total",
+         "summary": "16-11"
+        },
+        {
+         "name": "Home",
+         "type": "home",
+         "summary": "7-6"
+        },
+        {
+         "name": "Road",
+         "type": "road",
+         "summary": "9-5"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "401910146",
+   "date": "2026-12-20T00:00Z",
+   "name": "Orlando Magic at Atlanta Hawks",
+   "links": [
+    {
+     "language": "en-US",
+     "rel": [
+      "summary",
+      "desktop",
+      "event"
+     ],
+     "href": "https://www.espn.com/nba/game/_/gameId/401910146/magic-hawks",
+     "text": "Gamecast",
+     "shortText": "Gamecast",
+     "isExternal": false,
+     "isPremium": false
+    }
+   ],
+   "status": {
+    "type": {
+     "state": "pre",
+     "detail": "Sat, December 19th at 7:00 PM EST"
+    }
+   },
+   "competitions": [
+    {
+     "venue": {
+      "id": "1827",
+      "fullName": "State Farm Arena",
+      "address": {
+       "city": "Atlanta",
+       "state": "GA"
+      },
+      "indoor": true
+     },
+     "broadcasts": [
+      {
+       "market": "away",
+       "names": [
+        "NBA League Pass"
+       ]
+      }
+     ],
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "displayName": "Atlanta Hawks"
+       },
+       "records": [
+        {
+         "name": "overall",
+         "abbreviation": "Total",
+         "type": "total",
+         "summary": "16-10"
+        },
+        {
+         "name": "Home",
+         "type": "home",
+         "summary": "6-5"
+        },
+        {
+         "name": "Road",
+         "type": "road",
+         "summary": "10-5"
+        }
+       ]
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "displayName": "Orlando Magic"
+       },
+       "records": [
+        {
+         "name": "overall",
+         "abbreviation": "Total",
+         "type": "total",
+         "summary": "13-12"
+        },
+        {
+         "name": "Home",
+         "type": "home",
+         "summary": "2-8"
+        },
+        {
+         "name": "Road",
+         "type": "road",
+         "summary": "11-4"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "999",
+   "date": "2026-12-19T23:00Z",
+   "name": "Portland Trail Blazers at Charlotte Hornets",
+   "links": [
+    {
+     "language": "en-US",
+     "rel": [
+      "summary",
+      "desktop",
+      "event"
+     ],
+     "href": "https://www.espn.com/nba/game/_/gameId/401910145/trail-blazers-hornets-done",
+     "text": "Gamecast",
+     "shortText": "Gamecast",
+     "isExternal": false,
+     "isPremium": false
+    }
+   ],
+   "status": {
+    "type": {
+     "state": "post",
+     "detail": "Sat, December 19th at 6:00 PM EST"
+    }
+   },
+   "competitions": [
+    {
+     "venue": {
+      "id": "1893",
+      "fullName": "Spectrum Center",
+      "address": {
+       "city": "Charlotte",
+       "state": "NC"
+      },
+      "indoor": true
+     },
+     "broadcasts": [
+      {
+       "market": "away",
+       "names": [
+        "NBA League Pass",
+        "KUNP 16",
+        "BlazerVision"
+       ]
+      }
+     ],
+     "competitors": [
+      {
+       "homeAway": "home",
+       "team": {
+        "displayName": "Charlotte Hornets"
+       },
+       "records": [
+        {
+         "name": "overall",
+         "abbreviation": "Total",
+         "type": "total",
+         "summary": "8-17"
+        },
+        {
+         "name": "Home",
+         "type": "home",
+         "summary": "6-8"
+        },
+        {
+         "name": "Road",
+         "type": "road",
+         "summary": "2-9"
+        }
+       ]
+      },
+      {
+       "homeAway": "away",
+       "team": {
+        "displayName": "Portland Trail Blazers"
+       },
+       "records": [
+        {
+         "name": "overall",
+         "abbreviation": "Total",
+         "type": "total",
+         "summary": "16-11"
+        },
+        {
+         "name": "Home",
+         "type": "home",
+         "summary": "7-6"
+        },
+        {
+         "name": "Road",
+         "type": "road",
+         "summary": "9-5"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

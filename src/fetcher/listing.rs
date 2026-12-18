@@ -100,6 +100,7 @@ fn item(
         summary,
         published_at,
         body_selector: src.body_selector.clone(),
+        body: None,
     }
 }
 

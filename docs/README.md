@@ -43,7 +43,7 @@ template for the next one.
 | [027](decisions/027-manual-approval.md) | Manual approval of drafts from the dashboard (`approved_manual`) |
 | [028-daily-digest-email.md](decisions/028-daily-digest-email.md) | Daily digest email: `deliver`, sections, 08:30 timer, idempotent, disabled by default |
 | [029-selection-duplicate-guard.md](decisions/029-selection-duplicate-guard.md) | Daily selection skips a second report of the same single-subject event (same category, shared person) |
-| [030-game-previews.md](decisions/030-game-previews.md) | Previews: category `previews` + writer `preview` from RSS; NBA.com calendar dropped (403) |
+| [030-game-previews.md](decisions/030-game-previews.md) | Previews: category `previews` + writer `preview` from RSS + ESPN scoreboard calendar; NBA.com unusable (403) |
 | [000](decisions/000-template.md) | Template for the next ADR |
 
 ## Notes

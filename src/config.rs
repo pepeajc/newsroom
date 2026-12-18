@@ -298,6 +298,8 @@ struct SourcesFile {
 pub enum SourceKind {
     Rss,
     Html,
+    /// Scoreboard JSON (ESPN site API shape): one preview item per upcoming game (ADR 030).
+    Schedule,
 }
 
 #[derive(Debug, Deserialize)]

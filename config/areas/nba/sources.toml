@@ -45,3 +45,13 @@ url = "https://www.si.com/feed"         # site-wide (~90 items, all sports); no 
 url_contains = "/nba/"                  # ~15 NBA items per fetch
 body_selector = "div.article-content p, div.article-content h2"   # no JSON-LD articleBody
 max_items = 30
+
+# Game calendar for previews (ADR 030): one item per game starting in the next 48 h, body built from the feed's own
+# fields (teams, time, venue, records, channels). Undocumented ESPN site API, read twice a day at most; no odds used.
+[[sources]]
+name = "ESPN Scoreboard"
+active = true
+kind = "schedule"
+language = "en"
+url = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
+max_items = 15
