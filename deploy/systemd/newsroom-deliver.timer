@@ -1,0 +1,12 @@
+[Unit]
+Description=Send the newsroom digest every Spanish morning, after the 07:30 run and the human review window
+
+[Timer]
+OnCalendar=*-*-* 08:30:00 Europe/Madrid
+# Late approvals: a second pass sends only drafts not carried by the 08:30 digest (nothing new = no email).
+OnCalendar=*-*-* 11:30:00 Europe/Madrid
+# If the machine was off, send once when it is back (idempotent per draft).
+Persistent=true
+
+[Install]
+WantedBy=timers.target

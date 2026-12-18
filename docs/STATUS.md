@@ -11,6 +11,18 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Dashboard UX pass + manual rejection (2026-12-18, ADR 027 amendment): review queue first (needs review → ready →
+  approved → rejected → verifying), collapsed cards, approve only for `needs_review`, `rejected` state with
+  restore, edition strip, YouTube as thumbnail link, editor no longer wiped by the 10 s refresh, Markdown escaped.
+  Next from the dashboard plan: NBA previews.
+- Duplicate guard + late items (2026-12-18, ADR 029 and ADR 028 amendment): the daily selection skips a second
+  report of the same single-subject event (the Kawhi pair 518/530; `semantic-dedup` measured 0.74 < 0.80, would not
+  have merged them); the digest is idempotent per draft, late approvals go out as an update (timer also at 11:30).
+  Existing duplicate 530 (or 518) of 2026-12-18 still has to be rejected by hand in the dashboard. 162 tests green.
+- Daily digest email (2026-12-18, ADR 028): `newsroom deliver` + `newsroom-deliver.timer` (08:30), sections per
+  writer, Resend/file transport, idempotent per day, dashboard preview/send. **Disabled**: to go live set
+  `[delivery]` (`enabled`, `from`, `to`) in `config/global.toml`, `RESEND_API_KEY` in `env.local` (verified sender
+  domain), `cargo build --release`, then "Install timer" + "Enable" in the dashboard. 159 tests green.
 - Verifier and manual-approval fixes from the morning review (2026-12-18): A accepts quotes found in the sheet headline;
   `repair_quotes` swaps a near-exact quotation for the sheet's words before each pass (ADR 017 amendment). Dashboard
   approval keeps attempts + report and marks the front matter; edits stay `needs_review`, re-run A and recompute
@@ -71,8 +83,8 @@ found no DNS and stored 0 articles.
    `target/release/newsroom`).
 2. Cloud for `facts` (ADR 020 / `docs/notes/cloud.md`), only if the ADR 005 fact-sheet caps hurt in real use.
 3. Optional Phase 8 items: both implemented in worktrees not merged/deployed yet (semantic dedup `semantic-dedup`
-   branch, ADR 027 on that branch → renumber to **028**; box scores `box-scores` branch, ADR 027 there → renumber to
-   **029**; main took 027 for manual approval). Phase 9
+   branch, ADR 027 on that branch → renumber to **030**; box scores `box-scores` branch, ADR 027 there → renumber to
+   **031**; main took 027 for manual approval, 028 for the digest and 029 for the duplicate guard). Phase 9
    (`tennis`) is scaffolded and inactive; next for it is the source review/activation (`docs/notes/sources-tennis.md`)
    and an initial KB import.
 4. Known limits: stories already created are never merged with each other (ADR 013); title-case headlines skip the new
@@ -87,7 +99,7 @@ found no DNS and stored 0 articles.
 3. Off-machine KB backup copy — **done 2026-12-15** (private GitHub repo `pepeajc/newsroom-kb`, ADR 026).
 4. Optional Phase 8 items in a branch/worktree (box scores as S source, semantic dedup) — **both implemented
    2026-12-15** in worktrees; not deployed until the morning runs are observed (merge order: `semantic-dedup`, then
-   `box-scores`; their ADRs become 028 and 029).
+   `box-scores`; their ADRs become 030 and 031).
 5. Minor cleanup — **done 2026-12-16** (backup rotation test, dashboard backup-timer status, known limits note).
 Do not touch the verifier prompt or the ensemble (ADR 005) until 2–3 mornings of runs have been observed.
 

@@ -90,9 +90,9 @@ struct AreaView {
 }
 
 #[derive(Serialize)]
-struct StorySource {
-    name: String,
-    url: String,
+pub(crate) struct StorySource {
+    pub(crate) name: String,
+    pub(crate) url: String,
 }
 
 #[derive(Serialize)]
@@ -105,9 +105,9 @@ struct FactSheetFact {
 }
 
 #[derive(Serialize)]
-struct MediaView {
-    kind: String,
-    url: String,
+pub(crate) struct MediaView {
+    pub(crate) kind: String,
+    pub(crate) url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     caption: Option<String>,
 }
@@ -324,6 +324,16 @@ async fn route(cfg: &Config, req: &Request, body: &[u8], token: &str) -> Respons
             }
             Response::text(400, "invalid path")
         }
+        ("POST", path) if path.contains("/reject") || path.contains("/restore") => {
+            let Some((sid, wid)) = draft_path_ids(path) else {
+                return Response::text(400, "invalid path");
+            };
+            if path.ends_with("/reject") {
+                reject_draft(cfg, sid, &wid).await
+            } else {
+                restore_draft(cfg, sid, &wid).await
+            }
+        }
         ("POST", path) if path.contains("/save") => {
             let parts: Vec<&str> = path.split('/').collect();
             if parts.len() >= 5 && parts[1] == "api" && parts[2] == "drafts" {
@@ -341,6 +351,35 @@ async fn route(cfg: &Config, req: &Request, body: &[u8], token: &str) -> Respons
                 }
             }
             Response::text(400, "invalid path")
+        }
+        ("GET", path) if path.starts_with("/api/digest/") => {
+            let Some(area) = path
+                .strip_prefix("/api/digest/")
+                .and_then(|s| s.split('?').next())
+                .filter(|s| !s.is_empty())
+            else {
+                return Response::text(400, "missing area");
+            };
+            digest_preview(cfg, area, url_param(path, "day").as_deref())
+        }
+        ("GET", path) if path.starts_with("/api/delivery/") => {
+            let area = path
+                .strip_prefix("/api/delivery/")
+                .and_then(|s| s.split('?').next())
+                .unwrap_or_default();
+            delivery_view(cfg, area)
+        }
+        ("POST", "/api/deliver") => {
+            #[derive(serde::Deserialize)]
+            struct DeliverBody {
+                area: String,
+                #[serde(default)]
+                force: bool,
+            }
+            match serde_json::from_slice::<DeliverBody>(body) {
+                Ok(req) => deliver_now(cfg, &req.area, req.force).await,
+                Err(_) => Response::text(400, "invalid JSON body"),
+            }
         }
         ("POST", "/api/publish") => {
             #[derive(serde::Deserialize)]
@@ -572,7 +611,7 @@ fn front_matter_title(path: &Path) -> String {
 }
 
 /// Parses the YAML front matter of a draft into a simple key-value map.
-fn parse_front_matter(text: &str) -> HashMap<String, String> {
+pub(crate) fn parse_front_matter(text: &str) -> HashMap<String, String> {
     let (front, _) = writer::split_front_matter(text);
     let mut map = HashMap::new();
     let mut current_key = String::new();
@@ -610,7 +649,7 @@ fn parse_front_matter(text: &str) -> HashMap<String, String> {
 }
 
 /// Parses sources from front matter value: "- name: X\n  url: Y\n- name: Z\n  url: W".
-fn parse_sources(fm_value: &str) -> Vec<StorySource> {
+pub(crate) fn parse_sources(fm_value: &str) -> Vec<StorySource> {
     let mut sources = Vec::new();
     let mut current_name = String::new();
     let mut current_url = String::new();
@@ -639,7 +678,7 @@ fn parse_sources(fm_value: &str) -> Vec<StorySource> {
 }
 
 /// Parses media from front matter value: "- kind: image\n  url: X\n- kind: youtube\n  url: Y".
-fn parse_media(fm_value: &str) -> Vec<MediaView> {
+pub(crate) fn parse_media(fm_value: &str) -> Vec<MediaView> {
     let mut media = Vec::new();
     let mut current_kind = String::new();
     let mut current_url = String::new();
@@ -826,6 +865,97 @@ async fn approve_draft(cfg: &Config, story_id: i64, writer_id: &str) -> Response
     )
 }
 
+/// Story and writer ids of `/api/drafts/<story_id>/<writer_id>/<action>`.
+fn draft_path_ids(path: &str) -> Option<(i64, String)> {
+    let parts: Vec<&str> = path.split('/').collect();
+    if parts.len() >= 5 && parts[1] == "api" && parts[2] == "drafts" {
+        return Some((parts[3].parse().ok()?, parts[4].to_string()));
+    }
+    None
+}
+
+/// Human rejection: the draft leaves the queue and `ready/` (publish drops the copy) and is never re-verified
+/// by `verify --all`. Allowed from `needs_review`, `verified` and `approved_manual` (retracting a publication).
+async fn reject_draft(cfg: &Config, story_id: i64, writer_id: &str) -> Response {
+    let (db, area, row) = match find_draft(cfg, story_id, writer_id) {
+        Ok(found) => found,
+        Err(resp) => return resp,
+    };
+    if !matches!(
+        row.verification.as_str(),
+        "needs_review" | "verified" | "approved_manual"
+    ) {
+        return Response::text(
+            400,
+            "only needs_review, verified or approved_manual drafts can be rejected",
+        );
+    }
+    change_status(
+        cfg,
+        &db,
+        area.id(),
+        &row,
+        "rejected",
+        &format!(
+            "\n## Manual rejection\n\nRejected from the dashboard (status was `{}`).\n",
+            row.verification
+        ),
+        "draft rejected",
+    )
+}
+
+/// Puts a rejected draft back in the review queue (`needs_review`).
+async fn restore_draft(cfg: &Config, story_id: i64, writer_id: &str) -> Response {
+    let (db, area, row) = match find_draft(cfg, story_id, writer_id) {
+        Ok(found) => found,
+        Err(resp) => return resp,
+    };
+    if row.verification != "rejected" {
+        return Response::text(400, "only rejected drafts can be restored");
+    }
+    change_status(
+        cfg,
+        &db,
+        area.id(),
+        &row,
+        "needs_review",
+        "\n## Restored\n\nRestored to review from the dashboard.\n",
+        "draft restored to review",
+    )
+}
+
+/// Shared tail of reject/restore: front matter, report note, DB status and a publish sync of `ready/`.
+fn change_status(
+    cfg: &Config,
+    db: &Db,
+    area: &str,
+    row: &crate::db::DraftRow,
+    new_status: &str,
+    note: &str,
+    message: &str,
+) -> Response {
+    let src = cfg.root.join(&row.file_path);
+    let Ok(text) = std::fs::read_to_string(&src) else {
+        return Response::text(500, "cannot read draft file");
+    };
+    let (_, body) = writer::split_front_matter(&text);
+    let (title, body) = writer::split_draft(body);
+    let text = writer::patch_draft(&text, &title.unwrap_or_default(), &body, new_status);
+    if let Err(e) = std::fs::write(&src, &text) {
+        return Response::text(500, &format!("cannot write draft: {e}"));
+    }
+    if let Err(e) = append_report(&src, note) {
+        tracing::warn!("could not note the status change in the report: {e:#}");
+    }
+    if let Err(e) = db.set_verification(row.story_id, &row.writer_id, new_status) {
+        return Response::text(500, &format!("cannot store the status: {e:#}"));
+    }
+    if let Err(e) = crate::output::publish(&cfg.root, db, area) {
+        tracing::warn!("publish sync after status change failed: {e:#}");
+    }
+    Response::json(200, &serde_json::json!({ "ok": true, "message": message }))
+}
+
 /// Saves a human edit of a `needs_review` draft (`# title` + body, as shown in the editor). The draft stays
 /// `needs_review`: Verification A (deterministic) runs again on the new text, `words` is recomputed and the
 /// result is appended to the report, so the reviewer sees what is still unsupported before approving.
@@ -881,6 +1011,105 @@ async fn save_draft(cfg: &Config, story_id: i64, writer_id: &str, new_body: &str
         )
     };
     Response::json(200, &serde_json::json!({ "ok": true, "message": message }))
+}
+
+/// Today's output day folder name (`YYYY-MM-DD`) or a validated `?day=`.
+fn digest_day(day: Option<&str>) -> Option<String> {
+    match day {
+        Some(d) if d.len() == 10 && d.chars().all(|c| c.is_ascii_digit() || c == '-') => {
+            Some(d.to_string())
+        }
+        Some(_) => None,
+        None => Some(jiff::ZonedDateTime::now().date().to_string()),
+    }
+}
+
+/// The digest as it would be emailed (HTML), nothing written or sent. The page shows it in a new tab.
+fn digest_preview(cfg: &Config, area: &str, day: Option<&str>) -> Response {
+    let Some(day) = digest_day(day) else {
+        return Response::text(400, "invalid day");
+    };
+    let db_path = cfg.root.join(crate::DB_PATH);
+    let Some(db) = db_path.exists().then(|| Db::open(&db_path).ok()).flatten() else {
+        return Response::text(500, "database not found");
+    };
+    let Ok(area) = cfg.area(area) else {
+        return Response::text(404, "unknown area");
+    };
+    // What the next send would carry; if everything went out already, show the whole day instead.
+    let preview =
+        crate::deliver::to_send(cfg, area, &db, &day, false).and_then(|(items, _, update)| {
+            if items.is_empty() {
+                crate::deliver::to_send(cfg, area, &db, &day, true).map(|(all, _, _)| (all, false))
+            } else {
+                Ok((items, update))
+            }
+        });
+    match preview {
+        Ok((items, _)) if items.is_empty() => Response::text(404, "no ready drafts for that day"),
+        Ok((items, update)) => Response {
+            status: 200,
+            content_type: "text/html; charset=utf-8",
+            body: crate::deliver::render(&cfg.global.delivery, area, &day, items, update)
+                .html
+                .into_bytes(),
+        },
+        Err(e) => Response::text(500, &format!("cannot build the digest: {e:#}")),
+    }
+}
+
+/// Delivery configuration and state for the newest output day, for the dashboard.
+fn delivery_view(cfg: &Config, area: &str) -> Response {
+    let d = &cfg.global.delivery;
+    let day = digest_day(None).unwrap_or_default();
+    let db_path = cfg.root.join(crate::DB_PATH);
+    let db = db_path.exists().then(|| Db::open(&db_path).ok()).flatten();
+    let sent = db
+        .as_ref()
+        .and_then(|db| db.delivery(area, &day).ok().flatten());
+    // Drafts that became publishable after the last send (0 when nothing was sent yet: everything is new).
+    let pending = db
+        .as_ref()
+        .zip(cfg.area(area).ok())
+        .and_then(|(db, a)| crate::deliver::to_send(cfg, a, db, &day, false).ok())
+        .map_or(0, |(items, _, _)| items.len());
+    Response::json(
+        200,
+        &serde_json::json!({
+            "enabled": d.enabled,
+            "transport": d.transport,
+            "recipients": d.to.len(),
+            "day": day,
+            "sent": sent,
+            "pending": pending,
+        }),
+    )
+}
+
+/// "Send digest now" (ADR 028): same code as the `deliver` command for today's folder.
+async fn deliver_now(cfg: &Config, area: &str, force: bool) -> Response {
+    let db_path = cfg.root.join(crate::DB_PATH);
+    let Some(db) = db_path.exists().then(|| Db::open(&db_path).ok()).flatten() else {
+        return Response::text(500, "database not found");
+    };
+    let Ok(area) = cfg.area(area) else {
+        return Response::text(404, "unknown area");
+    };
+    let day = digest_day(None).unwrap_or_default();
+    let opts = crate::deliver::Options {
+        dry_run: false,
+        force,
+    };
+    match crate::deliver::deliver(cfg, &db, area, &day, opts).await {
+        Ok(out) => Response::json(
+            200,
+            &serde_json::json!({ "ok": out.sent, "message": out.message, "data": out }),
+        ),
+        Err(e) => Response::json(
+            200,
+            &serde_json::json!({ "ok": false, "message": format!("Delivery failed: {e:#}") }),
+        ),
+    }
 }
 
 /// Parses recent systemd journal entries to build a run history.
@@ -1003,6 +1232,16 @@ mod tests {
                 .collect(),
             head_len: 0,
         }
+    }
+
+    #[test]
+    fn draft_action_paths_are_parsed() {
+        assert_eq!(
+            draft_path_ids("/api/drafts/12/recap/reject"),
+            Some((12, "recap".to_string()))
+        );
+        assert_eq!(draft_path_ids("/api/drafts/x/recap/reject"), None);
+        assert_eq!(draft_path_ids("/api/other/1/recap/reject"), None);
     }
 
     #[test]

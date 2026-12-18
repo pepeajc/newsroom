@@ -47,3 +47,12 @@ faithful texts (length gate, ADR 024), so a human override is needed.
 - **Area:** the endpoints take the area from the story in the DB (`Db::draft`), not from the first active area;
   `GET /api/drafts/` without an area is a 400 instead of a hard-coded fallback.
 - **Final for `verify --all`:** `approved_manual` drafts are skipped; `verify --story <id>` still re-checks one on purpose.
+
+## Amendment 2026-12-18: manual rejection
+- New state **`rejected`**, set only by a human (`POST /api/drafts/<story_id>/<writer_id>/reject`) from
+  `needs_review`, `verified` or `approved_manual` (it also retracts an already published draft). `.../restore`
+  puts a rejected draft back in `needs_review`.
+- `publish` ignores `rejected` drafts (not copied, not listed in `INDEX.md`) and removes any stale copy in
+  `ready/`; `verify --all` skips them like `approved_manual`.
+- The dashboard shows a "Rejected" tab and an "Edition <day>" strip (will be published / waiting for you /
+  verifying / rejected) for the newest output day, the base of the daily digest.

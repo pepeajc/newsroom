@@ -4,7 +4,8 @@
 //! against the area config, and the daily cap is applied deterministically.
 
 use crate::config::{Area, Config, DISCARD, ModelSpec, RumourPolicy};
-use crate::db::{Article, Db, Evaluation, state};
+use crate::db::{Article, Db, ENTITY_WINDOW, Evaluation, Judged, state};
+use crate::dedup::{self, Entities};
 use crate::llm::Llm;
 use crate::ollama::ChatRequest;
 use crate::prefilter;
@@ -436,11 +437,75 @@ pub async fn run(
         general.max_stories_per_day,
         waiting.len()
     );
-    for (id, score, title) in waiting.into_iter().take(slots) {
-        db.approve(id)?;
-        println!("  APPROVED [{score:>2}] {}", title.trim());
+    // Duplicate guard (ADR 029): needs the KB; without it every candidate is distinct.
+    let tagger = if cfg.root.join("kb").join(area.id()).is_dir() {
+        Some(crate::kb::Tagger::new(crate::kb::Kb::load(
+            &cfg.root,
+            area.id(),
+        )?)?)
+    } else {
+        None
+    };
+    let entities = |j: &Judged| {
+        tagger.as_ref().map_or_else(Entities::default, |t| {
+            let text = format!("{}. {}", j.title, j.summary.as_deref().unwrap_or(""));
+            let date = j.when.in_tz("UTC").map(|z| z.date());
+            date.map_or_else(|_| Entities::default(), |d| t.entities(&text, d))
+        })
+    };
+    let recent = db.approved_after(area.id(), now - SignedDuration::from_hours(48))?;
+    let (chosen, dups) = choose(waiting, &recent, slots, &entities);
+    for (j, of) in dups {
+        db.set_state(
+            j.id,
+            state::DISCARDED,
+            Some(&format!("duplicate event of approved '{}'", of.trim())),
+        )?;
+        println!(
+            "  DUPLICATE [{:>2}] {} (same event as '{}')",
+            j.score,
+            j.title.trim(),
+            of.trim()
+        );
+    }
+    for j in chosen {
+        db.approve(j.id)?;
+        println!("  APPROVED [{:>2}] {}", j.score, j.title.trim());
     }
     Ok(())
+}
+
+/// Daily selection (ADR 008 + ADR 029): walks the waiting candidates best first and approves up to `slots`.
+/// A candidate that is the same single-subject event as an already approved item (`approved`, or one chosen
+/// earlier in this pass) of the same category within `ENTITY_WINDOW` is returned as a duplicate with the title of
+/// the item it repeats, and does not use a slot. Returns `(to approve, duplicates)`.
+pub fn choose(
+    waiting: Vec<Judged>,
+    approved: &[Judged],
+    slots: usize,
+    entities: &dyn Fn(&Judged) -> Entities,
+) -> (Vec<Judged>, Vec<(Judged, String)>) {
+    let mut taken: Vec<(Judged, Entities)> =
+        approved.iter().map(|j| (j.clone(), entities(j))).collect();
+    let (mut chosen, mut dups) = (Vec::new(), Vec::new());
+    for cand in waiting {
+        if chosen.len() >= slots {
+            break;
+        }
+        let ents = entities(&cand);
+        let twin = taken.iter().find(|(t, te)| {
+            t.category == cand.category
+                && (t.when - cand.when).abs() <= ENTITY_WINDOW
+                && dedup::same_subject_event(te, &ents)
+        });
+        if let Some((t, _)) = twin {
+            dups.push((cand, t.title.clone()));
+        } else {
+            taken.push((cand.clone(), ents));
+            chosen.push(cand);
+        }
+    }
+    (chosen, dups)
 }
 
 /// One item of a labelled set (`tests/eval/<area>/editor.toml`).
@@ -703,5 +768,78 @@ mod tests {
         assert!(out.starts_with("[42] Kings fire Christie\n"));
         assert!(out.contains("Published: 2026-12-07 03:00 UTC · Also reported by: Marca"));
         assert_eq!(out.matches('x').count(), SUMMARY_CHARS);
+    }
+
+    fn judged(id: i64, cat: &str, hours: i64, title: &str) -> Judged {
+        Judged {
+            id,
+            score: 9,
+            title: title.into(),
+            summary: None,
+            category: cat.into(),
+            when: Timestamp::UNIX_EPOCH + SignedDuration::from_hours(hours),
+        }
+    }
+
+    /// Entities by id: 1 = player, 10 = his team, 2 = another player.
+    fn ents(j: &Judged) -> Entities {
+        let (all, teams): (&[usize], &[usize]) = match j.id {
+            1 | 2 | 5 => (&[1, 10], &[10]),
+            3 => (&[2, 10], &[10]),
+            _ => (&[], &[]),
+        };
+        Entities {
+            all: all.iter().copied().collect(),
+            teams: teams.iter().copied().collect(),
+        }
+    }
+
+    #[test]
+    fn selection_skips_a_second_report_of_the_same_event() {
+        let waiting = vec![
+            judged(1, "injuries", 10, "Raptors lose Kawhi"),
+            judged(2, "injuries", 12, "Kawhi injury: two more months"),
+            judged(3, "injuries", 12, "Another Raptors player hurt"),
+            judged(4, "trades", 12, "Unrelated"),
+        ];
+        let (chosen, dups) = choose(waiting, &[], 3, &ents);
+        let ids: Vec<i64> = chosen.iter().map(|j| j.id).collect();
+        assert_eq!(ids, [1, 3, 4]);
+        assert_eq!(dups.len(), 1);
+        assert_eq!(
+            (dups[0].0.id, dups[0].1.as_str()),
+            (2, "Raptors lose Kawhi")
+        );
+    }
+
+    #[test]
+    fn selection_compares_with_earlier_approvals_by_category_and_window() {
+        let earlier = [judged(1, "injuries", 0, "Kawhi out")];
+        // same category, 3 h apart: duplicate of an approval from a previous run.
+        let (c, d) = choose(
+            vec![judged(2, "injuries", 3, "Kawhi, again")],
+            &earlier,
+            5,
+            &ents,
+        );
+        assert!(c.is_empty() && d.len() == 1);
+        // other category, or more than 24 h apart: a different story.
+        let (c, d) = choose(
+            vec![judged(2, "trades", 3, "Kawhi trade")],
+            &earlier,
+            5,
+            &ents,
+        );
+        assert_eq!((c.len(), d.len()), (1, 0));
+        let (c, d) = choose(
+            vec![judged(5, "injuries", 30, "Kawhi, next day")],
+            &earlier,
+            5,
+            &ents,
+        );
+        assert_eq!((c.len(), d.len()), (1, 0));
+        // duplicates do not use slots; no slots left approves nothing.
+        let (c, _) = choose(vec![judged(4, "trades", 3, "x")], &earlier, 0, &ents);
+        assert!(c.is_empty());
     }
 }

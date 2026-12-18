@@ -118,6 +118,15 @@ pub fn same_event(a: &Entities, b: &Entities) -> Option<usize> {
     (teams >= 2 || shared >= 3).then_some(shared)
 }
 
+/// Same single-subject event among items of the *same category* judged the same day (daily selection guard,
+/// ADR 029): ≥ 2 shared entities and at least one of them not a team ("Kawhi" + "Raptors" in two injury
+/// reports). A team pair alone is the game case, already covered by [`same_event`].
+pub fn same_subject_event(a: &Entities, b: &Entities) -> bool {
+    let shared = a.all.intersection(&b.all).count();
+    let teams = a.teams.intersection(&b.teams).count();
+    shared >= 2 && shared > teams
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -217,5 +226,32 @@ mod tests {
             Some(3)
         );
         assert_eq!(same_event(&Entities::default(), &Entities::default()), None);
+    }
+
+    #[test]
+    fn subject_event_needs_a_shared_person_and_two_entities() {
+        let ents = |all: &[usize], teams: &[usize]| Entities {
+            all: all.iter().copied().collect(),
+            teams: teams.iter().copied().collect(),
+        };
+        // player 1 + team 10 in both: same event.
+        assert!(same_subject_event(
+            &ents(&[1, 10], &[10]),
+            &ents(&[1, 10, 11], &[10, 11])
+        ));
+        // only the team shared, or only one entity: not enough.
+        assert!(!same_subject_event(
+            &ents(&[1, 10], &[10]),
+            &ents(&[2, 10], &[10])
+        ));
+        assert!(!same_subject_event(
+            &ents(&[1], &[]),
+            &ents(&[1, 10], &[10])
+        ));
+        // two teams and nobody else is the game rule, not this one.
+        assert!(!same_subject_event(
+            &ents(&[10, 11], &[10, 11]),
+            &ents(&[10, 11], &[10, 11])
+        ));
     }
 }

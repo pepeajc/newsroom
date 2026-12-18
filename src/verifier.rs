@@ -529,8 +529,8 @@ pub async fn run(
     if let Some(id) = story {
         rows.retain(|r| r.story_id == id);
     } else {
-        // A human approval (ADR 027) is final for `--all`; `--story` re-verifies it on purpose.
-        rows.retain(|r| r.verification != "approved_manual");
+        // A human decision (approval or rejection, ADR 027) is final for `--all`; `--story` re-verifies on purpose.
+        rows.retain(|r| r.verification != "approved_manual" && r.verification != "rejected");
     }
     let known = kb_vocabulary(cfg, area);
     println!("Verify: {} drafts.", rows.len());

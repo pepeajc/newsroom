@@ -9,6 +9,7 @@ temperature = 0.4
 persona = "prompts/recap.md"
 skills = ["skills/game_recap.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
 word_range = [120, 500]
+section = "Resúmenes"                  # digest section (ADR 028)
 
 [[writers]]
 id = "analyst"
@@ -18,6 +19,7 @@ temperature = 0.3
 persona = "prompts/analyst.md"
 skills = ["skills/stats_table.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
 word_range = [250, 700]
+section = "Análisis"                  # digest section (ADR 028)
 
 [[writers]]
 id = "market"
@@ -27,6 +29,7 @@ temperature = 0.3
 persona = "prompts/market.md"
 skills = ["@common/source_attribution.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
 word_range = [140, 500]
+section = "Noticias"                  # digest section (ADR 028)
 
 [[writers]]
 id = "explainer"
@@ -36,3 +39,4 @@ temperature = 0.6
 persona = "prompts/explainer.md"
 skills = ["@common/seo_blog_structure.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
 word_range = [200, 450]
+section = "Para entender"                  # digest section (ADR 028)

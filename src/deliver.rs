@@ -1,0 +1,743 @@
+//! Daily digest (ADR 028): the day's publishable drafts (`verified` or `approved_manual`) as one email.
+//!
+//! The digest is a second step after `run`/`publish`, on its own timer, so a human can approve or reject
+//! drafts in between. Sending is idempotent per (area, day): `deliveries` remembers it, `--force` overrides.
+//! Transports: `resend` (HTTPS API, key from the environment, never from `config/`) and `file` (digest only
+//! written to disk). The rendered digest is always saved next to the drafts as `digest.html` / `digest.txt`.
+
+use crate::config::{Area, Config, DeliverySettings};
+use crate::db::Db;
+use crate::serve::{parse_front_matter, parse_media, parse_sources};
+use crate::writer;
+use anyhow::{Context, Result, bail};
+use std::fmt::Write as _;
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// One draft in the digest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    pub story_id: i64,
+    pub writer_id: String,
+    pub title: String,
+    pub section: String,
+    pub event_date: Option<String>,
+    pub body_md: String,
+    pub sources: Vec<(String, String)>,
+    pub image: Option<String>,
+}
+
+/// A rendered digest.
+#[derive(Debug, Clone)]
+pub struct Digest {
+    pub subject: String,
+    pub html: String,
+    pub text: String,
+    pub items: usize,
+}
+
+/// What `deliver` did.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Outcome {
+    pub sent: bool,
+    pub items: usize,
+    pub recipients: usize,
+    pub message: String,
+}
+
+/// Publishable drafts of `day` (the output day folder) in digest order.
+pub fn collect(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<Vec<Item>> {
+    let mut items = Vec::new();
+    for row in db.drafts_of_area(area.id(), false)? {
+        if !matches!(row.verification.as_str(), "verified" | "approved_manual") {
+            continue;
+        }
+        if row.file_path.split('/').nth(2) != Some(day) {
+            continue;
+        }
+        let path = cfg.root.join(&row.file_path);
+        let content = std::fs::read_to_string(&path)
+            .with_context(|| format!("cannot read {}", path.display()))?;
+        let fm = parse_front_matter(&content);
+        let (_, rest) = writer::split_front_matter(&content);
+        let (title, body) = writer::split_draft(rest);
+        let section = area
+            .writer(&row.writer_id)
+            .ok()
+            .and_then(|w| w.section.clone())
+            .unwrap_or_else(|| "News".to_string());
+        let sources = fm
+            .get("sources")
+            .map(|s| parse_sources(s))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| (s.name, s.url))
+            .collect();
+        let image = fm
+            .get("media")
+            .map(|s| parse_media(s))
+            .unwrap_or_default()
+            .into_iter()
+            .find(|m| m.kind == "image")
+            .map(|m| m.url);
+        items.push(Item {
+            story_id: row.story_id,
+            writer_id: row.writer_id.clone(),
+            title: title
+                .or_else(|| fm.get("title").cloned())
+                .unwrap_or_default(),
+            section,
+            event_date: fm.get("event_date").cloned(),
+            body_md: body,
+            sources,
+            image,
+        });
+    }
+    Ok(items)
+}
+
+/// Groups items by section: `section_order` first, then the rest alphabetically; stable inside a section.
+pub fn group_sections(items: Vec<Item>, order: &[String]) -> Vec<(String, Vec<Item>)> {
+    let mut groups: Vec<(String, Vec<Item>)> = Vec::new();
+    for it in items {
+        match groups.iter_mut().find(|(s, _)| *s == it.section) {
+            Some((_, list)) => list.push(it),
+            None => groups.push((it.section.clone(), vec![it])),
+        }
+    }
+    let rank = |name: &str| order.iter().position(|o| o == name).unwrap_or(order.len());
+    groups.sort_by(|a, b| rank(&a.0).cmp(&rank(&b.0)).then_with(|| a.0.cmp(&b.0)));
+    groups
+}
+
+/// Renders the digest (email-safe inline CSS, no scripts, remote images only if `images = true`).
+pub fn render(
+    settings: &DeliverySettings,
+    area: &Area,
+    day: &str,
+    items: Vec<Item>,
+    update: bool,
+) -> Digest {
+    let count = items.len();
+    let groups = group_sections(items, &settings.section_order);
+    let heading = format!("{} — {day}", area.settings.name);
+    let mut subject = format!("{} · {heading}", settings.subject_prefix);
+    if update {
+        let _ = write!(subject, " ({})", settings.update_label);
+    }
+
+    let mut html = String::new();
+    let _ = write!(
+        html,
+        "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>{}</title></head>\
+         <body style=\"margin:0;background:#f6f7f9;font:16px/1.55 Georgia,serif;color:#1b1f24;\">\
+         <div style=\"max-width:640px;margin:0 auto;padding:24px 16px;\">\
+         <h1 style=\"font:700 24px/1.2 system-ui,sans-serif;margin:0 0 4px;\">{}</h1>",
+        esc(&subject),
+        esc(&heading)
+    );
+    if !settings.intro.is_empty() {
+        let _ = write!(
+            html,
+            "<p style=\"color:#6a737d;margin:0 0 16px;font-family:system-ui,sans-serif;\">{}</p>",
+            esc(&settings.intro)
+        );
+    }
+    let mut text = format!("{heading}\n{}\n", "=".repeat(heading.chars().count()));
+    if !settings.intro.is_empty() {
+        let _ = writeln!(text, "{}\n", settings.intro);
+    }
+    for (section, list) in &groups {
+        let _ = write!(
+            html,
+            "<h2 style=\"font:700 13px/1 system-ui,sans-serif;letter-spacing:.08em;text-transform:uppercase;\
+             color:#0969da;border-bottom:2px solid #0969da;padding-bottom:6px;margin:28px 0 12px;\">{}</h2>",
+            esc(section)
+        );
+        let _ = writeln!(text, "\n## {}\n", section.to_uppercase());
+        for it in list {
+            let _ = write!(
+                html,
+                "<div style=\"background:#fff;border:1px solid #e1e4e8;border-radius:8px;padding:16px;margin:0 0 14px;\">\
+                 <h3 style=\"font:700 19px/1.3 system-ui,sans-serif;margin:0 0 8px;\">{}</h3>",
+                esc(&it.title)
+            );
+            if settings.images
+                && let Some(img) = it.image.as_deref().filter(|u| u.starts_with("https://"))
+            {
+                let _ = write!(
+                    html,
+                    "<img src=\"{}\" alt=\"\" width=\"600\" style=\"max-width:100%;height:auto;border-radius:6px;margin:0 0 10px;\">",
+                    esc(img)
+                );
+            }
+            html.push_str(&md_to_html(&it.body_md));
+            let mut meta = Vec::new();
+            if let Some(d) = &it.event_date {
+                meta.push(esc(d));
+            }
+            for (name, url) in &it.sources {
+                if url.starts_with("http://") || url.starts_with("https://") {
+                    meta.push(format!(
+                        "<a href=\"{}\" style=\"color:#6a737d;\">{}</a>",
+                        esc(url),
+                        esc(name)
+                    ));
+                }
+            }
+            if !meta.is_empty() {
+                let _ = write!(
+                    html,
+                    "<p style=\"font:12px/1.4 system-ui,sans-serif;color:#6a737d;margin:10px 0 0;\">{}</p>",
+                    meta.join(" · ")
+                );
+            }
+            html.push_str("</div>");
+            let _ = writeln!(text, "### {}\n\n{}\n", it.title, it.body_md.trim());
+            if !it.sources.is_empty() {
+                let names: Vec<&str> = it.sources.iter().map(|(n, _)| n.as_str()).collect();
+                let _ = writeln!(text, "Sources: {}\n", names.join(", "));
+            }
+        }
+    }
+    if !settings.footer.is_empty() {
+        let _ = write!(
+            html,
+            "<p style=\"font:12px/1.5 system-ui,sans-serif;color:#6a737d;margin:24px 0 0;\">{}</p>",
+            esc(&settings.footer)
+        );
+        let _ = writeln!(text, "\n--\n{}", settings.footer);
+    }
+    html.push_str("</div></body></html>");
+    Digest {
+        subject,
+        html,
+        text,
+        items: count,
+    }
+}
+
+/// Options of one `deliver` call.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Options {
+    /// Render and save the digest, send nothing, record nothing.
+    pub dry_run: bool,
+    /// Send even if this (area, day) was already delivered.
+    pub force: bool,
+}
+
+/// What the next digest of (`area`, `day`) carries: every publishable draft, or (unless `force`) only those
+/// no earlier digest of the day carried. Returns `(items to send, total publishable, is an update)`.
+pub fn to_send(
+    cfg: &Config,
+    area: &Area,
+    db: &Db,
+    day: &str,
+    force: bool,
+) -> Result<(Vec<Item>, usize, bool)> {
+    let all = collect(cfg, area, db, day)?;
+    let total = all.len();
+    let delivered = db.delivered_items(area.id(), day)?;
+    let update = !force && !delivered.is_empty();
+    let items = if force {
+        all
+    } else {
+        all.into_iter()
+            .filter(|i| !delivered.contains(&(i.story_id, i.writer_id.clone())))
+            .collect()
+    };
+    Ok((items, total, update))
+}
+
+/// Builds, saves and (if enabled) sends the digest of `area` for `day`. Idempotent per draft: a second call the
+/// same day sends only drafts approved since (an "update"); `force` sends everything again.
+pub async fn deliver(
+    cfg: &Config,
+    db: &Db,
+    area: &Area,
+    day: &str,
+    opts: Options,
+) -> Result<Outcome> {
+    let settings = &cfg.global.delivery;
+    let (items, total, update) = to_send(cfg, area, db, day, opts.force)?;
+    let recipients = settings.to.len();
+    if items.is_empty() {
+        let message = if total == 0 {
+            format!("nothing to send: no ready drafts for {day}")
+        } else {
+            format!(
+                "nothing new to send for {day}: {total} draft(s) already delivered (--force sends all again)"
+            )
+        };
+        return Ok(Outcome {
+            sent: false,
+            items: 0,
+            recipients,
+            message,
+        });
+    }
+    let keys: Vec<(i64, String)> = items
+        .iter()
+        .map(|i| (i.story_id, i.writer_id.clone()))
+        .collect();
+    let digest = render(settings, area, day, items, update);
+    let dir = digest_dir(cfg, area, day);
+    std::fs::create_dir_all(&dir)?;
+    // The first digest of the day keeps the plain names; updates are saved apart so nothing is overwritten.
+    let stem = if update { "digest-update" } else { "digest" };
+    std::fs::write(dir.join(format!("{stem}.html")), &digest.html)?;
+    std::fs::write(dir.join(format!("{stem}.txt")), &digest.text)?;
+    let skipped = |message: String| Outcome {
+        sent: false,
+        items: digest.items,
+        recipients,
+        message,
+    };
+    if opts.dry_run {
+        return Ok(skipped(format!(
+            "dry run: {} of {} item(s) saved in {}",
+            digest.items,
+            total,
+            dir.display()
+        )));
+    }
+    if !settings.enabled {
+        return Ok(skipped(
+            "delivery is disabled ([delivery].enabled = false); digest saved only".into(),
+        ));
+    }
+    match settings.transport.as_str() {
+        "file" => {}
+        "resend" => send_resend(settings, &digest).await?,
+        other => bail!("unknown delivery transport '{other}'"),
+    }
+    db.mark_delivered(area.id(), day, &keys)?;
+    db.record_delivery(
+        area.id(),
+        day,
+        &settings.transport,
+        recipients,
+        db.delivered_items(area.id(), day)?.len(),
+    )?;
+    Ok(Outcome {
+        sent: true,
+        items: digest.items,
+        recipients,
+        message: format!(
+            "{}digest of {} item(s) delivered via {} to {} recipient(s)",
+            if update { "update " } else { "" },
+            digest.items,
+            settings.transport,
+            recipients
+        ),
+    })
+}
+
+fn digest_dir(cfg: &Config, area: &Area, day: &str) -> PathBuf {
+    cfg.root.join(writer::OUTPUT_DIR).join(area.id()).join(day)
+}
+
+/// Resend API: `POST {api_url}` with the key as bearer token.
+async fn send_resend(settings: &DeliverySettings, digest: &Digest) -> Result<()> {
+    let key = std::env::var(&settings.api_key_env)
+        .ok()
+        .filter(|k| !k.trim().is_empty())
+        .with_context(|| {
+            format!(
+                "environment variable {} is not set (put it in env.local)",
+                settings.api_key_env
+            )
+        })?;
+    let payload = serde_json::json!({
+        "from": settings.from,
+        "to": settings.to,
+        "subject": digest.subject,
+        "html": digest.html,
+        "text": digest.text,
+    });
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .timeout(Duration::from_secs(30))
+        .build()?;
+    let resp = client
+        .post(&settings.api_url)
+        .bearer_auth(key.trim())
+        .header("content-type", "application/json")
+        .body(serde_json::to_vec(&payload)?)
+        .send()
+        .await
+        .context("cannot reach the email API")?;
+    let status = resp.status();
+    if !status.is_success() {
+        let body = resp.text().await.unwrap_or_default();
+        bail!(
+            "email API answered {status}: {}",
+            body.chars().take(300).collect::<String>()
+        );
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------ Markdown → HTML
+
+fn esc(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+/// Inline Markdown on already-trusted-for-nothing text: escapes first, then `**bold**`, `*em*`, `[t](https://…)`.
+fn inline(s: &str) -> String {
+    let mut out = esc(s);
+    out = pairs(&out, "**", "<strong>", "</strong>");
+    out = pairs(&out, "*", "<em>", "</em>");
+    links(&out)
+}
+
+/// Replaces matched `delim … delim` pairs; an unmatched delimiter is left as is.
+fn pairs(s: &str, delim: &str, open: &str, close: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find(delim) {
+        let after = &rest[i + delim.len()..];
+        match after.find(delim) {
+            Some(j) if j > 0 => {
+                out.push_str(&rest[..i]);
+                out.push_str(open);
+                out.push_str(&after[..j]);
+                out.push_str(close);
+                rest = &after[j + delim.len()..];
+            }
+            _ => {
+                out.push_str(&rest[..i + delim.len()]);
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `[text](https://url)` → anchor; other schemes are left as text.
+fn links(s: &str) -> String {
+    let mut out = String::new();
+    let mut rest = s;
+    while let Some(i) = rest.find('[') {
+        let tail = &rest[i..];
+        let parsed = tail.find("](").and_then(|m| {
+            let end = tail[m + 2..].find(')')? + m + 2;
+            let url = &tail[m + 2..end];
+            (url.starts_with("https://") || url.starts_with("http://"))
+                .then(|| (&tail[1..m], url, end))
+        });
+        match parsed {
+            Some((text, url, end)) => {
+                out.push_str(&rest[..i]);
+                let _ = write!(out, "<a href=\"{url}\" style=\"color:#0969da;\">{text}</a>");
+                rest = &tail[end + 1..];
+            }
+            None => {
+                out.push_str(&rest[..=i]);
+                rest = &rest[i + 1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// Small block-level Markdown: headings, paragraphs, lists and tables (what the writers produce).
+pub fn md_to_html(md: &str) -> String {
+    let md = md.replace("\r\n", "\n");
+    let lines: Vec<&str> = md.lines().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    let p = "margin:0 0 10px;";
+    while i < lines.len() {
+        let line = lines[i].trim();
+        if line.is_empty() {
+            i += 1;
+        } else if let Some(h) = line
+            .strip_prefix("### ")
+            .or_else(|| line.strip_prefix("## "))
+            .or_else(|| line.strip_prefix("# "))
+        {
+            let _ = write!(
+                out,
+                "<h4 style=\"font:700 16px/1.3 system-ui,sans-serif;margin:14px 0 6px;\">{}</h4>",
+                inline(h)
+            );
+            i += 1;
+        } else if line.starts_with('|') {
+            let mut rows = Vec::new();
+            while i < lines.len() && lines[i].trim().starts_with('|') {
+                rows.push(lines[i].trim());
+                i += 1;
+            }
+            out.push_str(&table(&rows));
+        } else if is_list_item(line) {
+            let ordered = line.chars().next().is_some_and(|c| c.is_ascii_digit());
+            let tag = if ordered { "ol" } else { "ul" };
+            let _ = write!(out, "<{tag} style=\"margin:0 0 10px;padding-left:22px;\">");
+            while i < lines.len() && is_list_item(lines[i].trim()) {
+                let _ = write!(out, "<li>{}</li>", inline(strip_marker(lines[i].trim())));
+                i += 1;
+            }
+            let _ = write!(out, "</{tag}>");
+        } else {
+            let mut para = Vec::new();
+            while i < lines.len() {
+                let l = lines[i].trim();
+                if l.is_empty() || l.starts_with('#') || l.starts_with('|') || is_list_item(l) {
+                    break;
+                }
+                para.push(l);
+                i += 1;
+            }
+            let _ = write!(out, "<p style=\"{p}\">{}</p>", inline(&para.join(" ")));
+        }
+    }
+    out
+}
+
+fn is_list_item(l: &str) -> bool {
+    l.starts_with("- ")
+        || l.starts_with("* ")
+        || l.split_once(". ")
+            .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+}
+
+fn strip_marker(l: &str) -> &str {
+    if let Some(r) = l.strip_prefix("- ").or_else(|| l.strip_prefix("* ")) {
+        r
+    } else {
+        l.split_once(". ").map_or(l, |(_, r)| r)
+    }
+}
+
+fn table(rows: &[&str]) -> String {
+    let cells = |r: &str| -> Vec<String> {
+        r.trim_matches('|')
+            .split('|')
+            .map(|c| inline(c.trim()))
+            .collect()
+    };
+    let is_sep = |r: &str| {
+        r.trim_matches('|').split('|').all(|c| {
+            !c.trim().is_empty() && c.trim().chars().all(|ch| matches!(ch, '-' | ':' | ' '))
+        })
+    };
+    let mut out = String::from(
+        "<table style=\"border-collapse:collapse;margin:0 0 10px;font:14px system-ui,sans-serif;\">",
+    );
+    let header = rows.len() > 1 && is_sep(rows[1]);
+    for (n, r) in rows.iter().enumerate() {
+        if header && n == 1 {
+            continue;
+        }
+        let tag = if header && n == 0 { "th" } else { "td" };
+        out.push_str("<tr>");
+        for c in cells(r) {
+            let _ = write!(
+                out,
+                "<{tag} style=\"border:1px solid #e1e4e8;padding:4px 8px;text-align:left;\">{c}</{tag}>"
+            );
+        }
+        out.push_str("</tr>");
+    }
+    out.push_str("</table>");
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn markdown_is_escaped_and_rendered() {
+        let html = md_to_html(
+            "Hola **mundo** y *tú* <script>x</script> [fuente](https://a.com/x) [mal](javascript:alert(1))\n\n\
+             - uno\n- dos\n\n| A | B |\n|---|---|\n| 1 | 2 |\n",
+        );
+        assert!(html.contains("<strong>mundo</strong>") && html.contains("<em>tú</em>"));
+        assert!(html.contains("&lt;script&gt;") && !html.contains("<script>"));
+        assert!(html.contains("<a href=\"https://a.com/x\""));
+        assert!(!html.contains("href=\"javascript"));
+        assert!(html.contains("<li>uno</li>") && html.contains("<th "));
+    }
+
+    #[test]
+    fn sections_follow_the_configured_order() {
+        let item = |t: &str, s: &str| Item {
+            story_id: 0,
+            writer_id: String::new(),
+            title: t.into(),
+            section: s.into(),
+            event_date: None,
+            body_md: String::new(),
+            sources: vec![],
+            image: None,
+        };
+        let g = group_sections(
+            vec![
+                item("a", "Noticias"),
+                item("b", "Zeta"),
+                item("c", "Resúmenes"),
+                item("d", "Noticias"),
+            ],
+            &["Previas".into(), "Resúmenes".into(), "Noticias".into()],
+        );
+        let names: Vec<&str> = g.iter().map(|(s, _)| s.as_str()).collect();
+        assert_eq!(names, ["Resúmenes", "Noticias", "Zeta"]);
+        assert_eq!(g[1].1.len(), 2);
+    }
+
+    use wiremock::matchers::{body_partial_json, header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    /// Real config with a temp root, two drafts of 2026-12-11 (one ready, one not) and an in-memory DB.
+    fn setup(tmp: &std::path::Path) -> (Config, Db) {
+        let mut cfg = Config::load(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
+        cfg.root = tmp.to_path_buf();
+        let db = Db::open_in_memory().unwrap();
+        let day = tmp.join("output/nba/2026-12-11");
+        std::fs::create_dir_all(&day).unwrap();
+        for (id, writer, status, title) in [
+            (1, "recap", "verified", "Resumen listo"),
+            (2, "market", "needs_review", "Dudoso"),
+            (3, "market", "approved_manual", "Fichaje aprobado"),
+            (4, "recap", "pending", "Aprobado tarde"),
+        ] {
+            let rel = format!("output/nba/2026-12-11/{id}-x--{writer}.md");
+            std::fs::write(
+                tmp.join(&rel),
+                format!("---\ntitle: {title}\nevent_date: 2026-12-10\nsources:\n  - name: Fuente\n    url: https://a.com/{id}\n---\n\n# {title}\n\nTexto **claro**.\n"),
+            )
+            .unwrap();
+            db.test_insert_draft(id, writer, &rel, status).unwrap();
+        }
+        (cfg, db)
+    }
+
+    #[tokio::test]
+    async fn digest_is_sent_once_per_day_and_only_with_publishable_drafts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut cfg, db) = setup(tmp.path());
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .and(path("/emails"))
+            .and(header("authorization", "Bearer k-test"))
+            .and(body_partial_json(serde_json::json!({ "to": ["a@b.es"] })))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": "1" })),
+            )
+            .expect(3)
+            .mount(&server)
+            .await;
+        let key = "NEWSROOM_TEST_RESEND_KEY";
+        // SAFETY: unique variable name, only this test touches it.
+        unsafe { std::env::set_var(key, "k-test") };
+        let d = &mut cfg.global.delivery;
+        d.enabled = true;
+        d.from = "N <n@b.es>".into();
+        d.to = vec!["a@b.es".into()];
+        d.api_url = format!("{}/emails", server.uri());
+        d.api_key_env = key.into();
+        let area = cfg.area("nba").unwrap();
+        let day = "2026-12-11";
+
+        let dry = deliver(
+            &cfg,
+            &db,
+            area,
+            day,
+            Options {
+                dry_run: true,
+                force: false,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(!dry.sent && dry.items == 2);
+        assert!(db.delivery("nba", day).unwrap().is_none());
+        let html =
+            std::fs::read_to_string(tmp.path().join("output/nba/2026-12-11/digest.html")).unwrap();
+        assert!(
+            html.contains("Resumen listo")
+                && html.contains("Fichaje aprobado")
+                && !html.contains("Dudoso")
+        );
+        assert!(html.find("Resúmenes").unwrap() < html.find("Noticias").unwrap());
+
+        let first = deliver(&cfg, &db, area, day, Options::default())
+            .await
+            .unwrap();
+        assert!(first.sent && first.recipients == 1);
+        let again = deliver(&cfg, &db, area, day, Options::default())
+            .await
+            .unwrap();
+        assert!(!again.sent && again.message.contains("nothing new"));
+
+        // A draft approved after the first digest goes out alone, as an update saved apart.
+        db.set_verification(4, "recap", "approved_manual").unwrap();
+        let (pending, total, update) = to_send(&cfg, area, &db, day, false).unwrap();
+        assert_eq!((pending.len(), total, update), (1, 3, true));
+        let late = deliver(&cfg, &db, area, day, Options::default())
+            .await
+            .unwrap();
+        assert!(late.sent && late.items == 1 && late.message.starts_with("update"));
+        let upd =
+            std::fs::read_to_string(tmp.path().join("output/nba/2026-12-11/digest-update.html"))
+                .unwrap();
+        assert!(upd.contains("Aprobado tarde") && !upd.contains("Resumen listo"));
+        assert!(upd.contains(&format!("({})", cfg.global.delivery.update_label)));
+
+        let forced = deliver(
+            &cfg,
+            &db,
+            area,
+            day,
+            Options {
+                dry_run: false,
+                force: true,
+            },
+        )
+        .await
+        .unwrap();
+        assert!(forced.sent && forced.items == 3);
+
+        let none = deliver(&cfg, &db, area, "2026-01-01", Options::default())
+            .await
+            .unwrap();
+        assert!(!none.sent && none.items == 0);
+    }
+
+    #[tokio::test]
+    async fn api_error_is_reported_and_not_recorded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut cfg, db) = setup(tmp.path());
+        let server = MockServer::start().await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(403).set_body_string("domain not verified"))
+            .mount(&server)
+            .await;
+        let key = "NEWSROOM_TEST_RESEND_KEY_ERR";
+        // SAFETY: unique variable name, only this test touches it.
+        unsafe { std::env::set_var(key, "k") };
+        let d = &mut cfg.global.delivery;
+        d.enabled = true;
+        d.to = vec!["a@b.es".into()];
+        d.api_url = format!("{}/emails", server.uri());
+        d.api_key_env = key.into();
+        let area = cfg.area("nba").unwrap();
+        let err = deliver(&cfg, &db, area, "2026-12-11", Options::default())
+            .await
+            .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("403")
+                && format!("{err:#}").contains("domain not verified")
+        );
+        assert!(db.delivery("nba", "2026-12-11").unwrap().is_none());
+    }
+}

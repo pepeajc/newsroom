@@ -31,3 +31,19 @@ check_numbers = true
 check_quotes = true
 check_proper_nouns = true
 max_unsupported_claims = 0
+
+# Daily email digest of the day's ready drafts (ADR 028). Disabled until you set recipients and enable it.
+# The API key is read from the environment (env.local: RESEND_API_KEY=...), never from this file.
+[delivery]
+enabled = false
+transport = "resend"                 # resend | file (file = only write digest.html)
+from = ""                            # e.g. "Newsroom <newsroom@your-verified-domain>"
+to = []                              # recipients
+api_url = "https://api.resend.com/emails"
+api_key_env = "RESEND_API_KEY"
+subject_prefix = "Newsroom"
+section_order = ["Previas", "Resúmenes", "Noticias", "Análisis", "Para entender"]
+intro = "Borradores verificados del día. Cada texto usa solo las fuentes enlazadas."
+footer = "Generado automáticamente con verificación de hechos; revisar antes de reutilizar."
+update_label = "actualización"        # subject suffix of a same-day digest with late items only
+images = false                       # hotlink lead images (rights stay with the source)

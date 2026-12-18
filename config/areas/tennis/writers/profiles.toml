@@ -9,6 +9,7 @@ temperature = 0.4
 persona = "prompts/recap.md"
 skills = ["skills/match_recap.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
 word_range = [120, 500]
+section = "Resúmenes"
 
 [[writers]]
 id = "analyst"
@@ -18,6 +19,7 @@ temperature = 0.3
 persona = "prompts/analyst.md"
 skills = ["@common/absolute_dates.md", "@common/rigorous_tone.md"]
 word_range = [250, 700]
+section = "Análisis"
 
 [[writers]]
 id = "explainer"
@@ -27,3 +29,4 @@ temperature = 0.6
 persona = "prompts/explainer.md"
 skills = ["@common/seo_blog_structure.md", "@common/source_attribution.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
 word_range = [200, 450]
+section = "Para entender"

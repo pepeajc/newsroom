@@ -1,0 +1,45 @@
+# 028 — Daily digest email
+
+- **Date:** 2026-12-18
+- **Status:** accepted
+- **Related:** ADR 019 (publish), ADR 021 (dashboard), ADR 027 (manual approval/rejection)
+
+## Context
+`publish` only copies drafts to `output/<area>/<day>/ready/`; nothing leaves the machine, but the goal is to send
+the day's content every morning. The run finishes around 08:00 and humans need a window to approve or reject
+`needs_review` drafts before anything is sent.
+
+## Decision
+- New command `newsroom deliver [--area] [--day] [--dry-run] [--force]` and module `deliver.rs`: collects the
+  day's `verified` + `approved_manual` drafts (never `needs_review`, `pending` or `rejected`), groups them by
+  **section**, renders one HTML + plain-text email and saves it as `digest.html` / `digest.txt` in the day folder.
+- Sections are configuration, not code: each writer declares `section` in `profiles.toml` (default "News") and
+  `[delivery].section_order` fixes the order. NBA: Resúmenes (recap), Noticias (market), Análisis, Para entender;
+  "Previas" is reserved for the preview writer (pending).
+- Separate timer `newsroom-deliver.timer` at 08:30 and again at 11:30 Europe/Madrid (the second pass only sends
+  late approvals; `Persistent=true`), installed and enabled with
+  the daily one from the dashboard. It is a second step, not a stage of `run`, to leave the review window.
+- Idempotent **per draft** (amended 2026-12-18; first version was per day): `delivered_items` (migration 5) remembers
+  which (story, writer) drafts a digest carried and `deliveries` (migration 4) the last send. A later call the same
+  day sends only drafts approved since, as an **update** (subject suffix `update_label`, saved as
+  `digest-update.html`); nothing new = no email; `--force` sends everything again. Nothing is recorded on a dry
+  run or when the API fails (the command then exits non-zero).
+- Transports: `resend` (HTTPS API through the existing `reqwest`, key read from the environment variable named by
+  `api_key_env`, loaded from `env.local` like ADR 020, never from `config/`) and `file` (digest only written).
+- **Disabled by default**: `[delivery].enabled = false`, recipients empty. Enabling validates transport,
+  recipients and sender in `config.rs`. Lead images are hotlinked only with `images = true` (rights stay with
+  the source).
+- Dashboard: "Preview digest" (`GET /api/digest/<area>`), sent/not-sent state and "Send digest now / again"
+  (`POST /api/deliver`) in the edition strip; a "Digest email" card for the timer.
+
+## Alternatives considered
+- SMTP (`lettre`) — new dependency plus credentials for a mail server; the HTTP API needs a key only.
+- Sending from inside `run` — would mail before a human could review `needs_review` drafts.
+- Markdown crate for the HTML — a small block/inline converter covers what the writers produce
+  (headings, paragraphs, lists, tables, bold/italic, links) and escapes everything else.
+
+## Consequences
+- Until the user sets `to`, `from` and `RESEND_API_KEY` and flips `enabled`, the timer only writes the digest.
+- Drafts approved after 08:30 go out in the 11:30 update, or at once with "Send update" in the dashboard; one
+  approved after 11:30 waits for the next send. A draft edited or rejected after it was sent is not re-sent/retracted.
+- A sender domain must be verified with the provider before real sends work.

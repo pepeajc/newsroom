@@ -46,6 +46,8 @@
   .badge.needs_review { background:var(--warn); color:#fff; }
   .badge.pending { background:var(--muted); color:#fff; }
   .badge.approved_manual { background:var(--accent); color:#fff; }
+  .badge.rejected { background:var(--bad); color:#fff; }
+  .draft-card.rejected { border-left:4px solid var(--bad); }
   .draft-body { margin:12px 0; padding:12px; background:var(--bg); border-radius:6px; max-height:400px; overflow:auto; }
   .draft-body h1 { font-size:18px; margin:0 0 8px; }
   .draft-body h2 { font-size:15px; margin:12px 0 6px; }
@@ -133,7 +135,7 @@
   
   .kanban-count {
     background: var(--accent);
-    color: var(--fg);
+    color: #fff;
     padding: 2px 8px;
     border-radius: 12px;
     font-size: 12px;
@@ -191,6 +193,41 @@
     font-size: 13px;
   }
   
+
+  [hidden] { display:none !important; }
+  .edition { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; margin:-2px 0 12px; font-size:13px; }
+  .edition .day { font-weight:600; }
+  .edition button { font-size:12px; padding:2px 10px; }
+  .edition .chip.ok { border-color:var(--ok); color:var(--ok); } .edition .chip.warn { border-color:var(--warn); color:var(--warn); }
+  header nav { display:flex; gap:6px; }
+  .vbtn.active { background:var(--accent); border-color:var(--accent); color:#fff; }
+  .statusbar { display:flex; flex-wrap:wrap; gap:6px 20px; align-items:center; padding:10px 14px; margin-bottom:12px; }
+  .statusbar .item { font-size:13px; display:flex; align-items:center; }
+  .statusbar .item b { font-weight:600; margin-left:4px; }
+  .statusbar .item .dot { width:8px; height:8px; margin-right:6px; }
+  .statusbar .item.ok .dot { background:var(--ok); } .statusbar .item.warn .dot { background:var(--warn); } .statusbar .item.bad .dot { background:var(--bad); }
+  .pipeline-status { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; }
+  .badge.running { background:var(--accent); color:#fff; }
+  .badge.running .dot { background:#fff; width:8px; height:8px; margin-right:6px; animation:pulse 2s infinite; }
+  .progress-panel { margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
+  details.system > summary { cursor:pointer; font-weight:600; font-size:15px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  details.system[open] > summary { margin-bottom:12px; }
+  details.system h2.sub { margin-top:18px; }
+  .controls-danger { margin-left:auto; display:flex; gap:8px; }
+  button.danger { color:var(--bad); border-color:var(--bad); }
+  .draft-card .draft-toggle { all:unset; display:block; width:100%; cursor:pointer; }
+  .draft-card .draft-toggle:focus-visible { outline:2px solid var(--accent); outline-offset:4px; }
+  .draft-card .chev { display:inline-block; width:1em; color:var(--muted); transition:transform .15s; }
+  .draft-card.open .chev { transform:rotate(90deg); }
+  .draft-card:not(.open) .draft-detail { display:none; }
+  .draft-card:not(.open) .draft-header { margin-bottom:0; }
+  .draft-banner { padding:8px 12px; background:var(--accent); color:#fff; border-radius:4px; font-size:13px; margin-bottom:12px; }
+  .draft-media-thumb { position:relative; display:block; max-width:360px; }
+  .draft-media-thumb img { width:100%; border-radius:6px; display:block; }
+  .draft-media-thumb span { position:absolute; inset:auto auto 8px 8px; background:rgba(0,0,0,.75); color:#fff; padding:2px 8px; border-radius:4px; font-size:12px; }
+  .editor-area { width:100%; min-height:400px; font:14px monospace; padding:12px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--ink); resize:vertical; }
+  .kanban-count { color:#fff; }
+  button:focus-visible, select:focus-visible, summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   ul.files { margin:4px 0 8px; padding-left:20px; } pre { margin:0; max-height:280px; overflow:auto; font-size:12px; white-space:pre-wrap; }
 </style>
 </head>
@@ -198,77 +235,75 @@
 <main>
   <header>
     <h1>Newsroom</h1>
+    <nav aria-label="View">
+      <button class="vbtn active" id="view-queue" aria-pressed="true">Review</button>
+      <button class="vbtn" id="view-kanban" aria-pressed="false">Pipeline board</button>
+    </nav>
     <span class="muted small" id="now"></span>
   </header>
 
-  <div class="grid" id="summary"></div>
+  <div class="card statusbar" id="statusbar" role="status" aria-live="polite"></div>
 
-  <section class="card" id="controls-section">
-    <h2>Controls</h2>
-    <div class="actions">
-      <button id="b-install">Install timer</button>
-      <button id="b-enable" class="primary">Enable</button>
-      <button id="b-disable">Disable</button>
-      <button id="b-run">Run now</button>
-      <button id="b-stop">Stop run</button>
+  <section class="card" id="pipeline-card" hidden>
+    <div class="pipeline-status">
+      <span class="badge running"><span class="dot"></span>Pipeline running</span>
+      <span class="progress-meta" id="progress-meta"></span>
     </div>
-    <div id="msg" class="small"></div>
-    <div id="hints" class="small muted"></div>
-    <div id="pipeline-status" class="small" style="margin-top:8px; display:none;">
-      <span id="pipeline-indicator" class="badge" style="background:var(--accent); color:#fff; padding:2px 8px; border-radius:4px; font-size:12px; font-weight:600;">
-        <span class="dot" style="background:#fff; width:8px; height:8px; border-radius:50%; display:inline-block; margin-right:6px; animation:pulse 2s infinite;"></span>
-        Pipeline running
-      </span>
-      <button id="progress-toggle" style="margin-left:12px; font-size:12px; padding:4px 10px;">Show progress</button>
-      <button id="kanban-toggle" style="margin-left:8px; font-size:12px; padding:4px 10px;">Kanban View</button>
-    </div>
-    <div id="progress-wrapper" style="max-height:0; overflow:hidden; transition:max-height 0.4s ease-in-out;">
-      <div id="progress-panel" style="margin-top:12px; padding-top:12px; border-top:1px solid var(--line);">
-        <div class="progress-meta" id="progress-meta" style="margin-bottom:12px;"></div>
-        <div class="progress-stages" id="progress-stages"></div>
-        <div class="progress-log" id="progress-log"></div>
-      </div>
+    <div class="progress-panel">
+      <div class="progress-stages" id="progress-stages"></div>
+      <div class="progress-log" id="progress-log"></div>
     </div>
   </section>
 
-  <div id="kanban-section" style="display:none;">
-    <div class="tabs" style="margin-top:16px;">
-      <button class="tab-button active" data-section="kanban">Kanban</button>
-    </div>
-    <div id="kanban-content" style="margin-top:12px;">
-      <div class="kanban-container" id="kanban-container"></div>
-    </div>
-  </div>
+  <section id="kanban-section" hidden aria-label="Pipeline board">
+    <div class="kanban-container" id="kanban-container"></div>
+  </section>
 
-  <div id="areas"></div>
-
-  <section class="card">
-    <h2>Approval queue</h2>
-    <div class="tabs" id="approval-tabs">
-      <button class="tab active" data-status="verified">Verified <span class="count" id="count-verified">0</span></button>
-      <button class="tab" data-status="needs_review">Needs review <span class="count" id="count-needs_review">0</span></button>
-      <button class="tab" data-status="pending">Pending <span class="count" id="count-pending">0</span></button>
-      <button class="tab" data-status="approved_manual">Approved <span class="count" id="count-approved_manual">0</span></button>
+  <section class="card" id="queue-section">
+    <h2>Review queue</h2>
+    <div class="edition" id="edition" aria-live="polite"></div>
+    <div class="tabs" id="approval-tabs" role="tablist" aria-label="Draft status">
+      <button class="tab active" role="tab" aria-selected="true" data-status="needs_review" title="Flagged by the verifier or outside the length range: a human decides">Needs review <span class="count" id="count-needs_review">0</span></button>
+      <button class="tab" role="tab" aria-selected="false" data-status="verified" title="Passed verification: published automatically">Ready <span class="count" id="count-verified">0</span></button>
+      <button class="tab" role="tab" aria-selected="false" data-status="approved_manual" title="Approved by a human from this dashboard">Approved by you <span class="count" id="count-approved_manual">0</span></button>
+      <button class="tab" role="tab" aria-selected="false" data-status="rejected" title="Rejected by you: never published, never re-verified">Rejected <span class="count" id="count-rejected">0</span></button>
+      <button class="tab" role="tab" aria-selected="false" data-status="pending" title="Written, not verified yet">Verifying <span class="count" id="count-pending">0</span></button>
     </div>
     <div class="filters">
-      <label>Date:</label>
+      <label for="date-filter">Date</label>
       <select id="date-filter">
         <option value="">All dates</option>
       </select>
-      <button id="publish-now-btn" style="margin-left: auto;">Publish now</button>
+      <button id="publish-now-btn" style="margin-left:auto;" title="Copy ready and approved drafts to ready/ and rebuild INDEX.md">Publish now</button>
     </div>
     <div id="approval-queue">Loading…</div>
   </section>
 
-  <section class="card">
-    <h2>Run history</h2>
-    <div id="run-history">Loading…</div>
-  </section>
+  <details class="card system" id="system">
+    <summary>System</summary>
+    <div class="grid" id="summary"></div>
 
-  <section class="card">
-    <h2>Last log lines</h2>
+    <h2 class="sub">Controls</h2>
+    <div class="actions">
+      <button id="b-enable" class="primary">Enable</button>
+      <button id="b-run">Run now</button>
+      <span class="controls-danger">
+        <button id="b-stop" class="danger">Stop run</button>
+        <button id="b-disable" class="danger">Disable</button>
+        <button id="b-install">Install timer</button>
+      </span>
+    </div>
+    <div id="msg" class="small"></div>
+    <div id="hints" class="small muted"></div>
+
+    <div id="areas"></div>
+
+    <h2 class="sub">Run history</h2>
+    <div id="run-history">Loading…</div>
+
+    <h2 class="sub">Last log lines</h2>
     <pre id="log" class="muted"></pre>
-  </section>
+  </details>
 </main>
 <script>
 const TOKEN = "__TOKEN__";
@@ -314,7 +349,26 @@ function renderSummary(s) {
       box.append(card(btKind, "KB backup", btText, [next, last].filter(Boolean).join(" · ")));
     }
   }
+  const dt = s.systemd.deliver_timer;
+  if (s.systemd.available && dt) {
+    const dKind = !dt.installed ? "warn" : (dt.active ? "ok" : "warn");
+    box.append(card(dKind, "Digest email", !dt.installed ? "Not installed" : (dt.active ? "Active" : "Inactive"), dt.next_run ? "next " + dt.next_run : (dt.installed ? "" : "use “Install timer”")));
+  }
   box.append(card(s.ollama_up ? "ok" : "bad", "LLM backend", s.ollama_up ? "Reachable" : "Not reachable", s.ollama_up ? "Ollama / cloud ready" : "LLM stages would be skipped"));
+}
+
+function renderStatusBar(s) {
+  const bar = $("statusbar"); bar.replaceChildren();
+  const item = (kind, label, value) => { const d = el("span", "item " + kind); d.append(el("span", "dot"), document.createTextNode(label), el("b", "", value)); bar.append(d); };
+  if (!s.systemd.available) { item("bad", "Scheduler:", "unavailable"); }
+  else {
+    const t = s.systemd.timer, sv = s.systemd.service;
+    item(!t.installed ? "bad" : (t.active ? "ok" : "warn"), "Timer:", !t.installed ? "not installed" : (t.active ? "active" : "inactive"));
+    item(t.next_run ? "ok" : "", "Next run:", t.next_run || "—");
+    const running = sv.state === "active" || sv.state === "activating";
+    item(running ? "warn" : (sv.state === "failed" ? "bad" : (sv.finished ? "ok" : "")), "Last run:", running ? "running…" : (sv.state === "failed" ? "failed" : (sv.finished || "none")));
+  }
+  item(s.ollama_up ? "ok" : "bad", "LLM:", s.ollama_up ? "reachable" : "not reachable");
 }
 
 function renderControls(s) {
@@ -336,7 +390,7 @@ function renderAreas(s) {
   const box = $("areas"); box.replaceChildren();
   for (const a of s.areas) {
     const c = el("section", "card");
-    c.append(el("h2", "", "Process — " + a.name + " (" + a.id + ")"));
+    c.append(el("h2", "sub", "Process — " + a.name + " (" + a.id + ")"));
     c.append(el("div", "muted small", "Runs these stages in order. Up to " + a.max_stories_per_day + " stories are approved per day; only verified drafts are published."));
     const ol = el("ol", "stages");
     for (const st of a.stages) {
@@ -348,7 +402,7 @@ function renderAreas(s) {
       li.append(d); ol.append(li);
     }
     c.append(ol);
-    c.append(el("h2", "", "State"));
+    c.append(el("h2", "sub", "State"));
     const chips = (title, rows) => { c.append(el("div", "muted small", title)); const d = el("div", "counts"); if (!rows.length) d.append(el("span", "chip", "none")); for (const [k, n] of rows) d.append(el("span", "chip", k + " " + n)); c.append(d); };
     chips("Articles", a.articles); chips("Drafts", a.drafts);
     c.append(el("div", "muted small", "Ready to publish (newest days)"));
@@ -365,13 +419,13 @@ function renderAreas(s) {
 
 function renderMarkdown(text) {
   // Basic Markdown to HTML: headers, bold, italic, links, lists, tables
-  let html = text
+  let html = String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/^### (.+)$/gm, '<h3>$1</h3>')
     .replace(/^## (.+)$/gm, '<h2>$1</h2>')
     .replace(/^# (.+)$/gm, '<h1>$1</h1>')
     .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
     .replace(/\*(.+?)\*/g, '<em>$1</em>')
-    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
     .replace(/^- (.+)$/gm, '<li>$1</li>')
     .replace(/^(\d+)\. (.+)$/gm, '<li>$2</li>');
   // Wrap consecutive <li> in <ul>
@@ -403,14 +457,22 @@ function showToast(message, type = 'success', duration = 4000) {
 }
 
 // --- Tab and filter state ---
-let currentTab = 'verified';
+let currentTab = 'needs_review';
 let currentDateFilter = '';
 let allDrafts = [];
+let lastDraftsJson = '';
+let editing = false;
+const openCards = new Set();
+const cardKey = (d) => d.story_id + '/' + d.writer_id;
 
-// --- Approval queue ---
+// --- Review queue ---
 async function loadDrafts(area) {
+  if (editing) return; // never replace the editor under the user's hands
   try {
-    allDrafts = await (await fetch(`/api/drafts/${area}`)).json();
+    const txt = await (await fetch(`/api/drafts/${area}`)).text();
+    if (txt === lastDraftsJson) return;
+    lastDraftsJson = txt;
+    allDrafts = JSON.parse(txt);
     updateTabs();
     updateDateFilter();
     renderFilteredDrafts(area);
@@ -419,8 +481,10 @@ async function loadDrafts(area) {
   }
 }
 
+function reloadDrafts(area) { lastDraftsJson = ''; return loadDrafts(area); }
+
 function updateTabs() {
-  const counts = { verified: 0, needs_review: 0, pending: 0, approved_manual: 0 };
+  const counts = { verified: 0, needs_review: 0, pending: 0, approved_manual: 0, rejected: 0 };
   for (const d of allDrafts) {
     if (counts[d.verification] !== undefined) counts[d.verification]++;
   }
@@ -428,13 +492,71 @@ function updateTabs() {
     const countEl = $('count-' + status);
     if (countEl) countEl.textContent = n;
   }
+  renderEdition();
+}
+
+// Newest output day: what the next publish/digest will contain
+let editionSeq = 0;
+function renderEdition() {
+  const seq = ++editionSeq;
+  const box = $('edition');
+  const dayOf = (d) => (d.file_path || '').split('/')[2] || '';
+  const days = [...new Set(allDrafts.map(dayOf).filter(Boolean))].sort();
+  box.replaceChildren();
+  if (!days.length) return;
+  const day = days[days.length - 1];
+  const mine = allDrafts.filter(d => dayOf(d) === day);
+  const n = (...st) => mine.filter(d => st.includes(d.verification)).length;
+  box.append(el('span', 'day', 'Edition ' + day));
+  box.append(el('span', 'chip ok', n('verified', 'approved_manual') + ' will be published'));
+  if (n('needs_review')) box.append(el('span', 'chip warn', n('needs_review') + ' waiting for your decision'));
+  if (n('pending')) box.append(el('span', 'chip', n('pending') + ' verifying'));
+  if (n('rejected')) box.append(el('span', 'chip', n('rejected') + ' rejected'));
+  renderDelivery(box, day, seq);
+}
+
+// Digest (ADR 028): preview, state and manual send for today's folder
+async function renderDelivery(box, day, seq) {
+  const area = getCurrentArea();
+  if (!area) return;
+  try {
+    const dv = await (await fetch('/api/delivery/' + area)).json();
+    if (seq !== editionSeq || dv.day !== day) return; // newest drafts are not from today: nothing to send yet
+    const preview = el('a', '', 'Preview digest');
+    preview.href = '/api/digest/' + encodeURIComponent(area) + '?day=' + encodeURIComponent(day);
+    preview.target = '_blank'; preview.rel = 'noopener';
+    box.append(preview);
+    if (dv.sent) {
+      box.append(el('span', 'chip ok', 'digest sent ' + dv.sent.sent_at.replace('T', ' ').replace('Z', ' UTC') + ' (' + dv.sent.recipients + ' recipients)'));
+      if (dv.pending) box.append(el('span', 'chip warn', dv.pending + ' approved since: goes out as an update'));
+    } else if (!dv.enabled) {
+      box.append(el('span', 'chip', 'digest delivery disabled in config'));
+    } else {
+      box.append(el('span', 'chip warn', 'digest not sent yet (' + dv.recipients + ' recipients)'));
+    }
+    if (dv.enabled) {
+      const b = el('button', '', !dv.sent ? 'Send digest now' : (dv.pending ? 'Send update (' + dv.pending + ')' : 'Send all again'));
+      const again = dv.sent && !dv.pending;
+      b.onclick = async () => {
+        if (!confirm((again ? 'Send the whole digest AGAIN' : (dv.sent ? 'Send the ' + dv.pending + ' new item(s)' : 'Send the digest')) + ' to ' + dv.recipients + ' recipient(s)? Only ready and approved drafts are included.')) return;
+        b.disabled = true;
+        try {
+          const r = await (await fetch('/api/deliver', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Newsroom-Token': TOKEN }, body: JSON.stringify({ area, force: again }) })).json();
+          showToast((r.ok ? '✓ ' : '✗ ') + r.message, r.ok ? 'success' : 'error', 6000);
+        } catch (e) { showToast('✗ Request failed', 'error', 5000); }
+        renderEdition();
+      };
+      box.append(b);
+    }
+  } catch (e) { /* digest info is optional */ }
 }
 
 function updateDateFilter() {
   const dates = [...new Set(allDrafts.map(d => d.event_date).filter(Boolean))].sort().reverse();
   const sel = $('date-filter');
   const prev = sel.value;
-  sel.replaceChildren(el('option', '', 'All dates'));
+  const all = el('option', '', 'All dates'); all.value = '';
+  sel.replaceChildren(all);
   for (const dt of dates) {
     const opt = el('option', '', dt);
     opt.value = dt;
@@ -454,10 +576,11 @@ function renderFilteredDrafts(area) {
   });
   if (!filtered.length) {
     const messages = {
-      verified: 'No verified drafts to approve.',
-      needs_review: 'No drafts need review.',
-      pending: 'No pending drafts.',
-      approved_manual: 'No manually approved drafts yet.'
+      verified: 'Nothing ready yet.',
+      needs_review: 'Nothing needs review. 🎉',
+      pending: 'No drafts waiting for verification.',
+      approved_manual: 'You have not approved any draft manually yet.',
+      rejected: 'No rejected drafts.'
     };
     box.append(el('div', 'empty-state', messages[currentTab] || 'No drafts.'));
     return;
@@ -467,39 +590,42 @@ function renderFilteredDrafts(area) {
   }
 }
 
+const STATE_LABELS = { verified: 'ready', needs_review: 'needs review', pending: 'verifying', approved_manual: 'approved by you', rejected: 'rejected' };
+
 function renderDraftCard(d, area) {
   const card = el('div', 'draft-card ' + d.verification);
   card.dataset.storyId = d.story_id;
   card.dataset.writerId = d.writer_id;
+  const key = cardKey(d);
+  if (openCards.has(key)) card.classList.add('open');
 
-  // Header
+  // Header = toggle button (title, meta, badge)
+  const toggle = el('button', 'draft-toggle');
+  toggle.setAttribute('aria-expanded', card.classList.contains('open') ? 'true' : 'false');
   const header = el('div', 'draft-header');
   const left = el('div');
-  left.append(el('div', 'draft-title', d.title));
+  const title = el('div', 'draft-title');
+  title.append(el('span', 'chev', '▸'), document.createTextNode(d.title));
+  left.append(title);
   const meta = el('div', 'draft-meta');
-  meta.append(el('span', '', 'writer: ' + d.writer_id));
-  if (d.event_date) meta.append(el('span', '', 'event: ' + d.event_date));
+  meta.append(el('span', '', d.writer_id));
+  if (d.event_date) meta.append(el('span', '', d.event_date));
   meta.append(el('span', '', d.words + ' words'));
-  if (d.verification !== 'approved_manual') {
-    meta.append(el('span', '', 'attempts: ' + d.attempts));
-  }
+  if (d.verification !== 'approved_manual') meta.append(el('span', '', 'attempts: ' + d.attempts));
   left.append(meta);
-  header.append(left);
-  
-  const badgeLabels = {
-    verified: 'verified',
-    needs_review: 'needs review',
-    pending: 'pending',
-    approved_manual: 'approved'
+  header.append(left, el('span', 'badge ' + d.verification, STATE_LABELS[d.verification] || d.verification));
+  toggle.append(header);
+  toggle.onclick = () => {
+    const open = card.classList.toggle('open');
+    toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) openCards.add(key); else openCards.delete(key);
   };
-  header.append(el('span', 'badge ' + d.verification, badgeLabels[d.verification] || d.verification));
-  card.append(header);
+  card.append(toggle);
 
-  // If approved_manual, show a success banner
+  const detail = el('div', 'draft-detail');
+
   if (d.verification === 'approved_manual') {
-    const banner = el('div', '', '✓ Manually approved — will be published on the next run.');
-    banner.style.cssText = 'padding:8px 12px; background:var(--accent); color:#fff; border-radius:4px; font-size:13px; margin-bottom:12px;';
-    card.append(banner);
+    detail.append(el('div', 'draft-banner', '✓ Approved by you — included in ready/ and in the next publish.'));
   }
 
   // Sources
@@ -513,48 +639,56 @@ function renderDraftCard(d, area) {
       links.append(a);
     }
     src.append(links);
-    card.append(src);
+    detail.append(src);
   }
 
-  // Media (images, YouTube, tweets)
+  // Media (images, YouTube thumbnail + link, tweets)
   if (d.media && d.media.length) {
     const mediaDiv = el('div', 'draft-media');
     for (const m of d.media) {
       if (m.kind === 'image') {
         const img = el('img', 'draft-media-image');
         img.src = m.url;
-        img.alt = m.caption || '';
+        img.alt = m.caption || 'Article image';
         img.loading = 'lazy';
         img.onerror = () => img.style.display = 'none';
         mediaDiv.append(img);
       } else if (m.kind === 'youtube') {
         const videoId = m.url.match(/v=([^&]+)/)?.[1] || m.url.split('/').pop();
         if (videoId) {
-          const iframe = el('iframe', 'draft-media-video');
-          iframe.src = 'https://www.youtube.com/embed/' + videoId;
-          iframe.allowFullscreen = true;
-          iframe.setAttribute('allow', 'accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture');
-          mediaDiv.append(iframe);
+          const a = el('a', 'draft-media-thumb');
+          a.href = 'https://www.youtube.com/watch?v=' + encodeURIComponent(videoId);
+          a.target = '_blank'; a.rel = 'noopener';
+          const img = el('img'); img.loading = 'lazy'; img.alt = 'YouTube video';
+          img.src = 'https://i.ytimg.com/vi/' + encodeURIComponent(videoId) + '/hqdefault.jpg';
+          img.onerror = () => img.style.display = 'none';
+          a.append(img, el('span', '', '▶ Watch on YouTube'));
+          mediaDiv.append(a);
         }
       } else if (m.kind === 'tweet') {
-        const a = el('a', 'draft-media-tweet', '🐦 View tweet');
-        a.href = m.url;
-        a.target = '_blank';
-        a.rel = 'noopener';
+        const a = el('a', 'draft-media-tweet', '🐦 View post');
+        a.href = m.url; a.target = '_blank'; a.rel = 'noopener';
         mediaDiv.append(a);
       }
     }
-    if (mediaDiv.children.length > 0) {
-      card.append(mediaDiv);
-    }
+    if (mediaDiv.children.length > 0) detail.append(mediaDiv);
   }
 
   // Body
   const body = el('div', 'draft-body');
   body.innerHTML = renderMarkdown(d.body);
-  card.append(body);
+  detail.append(body);
 
-  // Fact sheet (collapsible)
+  // Verification report first for drafts a human must judge
+  const reportEl = d.report ? (() => {
+    const coll = el('details', 'collapsible');
+    if (d.verification === 'needs_review') coll.open = true;
+    coll.append(el('summary', '', 'Why this draft was flagged / verification report'));
+    coll.append(el('pre', 'muted', d.report));
+    return coll;
+  })() : null;
+  if (reportEl && d.verification === 'needs_review') detail.append(reportEl);
+
   if (d.fact_sheet.length) {
     const coll = el('details', 'collapsible');
     coll.append(el('summary', '', 'Fact sheet (' + d.fact_sheet.length + ' facts)'));
@@ -567,97 +701,66 @@ function renderDraftCard(d, area) {
       ul.append(li);
     }
     coll.append(ul);
-    card.append(coll);
+    detail.append(coll);
   }
+  if (reportEl && d.verification !== 'needs_review') detail.append(reportEl);
 
-  // Report (collapsible)
-  if (d.report) {
-    const coll = el('details', 'collapsible');
-    coll.append(el('summary', '', 'Verification report'));
-    coll.append(el('pre', 'muted', d.report));
-    card.append(coll);
-  }
-
-  // Actions
+  // Actions: approving only makes sense for drafts the machine did not clear
   const actions = el('div', 'draft-actions');
-  if (d.verification === 'verified') {
-    const btn = el('button', 'approve', '✓ Approve');
-    btn.onclick = () => approveDraft(d, card, area);
-    actions.append(btn);
-  } else if (d.verification === 'needs_review') {
+  if (d.verification === 'needs_review') {
     const btnApprove = el('button', 'approve', '✓ Approve anyway');
     btnApprove.onclick = () => approveDraft(d, card, area);
-    actions.append(btnApprove);
-    
     const btnEdit = el('button', '', '✏️ Edit');
     btnEdit.onclick = () => editDraft(d, card, area);
-    actions.append(btnEdit);
-    
-    const info = el('span', 'muted small', 'Review the report above, then approve or edit.');
-    actions.append(info);
+    actions.append(btnApprove, btnEdit, rejectBtn(d, area), el('span', 'muted small', 'Read the report, then approve, edit or reject.'));
+  } else if (d.verification === 'verified') {
+    actions.append(rejectBtn(d, area, 'Reject (unpublish)'), el('span', 'muted small', 'Passed verification: published automatically.'));
   } else if (d.verification === 'approved_manual') {
-    const info = el('span', 'muted small', 'This draft was manually approved and will be published.');
-    actions.append(info);
+    actions.append(rejectBtn(d, area, 'Reject (unpublish)'), el('span', 'muted small', 'You approved this draft; it will be published.'));
+  } else if (d.verification === 'rejected') {
+    const btnRestore = el('button', '', '↩ Restore to review');
+    btnRestore.onclick = () => draftAction(d, area, 'restore', 'Restored to review');
+    actions.append(btnRestore, el('span', 'muted small', 'Rejected: not published and not re-verified.'));
   } else {
-    const info = el('span', 'muted small', 'Waiting for verification…');
-    actions.append(info);
+    actions.append(el('span', 'muted small', 'Waiting for verification…'));
   }
-  card.append(actions);
+  detail.append(actions);
+  card.append(detail);
   return card;
 }
 
 function editDraft(d, cardEl, area) {
-  // Hide the body preview and actions
   const bodyDiv = cardEl.querySelector('.draft-body');
   const actionsDiv = cardEl.querySelector('.draft-actions');
   if (!bodyDiv || !actionsDiv) return;
-  
-  bodyDiv.style.display = 'none';
-  actionsDiv.style.display = 'none';
-  
-  // Create textarea with the body content
-  const editorDiv = el('div', '', '');
-  editorDiv.style.margin = '12px 0';
-  
-  const textarea = el('textarea', '');
+  editing = true;
+  bodyDiv.hidden = true;
+  actionsDiv.hidden = true;
+
+  const editorDiv = el('div', 'draft-editor');
+  const textarea = el('textarea', 'editor-area');
   textarea.value = d.body;
-  textarea.style.width = '100%';
-  textarea.style.minHeight = '400px';
-  textarea.style.fontFamily = 'monospace';
-  textarea.style.fontSize = '14px';
-  textarea.style.padding = '12px';
-  textarea.style.border = '1px solid var(--line)';
-  textarea.style.borderRadius = '6px';
-  textarea.style.background = 'var(--card)';
-  textarea.style.color = 'var(--ink)';
-  textarea.style.resize = 'vertical';
-  
+  textarea.setAttribute('aria-label', 'Draft body (Markdown)');
+
   const editActions = el('div', 'draft-actions');
-  editActions.style.marginTop = '12px';
-  
   const btnSave = el('button', 'approve', '💾 Save');
-  btnSave.disabled = false;
-  
   const btnCancel = el('button', '', 'Cancel');
-  
+
+  const finish = () => { editing = false; };
+
   btnSave.onclick = async () => {
     btnSave.disabled = true;
     btnSave.textContent = 'Saving…';
-    
     try {
       const r = await (await fetch(`/api/drafts/${d.story_id}/${d.writer_id}/save`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Newsroom-Token': TOKEN
-        },
+        headers: { 'Content-Type': 'application/json', 'X-Newsroom-Token': TOKEN },
         body: JSON.stringify({ body: textarea.value })
       })).json();
-      
       if (r.ok) {
         showToast('✓ Draft saved', 'success', 3000);
-        // Reload drafts to show the updated content
-        loadDrafts(area);
+        finish();
+        reloadDrafts(area);
       } else {
         showToast('✗ ' + r.message, 'error', 5000);
         btnSave.disabled = false;
@@ -669,49 +772,60 @@ function editDraft(d, cardEl, area) {
       btnSave.textContent = '💾 Save';
     }
   };
-  
   btnCancel.onclick = () => {
     editorDiv.remove();
-    bodyDiv.style.display = 'block';
-    actionsDiv.style.display = 'flex';
+    bodyDiv.hidden = false;
+    actionsDiv.hidden = false;
+    finish();
   };
-  
   editActions.append(btnSave, btnCancel);
   editorDiv.append(textarea, editActions);
-  
-  // Insert editor after the body div
   bodyDiv.parentNode.insertBefore(editorDiv, bodyDiv.nextSibling);
+  textarea.focus();
+}
+
+function rejectBtn(d, area, label) {
+  const b = el('button', 'danger', label || '✗ Reject');
+  b.onclick = () => {
+    if (confirm('Reject "' + d.title.slice(0, 80) + '"? It will not be published (you can restore it later).')) draftAction(d, area, 'reject', 'Rejected');
+  };
+  return b;
+}
+
+async function draftAction(d, area, action, doneText) {
+  try {
+    const r = await (await fetch(`/api/drafts/${d.story_id}/${d.writer_id}/${action}`, {
+      method: 'POST',
+      headers: { 'X-Newsroom-Token': TOKEN }
+    })).json();
+    if (r.ok) { showToast('✓ ' + doneText + ': "' + d.title.slice(0, 60) + '"', 'success', 3000); reloadDrafts(area); }
+    else showToast('✗ ' + r.message, 'error', 5000);
+  } catch (e) { showToast('✗ Request failed', 'error', 5000); }
 }
 
 async function approveDraft(d, cardEl, area) {
-  const isNeedsReview = d.verification === 'needs_review';
   const btn = cardEl.querySelector('.approve');
   if (!btn) return;
   btn.disabled = true;
   btn.textContent = 'Approving…';
-
   try {
     const r = await (await fetch(`/api/drafts/${d.story_id}/${d.writer_id}/approve`, {
       method: 'POST',
       headers: { 'X-Newsroom-Token': TOKEN }
     })).json();
-
     if (r.ok) {
       cardEl.classList.add('approved-anim');
       showToast('✓ Approved: "' + d.title.slice(0, 60) + '" moved to ready/', 'success', 3000);
-      setTimeout(() => {
-        cardEl.remove();
-        loadDrafts(area);
-      }, 300);
+      setTimeout(() => { cardEl.remove(); reloadDrafts(area); }, 300);
     } else {
       showToast('✗ ' + r.message, 'error', 5000);
       btn.disabled = false;
-      btn.textContent = isNeedsReview ? '✓ Approve anyway' : '✓ Approve';
+      btn.textContent = '✓ Approve anyway';
     }
   } catch (e) {
     showToast('✗ Request failed', 'error', 5000);
     btn.disabled = false;
-    btn.textContent = isNeedsReview ? '✓ Approve anyway' : '✓ Approve';
+    btn.textContent = '✓ Approve anyway';
   }
 }
 
@@ -733,7 +847,7 @@ async function publishNow(area) {
 
     if (r.ok) {
       showToast('✓ ' + r.message, 'success', 5000);
-      loadDrafts(area);
+      reloadDrafts(area);
     } else {
       showToast('✗ ' + r.message, 'error', 5000);
     }
@@ -751,17 +865,15 @@ document.getElementById('publish-now-btn').onclick = () => {
 };
 
 // Tab click handlers
-document.addEventListener('click', (e) => {
-  if (e.target.closest('.tab')) {
-    const tab = e.target.closest('.tab');
-    document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-    tab.classList.add('active');
-    currentTab = tab.dataset.status;
-    if ($('approval-queue')) {
-      const area = getCurrentArea();
-      if (area) renderFilteredDrafts(area);
-    }
-  }
+$('approval-tabs').addEventListener('click', (e) => {
+  const tab = e.target.closest('.tab');
+  if (!tab) return;
+  document.querySelectorAll('#approval-tabs .tab').forEach(t => { t.classList.remove('active'); t.setAttribute('aria-selected', 'false'); });
+  tab.classList.add('active');
+  tab.setAttribute('aria-selected', 'true');
+  currentTab = tab.dataset.status;
+  const area = getCurrentArea();
+  if (area) renderFilteredDrafts(area);
 });
 
 // Date filter handler
@@ -797,87 +909,33 @@ const STAGE_NAMES = {
   rosters: 'Check rosters'
 };
 
-let progressCollapsed = false;
-
 async function updateProgress() {
   try {
     const progress = await (await fetch('/api/progress')).json();
-    const status = $('pipeline-status');
-    const wrapper = $('progress-wrapper');
-    
-    if (!progress.running) {
-      status.style.display = 'none';
-      wrapper.style.maxHeight = '0';
-      return;
-    }
-    
-    status.style.display = 'block';
-    
-    // Update meta info
-    const meta = $('progress-meta');
-    meta.textContent = `Area: ${progress.current_area} · Started: ${new Date(progress.started_at).toLocaleTimeString()}`;
-    
-    // Update stages
+    const panel = $('pipeline-card');
+    if (!progress.running) { panel.hidden = true; return; }
+    panel.hidden = false;
+
+    $('progress-meta').textContent = `Area: ${progress.current_area} · Started: ${new Date(progress.started_at).toLocaleTimeString()}`;
+
     const stagesDiv = $('progress-stages');
     stagesDiv.replaceChildren();
-    
     const allStages = ['fetch', 'evaluate', 'facts', 'write', 'verify', 'publish'];
     if (progress.total_stages === 7) allStages.push('rosters');
-    
     for (const stage of allStages) {
-      const badge = el('div', 'stage-badge');
       let status = 'pending';
-      
-      if (progress.completed_stages.includes(stage)) {
-        status = 'completed';
-      }
-      if (progress.current_stage === stage && progress.stage_status === 'running') {
-        status = 'running';
-      }
-      if (progress.current_stage === stage && progress.stage_status === 'failed') {
-        status = 'failed';
-      }
-      if (progress.current_stage === stage && progress.stage_status === 'skipped') {
-        status = 'skipped';
-      }
-      
-      badge.className = 'stage-badge ' + status;
-      const icon = el('span', 'stage-icon', STAGE_ICONS[status]);
-      const label = el('span', '', STAGE_NAMES[stage] || stage);
-      badge.append(icon, label);
+      if (progress.completed_stages.includes(stage)) status = 'completed';
+      if (progress.current_stage === stage && ['running', 'failed', 'skipped'].includes(progress.stage_status)) status = progress.stage_status;
+      const badge = el('div', 'stage-badge ' + status);
+      badge.append(el('span', 'stage-icon', STAGE_ICONS[status]), el('span', '', STAGE_NAMES[stage] || stage));
       stagesDiv.append(badge);
     }
-    
-    // Update log (last 20 lines from main log)
-    const logDiv = $('progress-log');
     const mainLog = $('log');
-    if (mainLog && mainLog.textContent) {
-      const lines = mainLog.textContent.split('\n');
-      const recentLines = lines.slice(-20);
-      logDiv.textContent = recentLines.join('\n');
-    }
-    
+    if (mainLog && mainLog.textContent) $('progress-log').textContent = mainLog.textContent.split('\n').slice(-20).join('\n');
   } catch (e) {
-    // Silently fail - progress tracking is optional
+    // progress tracking is optional
   }
 }
-
-// Toggle progress panel visibility
-let progressExpanded = false;
-document.addEventListener('click', (e) => {
-  if (e.target.id === 'progress-toggle') {
-    const wrapper = $('progress-wrapper');
-    const btn = $('progress-toggle');
-    progressExpanded = !progressExpanded;
-    if (progressExpanded) {
-      wrapper.style.maxHeight = wrapper.scrollHeight + 'px';
-      btn.textContent = 'Hide progress';
-    } else {
-      wrapper.style.maxHeight = '0';
-      btn.textContent = 'Show progress';
-    }
-  }
-});
 
 async function loadRuns() {
   try {
@@ -916,7 +974,7 @@ async function refresh() {
   try {
     const s = await (await fetch("/api/status")).json();
     $("now").textContent = s.now;
-    renderSummary(s); renderControls(s); renderAreas(s);
+    renderSummary(s); renderStatusBar(s); renderControls(s); renderAreas(s);
     $("log").textContent = s.log_tail.length ? s.log_tail.join("\n") : "(no log yet)";
     if (s.areas.length) {
       window.__currentArea = s.areas[0].id;
@@ -1047,30 +1105,19 @@ function createKanbanCard(story) {
   return card;
 }
 
-// Toggle kanban view
-let kanbanVisible = false;
-document.getElementById('kanban-toggle').addEventListener('click', () => {
-  kanbanVisible = !kanbanVisible;
-  const kanbanSection = document.getElementById('kanban-section');
-  const approvalSection = document.querySelector('section.card:nth-of-type(2)');
-  const runHistorySection = document.querySelector('section.card:nth-of-type(3)');
-  const logSection = document.querySelector('section.card:nth-of-type(4)');
-  
-  if (kanbanVisible) {
-    kanbanSection.style.display = 'block';
-    if (approvalSection) approvalSection.style.display = 'none';
-    if (runHistorySection) runHistorySection.style.display = 'none';
-    if (logSection) logSection.style.display = 'none';
-    document.getElementById('kanban-toggle').textContent = 'Approval View';
-    loadKanban();
-  } else {
-    kanbanSection.style.display = 'none';
-    if (approvalSection) approvalSection.style.display = 'block';
-    if (runHistorySection) runHistorySection.style.display = 'block';
-    if (logSection) logSection.style.display = 'block';
-    document.getElementById('kanban-toggle').textContent = 'Kanban View';
-  }
-});
+// View switch: review queue <-> pipeline board
+function setView(kanban) {
+  $('kanban-section').hidden = !kanban;
+  $('queue-section').hidden = kanban;
+  $('system').hidden = kanban;
+  $('view-kanban').classList.toggle('active', kanban);
+  $('view-queue').classList.toggle('active', !kanban);
+  $('view-kanban').setAttribute('aria-pressed', String(kanban));
+  $('view-queue').setAttribute('aria-pressed', String(!kanban));
+  if (kanban) loadKanban();
+}
+$('view-queue').onclick = () => setView(false);
+$('view-kanban').onclick = () => setView(true);
 
 </script>
 </body>

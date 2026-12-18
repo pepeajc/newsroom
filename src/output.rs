@@ -1,4 +1,4 @@
-//! Publishable output (Phase 8, ADR 019): only `verified` drafts are copied to `ready/`; `needs_review`
+//! Publishable output (Phase 8, ADR 019): only `verified` (or human-approved) drafts are copied to `ready/`; `needs_review`
 //! drafts stay in the work folder. Each day folder gets an `INDEX.md` listing both groups.
 
 use crate::db::{Db, DraftRow};
@@ -47,6 +47,8 @@ pub fn publish(root: &Path, db: &Db, area: &str) -> Result<Published> {
                     ready.push(row);
                 }
                 "needs_review" => review.push(row),
+                // A human rejection (ADR 027): not published, not listed; any copy in ready/ is removed below.
+                "rejected" => {}
                 _ => pending.push(row),
             }
         }
@@ -133,6 +135,18 @@ mod tests {
         assert!(!day.join("ready/2-x--analyst.md").exists());
         let index = fs::read_to_string(day.join("INDEX.md")).unwrap();
         assert!(index.contains("Ready to publish") && index.contains("Needs human review"));
+
+        // A human rejection removes the copy and the draft is not counted anywhere.
+        db.set_verification(2, "analyst", "approved_manual")
+            .unwrap();
+        publish(&root, &db, "nba").unwrap();
+        assert!(day.join("ready/2-x--analyst.md").exists());
+        db.set_verification(2, "analyst", "rejected").unwrap();
+        let p = publish(&root, &db, "nba").unwrap();
+        assert_eq!((p.ready, p.needs_review, p.removed), (1, 0, 1));
+        assert!(!day.join("ready/2-x--analyst.md").exists());
+        let index = fs::read_to_string(day.join("INDEX.md")).unwrap();
+        assert!(!index.contains("2-x--analyst"));
 
         // A later verification downgrades the draft: the copy disappears.
         db.save_verification(1, "recap", "needs_review", 2, "{}")

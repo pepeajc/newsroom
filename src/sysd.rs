@@ -12,6 +12,9 @@ pub const SERVICE: &str = "newsroom.service";
 /// Weekly KB backup timer/service (ADR 023), shown read-only in the dashboard.
 pub const BACKUP_TIMER: &str = "newsroom-kb-backup.timer";
 pub const BACKUP_SERVICE: &str = "newsroom-kb-backup.service";
+/// Daily digest email (ADR 028): installed and enabled together with the daily run.
+pub const DELIVER_TIMER: &str = "newsroom-deliver.timer";
+pub const DELIVER_SERVICE: &str = "newsroom-deliver.service";
 /// Where the unit templates live (repo-relative) and the literal repo path they contain.
 const TEMPLATE_DIR: &str = "deploy/systemd";
 const TEMPLATE_ROOT: &str = "%h/Escritorio/Proyectos/editoralMultiAgent";
@@ -91,6 +94,9 @@ pub struct Status {
     /// Weekly KB backup timer/service (ADR 023); defaults to empty/not installed if not present.
     pub backup_timer: TimerStatus,
     pub backup_service: ServiceStatus,
+    /// Daily digest timer/service (ADR 028).
+    pub deliver_timer: TimerStatus,
+    pub deliver_service: ServiceStatus,
     /// `loginctl enable-linger`: runs without an open session.
     pub linger: Option<bool>,
 }
@@ -165,6 +171,8 @@ pub fn status() -> Status {
     let service = show(SERVICE, SERVICE_PROPS);
     let backup_timer = show(BACKUP_TIMER, TIMER_PROPS);
     let backup_service = show(BACKUP_SERVICE, SERVICE_PROPS);
+    let deliver_timer = show(DELIVER_TIMER, TIMER_PROPS);
+    let deliver_service = show(DELIVER_SERVICE, SERVICE_PROPS);
     let (Ok(timer), Ok(service)) = (timer, service) else {
         return Status::default();
     };
@@ -174,6 +182,11 @@ pub fn status() -> Status {
         service: service_from(&service),
         backup_timer: backup_timer.as_ref().map(timer_from).unwrap_or_default(),
         backup_service: backup_service
+            .as_ref()
+            .map(service_from)
+            .unwrap_or_default(),
+        deliver_timer: deliver_timer.as_ref().map(timer_from).unwrap_or_default(),
+        deliver_service: deliver_service
             .as_ref()
             .map(service_from)
             .unwrap_or_default(),
@@ -229,7 +242,7 @@ fn install(root: &Path) -> Result<String> {
     }
     let dir = unit_dir()?;
     std::fs::create_dir_all(&dir)?;
-    for name in [SERVICE, TIMER] {
+    for name in [SERVICE, TIMER, DELIVER_SERVICE, DELIVER_TIMER] {
         let src = root.join(TEMPLATE_DIR).join(name);
         let text = std::fs::read_to_string(&src)
             .with_context(|| format!("cannot read {}", src.display()))?;
@@ -245,10 +258,16 @@ pub fn apply(action: Action, root: &Path) -> Result<String> {
         Action::Install => install(root),
         Action::Enable => {
             systemctl(&["enable", "--now", TIMER])?;
-            Ok("Timer enabled".into())
+            // The digest timer is optional (units written by an older install may lack it).
+            let digest = systemctl(&["enable", "--now", DELIVER_TIMER]).is_ok();
+            Ok(format!(
+                "Timer enabled{}",
+                if digest { " (digest timer too)" } else { "" }
+            ))
         }
         Action::Disable => {
             systemctl(&["disable", "--now", TIMER])?;
+            let _ = systemctl(&["disable", "--now", DELIVER_TIMER]);
             Ok("Timer disabled".into())
         }
         Action::RunNow => {

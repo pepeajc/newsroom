@@ -31,6 +31,50 @@ pub struct GlobalConfig {
     pub scraping: Scraping,
     pub kb: KbSettings,
     pub verification: Verification,
+    /// Daily email digest (ADR 028). Absent = disabled.
+    #[serde(default)]
+    pub delivery: DeliverySettings,
+}
+
+/// `[delivery]` in `global.toml` (ADR 028). Secrets (API key) come from the environment, never from here.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct DeliverySettings {
+    pub enabled: bool,
+    /// `resend` (HTTPS API) or `file` (digest written to disk only).
+    pub transport: String,
+    pub from: String,
+    pub to: Vec<String>,
+    pub api_url: String,
+    pub api_key_env: String,
+    pub subject_prefix: String,
+    /// Section titles in display order (writers declare theirs with `section`); the rest follow alphabetically.
+    pub section_order: Vec<String>,
+    pub intro: String,
+    pub footer: String,
+    /// Added to the subject of a second digest of the same day that carries only late items.
+    pub update_label: String,
+    /// Hotlink the article's lead image in the email.
+    pub images: bool,
+}
+
+impl Default for DeliverySettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            transport: "resend".into(),
+            from: String::new(),
+            to: Vec::new(),
+            api_url: "https://api.resend.com/emails".into(),
+            api_key_env: "RESEND_API_KEY".into(),
+            subject_prefix: "Newsroom".into(),
+            section_order: Vec::new(),
+            intro: String::new(),
+            footer: String::new(),
+            update_label: "update".into(),
+            images: false,
+        }
+    }
 }
 
 /// Where a role's model runs: a bare string is a local Ollama model, `{ cloud = "@cf/..." }` is a
@@ -316,6 +360,9 @@ pub struct WriterProfile {
     #[serde(default)]
     pub skills: Vec<String>,
     pub word_range: [u32; 2],
+    /// Title of the digest section this writer's drafts go in (ADR 028). Default "News".
+    #[serde(default)]
+    pub section: Option<String>,
 }
 
 // ---------------------------------------------------------------- aggregate
@@ -406,6 +453,28 @@ impl Config {
                 "global: ollama.url '{}' must be an http(s) URL",
                 g.ollama.url
             ));
+        }
+
+        // ADR 028: an enabled digest needs a known transport, recipients and (for the API) a sender.
+        let d = &g.delivery;
+        if d.enabled {
+            if !matches!(d.transport.as_str(), "resend" | "file") {
+                errors.push(format!(
+                    "global: delivery.transport '{}' must be 'resend' or 'file'",
+                    d.transport
+                ));
+            }
+            if d.to.is_empty() || d.to.iter().any(|a| !a.contains('@')) {
+                errors.push("global: delivery.to must list email addresses when enabled".into());
+            }
+            if d.transport == "resend"
+                && (d.from.trim().is_empty() || !d.api_url.starts_with("https://"))
+            {
+                errors.push(
+                    "global: delivery.from and an https delivery.api_url are required for 'resend'"
+                        .into(),
+                );
+            }
         }
 
         // ADR 020: a cloud model needs a [cloud] section, and that section needs a usable URL.
@@ -950,5 +1019,26 @@ mod tests {
              url = \"https://example.com/feed\"\n{extra}\n"
         ));
         fs::write(&path, text).unwrap();
+    }
+
+    #[test]
+    fn enabled_delivery_needs_recipients_and_a_known_transport() {
+        let tmp = temp_repo();
+        let global = tmp.path().join("config/global.toml");
+        edit(&global, "enabled = false", "enabled = true");
+        let err = load_err(tmp.path());
+        assert!(
+            err.contains("delivery.to") && err.contains("delivery.from"),
+            "{err}"
+        );
+        edit(&global, "to = []", "to = [\"a@b.es\"]");
+        edit(&global, "from = \"\"", "from = \"N <n@b.es>\"");
+        assert!(Config::load(tmp.path()).is_ok());
+        edit(
+            &global,
+            "transport = \"resend\"",
+            "transport = \"carrier-pigeon\"",
+        );
+        assert!(load_err(tmp.path()).contains("delivery.transport"));
     }
 }

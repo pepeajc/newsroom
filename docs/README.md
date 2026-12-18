@@ -41,6 +41,8 @@ template for the next one.
 | [025](decisions/025-tennis-area.md) | Second area: tennis (ATP/WTA), prepared inactive |
 | [026](decisions/026-private-kb-mirror.md) | Private GitHub mirror of the local-only KB |
 | [027](decisions/027-manual-approval.md) | Manual approval of drafts from the dashboard (`approved_manual`) |
+| [028-daily-digest-email.md](decisions/028-daily-digest-email.md) | Daily digest email: `deliver`, sections, 08:30 timer, idempotent, disabled by default |
+| [029-selection-duplicate-guard.md](decisions/029-selection-duplicate-guard.md) | Daily selection skips a second report of the same single-subject event (same category, shared person) |
 | [000](decisions/000-template.md) | Template for the next ADR |
 
 ## Notes

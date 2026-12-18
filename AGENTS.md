@@ -36,6 +36,7 @@ cargo run -- write --area nba [--writer recap] [--limit 1]   # drafts for storie
 cargo run -- verify --area nba [--all] [--story ID] [--no-llm]   # A + B on pending drafts; --story limits to one story (--no-llm: deterministic only, nothing stored)
 cargo run -- verify --area nba --labelled tests/eval/nba/verifier.toml [--model cloud:<id>]   # trap battery, no DB writes (ADR 020)
 cargo run -- run [--area <id>] [--dry-run]   # whole pipeline per area + publish (ADR 019); needs Ollama
+cargo run -- deliver --area nba [--dry-run] [--force]   # daily digest email of today's ready drafts (ADR 028); disabled until [delivery] is set
 cargo run -- serve [--port 8787]             # local dashboard: timer status, schedule, pipeline, controls (ADR 021)
 ```
 
@@ -65,6 +66,7 @@ cargo run -- serve [--port 8787]             # local dashboard: timer status, sc
 | output.rs | `publish`: `verified` drafts → `output/<area>/<date>/ready/` + `INDEX.md` (ADR 019) | 8 |
 | serve.rs + web/index.html | `serve`: loopback dashboard (status, schedule, pipeline, install/enable/run actions; ADR 021) | 8 |
 | sysd.rs | `systemctl --user` wrapper: parse state, fixed actions, render unit files (ADR 021) | 8 |
+| deliver.rs | `deliver`: ready drafts → sectioned HTML/text digest, Resend or file transport, idempotent per day (ADR 028) | post-8 |
 | pipeline.rs | `run` helpers: stage results, weekly roster due, summary (ADR 019) | 8 |
 
 ## Repo layout

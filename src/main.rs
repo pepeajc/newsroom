@@ -4,6 +4,7 @@ mod cloud;
 mod config;
 mod db;
 mod dedup;
+mod deliver;
 mod editor;
 mod envfile;
 mod facts;
@@ -122,6 +123,20 @@ enum Command {
         #[arg(long, value_name = "SPEC")]
         model: Option<String>,
     },
+    /// Email the day's publishable drafts as one digest (ADR 028). Saves `digest.html` next to the drafts.
+    Deliver {
+        #[arg(long)]
+        area: Option<String>,
+        /// Output day folder (YYYY-MM-DD); default today.
+        #[arg(long)]
+        day: Option<String>,
+        /// Render and save the digest only: send nothing, record nothing.
+        #[arg(long)]
+        dry_run: bool,
+        /// Send even if this day was already delivered.
+        #[arg(long)]
+        force: bool,
+    },
     /// Local dashboard: timer status, schedule, pipeline, last run; install/enable/run controls (ADR 021).
     Serve {
         /// Port on 127.0.0.1.
@@ -214,6 +229,12 @@ fn main() -> Result<()> {
         Command::Write {
             show_prompt: true, ..
         } => bail!("--show-prompt requires --area and --writer"),
+        Command::Deliver {
+            area,
+            day,
+            dry_run,
+            force,
+        } => deliver_digest(&cfg, area.as_deref(), day.as_deref(), dry_run, force),
         Command::Serve { port } => tokio::runtime::Runtime::new()?.block_on(serve::run(&cfg, port)),
         Command::Run { area, dry_run } => run_pipeline(&cfg, area.as_deref(), dry_run),
         Command::Fetch {
@@ -659,6 +680,37 @@ fn verify(
             story,
             model,
         ))?;
+    }
+    Ok(())
+}
+
+/// `deliver`: digest of the day's publishable drafts, per area (ADR 028). A failing area fails the command.
+fn deliver_digest(
+    cfg: &Config,
+    area: Option<&str>,
+    day: Option<&str>,
+    dry_run: bool,
+    force: bool,
+) -> Result<()> {
+    let day = day.map_or_else(
+        || jiff::ZonedDateTime::now().date().to_string(),
+        str::to_string,
+    );
+    let db = db::Db::open(&cfg.root.join(DB_PATH))?;
+    let rt = tokio::runtime::Runtime::new()?;
+    let mut failed = false;
+    for area in cfg.selected_areas(area)? {
+        let opts = deliver::Options { dry_run, force };
+        match rt.block_on(deliver::deliver(cfg, &db, area, &day, opts)) {
+            Ok(out) => println!("{}: {}", area.id(), out.message),
+            Err(e) => {
+                failed = true;
+                eprintln!("{}: delivery failed: {e:#}", area.id());
+            }
+        }
+    }
+    if failed {
+        bail!("delivery failed");
     }
     Ok(())
 }

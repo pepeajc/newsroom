@@ -89,7 +89,49 @@ fn migrations() -> Vec<String> {
         ALTER TABLE articles ADD COLUMN media TEXT DEFAULT '[]';
         "
         .to_string(),
+        // ADR 028: one row per (area, day) digest delivered, so a re-run never mails twice.
+        format!(
+            "
+        CREATE TABLE deliveries (
+          id INTEGER PRIMARY KEY,
+          area TEXT NOT NULL, day TEXT NOT NULL,
+          transport TEXT NOT NULL, recipients INTEGER NOT NULL, items INTEGER NOT NULL,
+          sent_at TEXT NOT NULL DEFAULT {NOW_SQL},
+          UNIQUE(area, day)
+        );
+        "
+        ),
+        // ADR 028 amendment: which drafts a digest already carried, so late approvals go out as an update.
+        "
+        CREATE TABLE delivered_items (
+          area TEXT NOT NULL, day TEXT NOT NULL,
+          story_id INTEGER NOT NULL, writer_id TEXT NOT NULL,
+          sent_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+          PRIMARY KEY (area, day, story_id, writer_id)
+        );
+        "
+        .to_string(),
     ]
+}
+
+/// An evaluated article with what the daily selection needs (ADR 008, ADR 029).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Judged {
+    pub id: i64,
+    pub score: u8,
+    pub title: String,
+    pub summary: Option<String>,
+    pub category: String,
+    pub when: Timestamp,
+}
+
+/// A recorded digest delivery (ADR 028).
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct DeliveryRow {
+    pub sent_at: String,
+    pub transport: String,
+    pub recipients: i64,
+    pub items: i64,
 }
 
 /// Article states (docs/PLAN.md §8). `grouped`: covered by another article of its story.
@@ -466,23 +508,56 @@ impl Db {
     }
 
     /// Articles of `area` waiting for a slot (state `evaluated`) published at or after
-    /// `not_before`, best score first (newest first on ties): (article_id, score, title).
-    pub fn waiting_candidates(
-        &self,
-        area: &str,
-        not_before: Timestamp,
-    ) -> Result<Vec<(i64, u8, String)>> {
-        let mut stmt = self.conn.prepare(
-            "SELECT a.id, e.score, a.title FROM articles a JOIN evaluations e ON e.article_id = a.id
-             WHERE a.area = ?1 AND a.state = ?3
-               AND COALESCE(a.published_at, a.created_at) >= ?2
-             ORDER BY e.score DESC, COALESCE(a.published_at, a.created_at) DESC",
-        )?;
-        stmt.query_map(params![area, fmt_ts(not_before), state::EVALUATED], |r| {
-            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-        })?
-        .collect::<rusqlite::Result<_>>()
-        .map_err(Into::into)
+    /// `not_before`, best score first (newest first on ties).
+    pub fn waiting_candidates(&self, area: &str, not_before: Timestamp) -> Result<Vec<Judged>> {
+        self.judged(
+            "a.state = ?3 AND COALESCE(a.published_at, a.created_at) >= ?2",
+            area,
+            fmt_ts(not_before),
+            state::EVALUATED,
+        )
+    }
+
+    /// Articles of `area` approved at or after `since` (any later state), best score first.
+    pub fn approved_after(&self, area: &str, since: Timestamp) -> Result<Vec<Judged>> {
+        self.judged(
+            "e.approved_at >= ?2 AND ?3 = ?3",
+            area,
+            fmt_ts(since),
+            state::EVALUATED,
+        )
+    }
+
+    fn judged(&self, filter: &str, area: &str, ts: String, st: &str) -> Result<Vec<Judged>> {
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT a.id, e.score, a.title, a.summary, e.category, COALESCE(a.published_at, a.created_at)
+             FROM articles a JOIN evaluations e ON e.article_id = a.id
+             WHERE a.area = ?1 AND {filter}
+             ORDER BY e.score DESC, COALESCE(a.published_at, a.created_at) DESC"
+        ))?;
+        let rows = stmt
+            .query_map(params![area, ts, st], |r| {
+                Ok((
+                    Judged {
+                        id: r.get(0)?,
+                        score: r.get(1)?,
+                        title: r.get(2)?,
+                        summary: r.get(3)?,
+                        category: r.get(4)?,
+                        when: Timestamp::UNIX_EPOCH,
+                    },
+                    r.get::<_, String>(5)?,
+                ))
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        rows.into_iter()
+            .map(|(mut j, when)| {
+                j.when = when
+                    .parse()
+                    .with_context(|| format!("bad timestamp {when:?} on article {}", j.id))?;
+                Ok(j)
+            })
+            .collect()
     }
 
     /// Approved articles of `area` without a fact sheet, best score first.
@@ -689,6 +764,66 @@ impl Db {
                             sheet: r.get(5)?,
                         },
                     ))
+                },
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    /// Records that the digest of (`area`, `day`) was delivered (replaces an earlier record on `--force`).
+    pub fn record_delivery(
+        &self,
+        area: &str,
+        day: &str,
+        transport: &str,
+        recipients: usize,
+        items: usize,
+    ) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO deliveries (area, day, transport, recipients, items) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![area, day, transport, i64::try_from(recipients)?, i64::try_from(items)?],
+        )?;
+        Ok(())
+    }
+
+    /// Marks drafts as carried by a delivered digest.
+    pub fn mark_delivered(&self, area: &str, day: &str, items: &[(i64, String)]) -> Result<()> {
+        for (story, writer) in items {
+            self.conn.execute(
+                "INSERT OR REPLACE INTO delivered_items (area, day, story_id, writer_id) VALUES (?1, ?2, ?3, ?4)",
+                params![area, day, story, writer],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// (story, writer) of the drafts already delivered for (`area`, `day`).
+    pub fn delivered_items(
+        &self,
+        area: &str,
+        day: &str,
+    ) -> Result<std::collections::HashSet<(i64, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT story_id, writer_id FROM delivered_items WHERE area = ?1 AND day = ?2",
+        )?;
+        stmt.query_map(params![area, day], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()
+            .map_err(Into::into)
+    }
+
+    /// The delivery of (`area`, `day`), if any.
+    pub fn delivery(&self, area: &str, day: &str) -> Result<Option<DeliveryRow>> {
+        self.conn
+            .query_row(
+                "SELECT sent_at, transport, recipients, items FROM deliveries WHERE area = ?1 AND day = ?2",
+                params![area, day],
+                |r| {
+                    Ok(DeliveryRow {
+                        sent_at: r.get(0)?,
+                        transport: r.get(1)?,
+                        recipients: r.get(2)?,
+                        items: r.get(3)?,
+                    })
                 },
             )
             .optional()
@@ -960,6 +1095,32 @@ mod tests {
     }
 
     #[test]
+    fn deliveries_are_unique_per_area_and_day() {
+        let db = Db::open_in_memory().unwrap();
+        assert!(db.delivery("nba", "2026-12-11").unwrap().is_none());
+        db.record_delivery("nba", "2026-12-11", "file", 2, 5)
+            .unwrap();
+        db.record_delivery("nba", "2026-12-11", "resend", 3, 6)
+            .unwrap();
+        let row = db.delivery("nba", "2026-12-11").unwrap().unwrap();
+        assert_eq!(
+            (row.transport.as_str(), row.recipients, row.items),
+            ("resend", 3, 6)
+        );
+        assert!(db.delivery("nba", "2026-12-12").unwrap().is_none());
+        db.mark_delivered(
+            "nba",
+            "2026-12-11",
+            &[(1, "recap".into()), (2, "market".into())],
+        )
+        .unwrap();
+        db.mark_delivered("nba", "2026-12-11", &[(1, "recap".into())])
+            .unwrap();
+        assert_eq!(db.delivered_items("nba", "2026-12-11").unwrap().len(), 2);
+        assert!(db.delivered_items("nba", "2026-12-12").unwrap().is_empty());
+    }
+
+    #[test]
     fn migrations_are_idempotent() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sub/news.db");
@@ -1193,13 +1354,21 @@ mod tests {
         assert!(db.new_articles("nba").unwrap().is_empty());
         let hour_ago = now - SignedDuration::from_hours(1);
         let waiting = db.waiting_candidates("nba", hour_ago).unwrap();
+        assert_eq!(waiting.len(), 1);
         assert_eq!(
-            waiting,
-            vec![(a.id, 8, "Kings fire Doug Christie".to_string())]
+            (
+                waiting[0].id,
+                waiting[0].score,
+                waiting[0].title.as_str(),
+                waiting[0].category.as_str()
+            ),
+            (a.id, 8, "Kings fire Doug Christie", "games")
         );
+        assert!(db.approved_after("nba", hour_ago).unwrap().is_empty());
         assert_eq!(db.approved_since("nba", hour_ago).unwrap(), 0);
         db.approve(a.id).unwrap();
         assert_eq!(db.approved_since("nba", hour_ago).unwrap(), 1);
+        assert_eq!(db.approved_after("nba", hour_ago).unwrap().len(), 1);
         assert!(db.waiting_candidates("nba", hour_ago).unwrap().is_empty());
     }
 }
