@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-16_
+_Last updated: 2026-12-17_
 
 ## Current phase
 **Phases 0–8: DONE** (the per-phase log moved to `docs/notes/history.md`). Phase 8's two optional items are
@@ -11,6 +11,7 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Dashboard manual approval (2026-12-17): drafts `needs_review` can now be approved or edited directly from the dashboard. New POST endpoint `/api/drafts/<story_id>/<writer_id>/approve` accepts both `verified` and `needs_review` drafts, copies them to `ready/`, and marks them as `approved_manual` in the DB. New POST endpoint `/api/drafts/<story_id>/<writer_id>/save` saves edited draft content to disk. Frontend shows a new "Approved" tab with all manually approved drafts (blue badge, banner indicating they will be published). UI refreshes automatically after approval. The publish stage (`output.rs`) now recognizes `approved_manual` as a valid publishable state alongside `verified`. Added `serde::Serialize` derive to `Published` struct to enable JSON serialization in API responses. Added "Publish now" button to manually trigger publish step and generate `INDEX.md` for approved drafts without waiting for the next run. 149 tests green.
 - Dashboard Phase D (2026-12-16): kanban view showing all stories grouped by their current stage (new, fetched, evaluated, approved, fact_sheet, written). New endpoint `GET /api/kanban/<area>` returns stories with their complete information (articles count, evaluation, fact sheet presence, drafts). Frontend shows 6 columns with cards for each story, displaying article count, current stage badge, evaluation score, and draft count. Toggle button to switch between kanban and approval views. 149 tests green.
 - Dashboard Phase B (2026-12-16): multimedia extraction and display. Extractor (`fetcher/extract.rs`) now captures `og:image` as main thumbnail, YouTube videos (from embeds and links), and X/Twitter posts (from links, normalized to `x.com`). New DB column `media` (JSON) in `articles` stores extracted items. Writer includes media in draft front matter. Dashboard renders images inline, YouTube as embeds, and tweets as links. CSP updated to allow `img-src https:` and `frame-src https://www.youtube.com`. 6 new tests for multimedia extraction, 149 tests green.
 - Dashboard Phase C (2026-12-16): live pipeline progress shown at the top of the dashboard. New module `progress.rs` writes incremental JSON to `data/pipeline-progress.json` during each stage. Endpoint `GET /api/progress` reads it. The UI shows a panel with all stages (fetch → evaluate → facts → write → verify → publish → rosters) as badges with status icons (○ pending, ◌ running with pulse animation, ✓ completed, ✗ failed, ⊘ skipped). Auto-hides when no pipeline is running. Includes a mini-log with the last 20 lines. 143 tests green.

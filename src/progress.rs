@@ -144,7 +144,7 @@ mod tests {
         };
         let json = serde_json::to_string(&progress).unwrap();
         let decoded: PipelineProgress = serde_json::from_str(&json).unwrap();
-        assert_eq!(decoded.running, true);
+        assert!(decoded.running);
         assert_eq!(decoded.current_stage, "evaluate");
     }
 }

@@ -820,8 +820,8 @@ impl Db {
                 "written".to_string()
             } else if fact_sheet {
                 "fact_sheet".to_string()
-            } else if evaluation.is_some() {
-                if evaluation.as_ref().unwrap().approved {
+            } else if let Some(eval) = &evaluation {
+                if eval.approved {
                     "approved".to_string()
                 } else {
                     "evaluated".to_string()

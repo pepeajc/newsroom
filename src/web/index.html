@@ -36,6 +36,7 @@
   .draft-card.verified { border-left:4px solid var(--ok); }
   .draft-card.needs_review { border-left:4px solid var(--warn); }
   .draft-card.pending { border-left:4px solid var(--muted); }
+  .draft-card.approved_manual { border-left:4px solid var(--accent); }
   .draft-card.approved-anim { opacity:0; transform:translateX(20px); }
   .draft-header { display:flex; justify-content:space-between; align-items:start; margin-bottom:12px; }
   .draft-title { font-size:16px; font-weight:600; margin:0 0 4px; }
@@ -44,6 +45,7 @@
   .badge.verified { background:var(--ok); color:#fff; }
   .badge.needs_review { background:var(--warn); color:#fff; }
   .badge.pending { background:var(--muted); color:#fff; }
+  .badge.approved_manual { background:var(--accent); color:#fff; }
   .draft-body { margin:12px 0; padding:12px; background:var(--bg); border-radius:6px; max-height:400px; overflow:auto; }
   .draft-body h1 { font-size:18px; margin:0 0 8px; }
   .draft-body h2 { font-size:15px; margin:12px 0 6px; }
@@ -246,12 +248,14 @@
       <button class="tab active" data-status="verified">Verified <span class="count" id="count-verified">0</span></button>
       <button class="tab" data-status="needs_review">Needs review <span class="count" id="count-needs_review">0</span></button>
       <button class="tab" data-status="pending">Pending <span class="count" id="count-pending">0</span></button>
+      <button class="tab" data-status="approved_manual">Approved <span class="count" id="count-approved_manual">0</span></button>
     </div>
     <div class="filters">
       <label>Date:</label>
       <select id="date-filter">
         <option value="">All dates</option>
       </select>
+      <button id="publish-now-btn" style="margin-left: auto;">Publish now</button>
     </div>
     <div id="approval-queue">Loading…</div>
   </section>
@@ -416,7 +420,7 @@ async function loadDrafts(area) {
 }
 
 function updateTabs() {
-  const counts = { verified: 0, needs_review: 0, pending: 0 };
+  const counts = { verified: 0, needs_review: 0, pending: 0, approved_manual: 0 };
   for (const d of allDrafts) {
     if (counts[d.verification] !== undefined) counts[d.verification]++;
   }
@@ -449,7 +453,13 @@ function renderFilteredDrafts(area) {
     return true;
   });
   if (!filtered.length) {
-    box.append(el('div', 'empty-state', currentTab === 'verified' ? 'No verified drafts to approve.' : currentTab === 'needs_review' ? 'No drafts need review.' : 'No pending drafts.'));
+    const messages = {
+      verified: 'No verified drafts to approve.',
+      needs_review: 'No drafts need review.',
+      pending: 'No pending drafts.',
+      approved_manual: 'No manually approved drafts yet.'
+    };
+    box.append(el('div', 'empty-state', messages[currentTab] || 'No drafts.'));
     return;
   }
   for (const d of filtered) {
@@ -470,11 +480,27 @@ function renderDraftCard(d, area) {
   meta.append(el('span', '', 'writer: ' + d.writer_id));
   if (d.event_date) meta.append(el('span', '', 'event: ' + d.event_date));
   meta.append(el('span', '', d.words + ' words'));
-  meta.append(el('span', '', 'attempts: ' + d.attempts));
+  if (d.verification !== 'approved_manual') {
+    meta.append(el('span', '', 'attempts: ' + d.attempts));
+  }
   left.append(meta);
   header.append(left);
-  header.append(el('span', 'badge ' + d.verification, d.verification.replace('_', ' ')));
+  
+  const badgeLabels = {
+    verified: 'verified',
+    needs_review: 'needs review',
+    pending: 'pending',
+    approved_manual: 'approved'
+  };
+  header.append(el('span', 'badge ' + d.verification, badgeLabels[d.verification] || d.verification));
   card.append(header);
+
+  // If approved_manual, show a success banner
+  if (d.verification === 'approved_manual') {
+    const banner = el('div', '', '✓ Manually approved — will be published on the next run.');
+    banner.style.cssText = 'padding:8px 12px; background:var(--accent); color:#fff; border-radius:4px; font-size:13px; margin-bottom:12px;';
+    card.append(banner);
+  }
 
   // Sources
   if (d.sources.length) {
@@ -559,7 +585,18 @@ function renderDraftCard(d, area) {
     btn.onclick = () => approveDraft(d, card, area);
     actions.append(btn);
   } else if (d.verification === 'needs_review') {
-    const info = el('span', 'muted small', 'Needs manual review — check the report above and approve via CLI.');
+    const btnApprove = el('button', 'approve', '✓ Approve anyway');
+    btnApprove.onclick = () => approveDraft(d, card, area);
+    actions.append(btnApprove);
+    
+    const btnEdit = el('button', '', '✏️ Edit');
+    btnEdit.onclick = () => editDraft(d, card, area);
+    actions.append(btnEdit);
+    
+    const info = el('span', 'muted small', 'Review the report above, then approve or edit.');
+    actions.append(info);
+  } else if (d.verification === 'approved_manual') {
+    const info = el('span', 'muted small', 'This draft was manually approved and will be published.');
     actions.append(info);
   } else {
     const info = el('span', 'muted small', 'Waiting for verification…');
@@ -569,7 +606,85 @@ function renderDraftCard(d, area) {
   return card;
 }
 
+function editDraft(d, cardEl, area) {
+  // Hide the body preview and actions
+  const bodyDiv = cardEl.querySelector('.draft-body');
+  const actionsDiv = cardEl.querySelector('.draft-actions');
+  if (!bodyDiv || !actionsDiv) return;
+  
+  bodyDiv.style.display = 'none';
+  actionsDiv.style.display = 'none';
+  
+  // Create textarea with the body content
+  const editorDiv = el('div', '', '');
+  editorDiv.style.margin = '12px 0';
+  
+  const textarea = el('textarea', '');
+  textarea.value = d.body;
+  textarea.style.width = '100%';
+  textarea.style.minHeight = '400px';
+  textarea.style.fontFamily = 'monospace';
+  textarea.style.fontSize = '14px';
+  textarea.style.padding = '12px';
+  textarea.style.border = '1px solid var(--line)';
+  textarea.style.borderRadius = '6px';
+  textarea.style.background = 'var(--card)';
+  textarea.style.color = 'var(--ink)';
+  textarea.style.resize = 'vertical';
+  
+  const editActions = el('div', 'draft-actions');
+  editActions.style.marginTop = '12px';
+  
+  const btnSave = el('button', 'approve', '💾 Save');
+  btnSave.disabled = false;
+  
+  const btnCancel = el('button', '', 'Cancel');
+  
+  btnSave.onclick = async () => {
+    btnSave.disabled = true;
+    btnSave.textContent = 'Saving…';
+    
+    try {
+      const r = await (await fetch(`/api/drafts/${d.story_id}/${d.writer_id}/save`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Newsroom-Token': TOKEN
+        },
+        body: JSON.stringify({ body: textarea.value })
+      })).json();
+      
+      if (r.ok) {
+        showToast('✓ Draft saved', 'success', 3000);
+        // Reload drafts to show the updated content
+        loadDrafts(area);
+      } else {
+        showToast('✗ ' + r.message, 'error', 5000);
+        btnSave.disabled = false;
+        btnSave.textContent = '💾 Save';
+      }
+    } catch (e) {
+      showToast('✗ Request failed', 'error', 5000);
+      btnSave.disabled = false;
+      btnSave.textContent = '💾 Save';
+    }
+  };
+  
+  btnCancel.onclick = () => {
+    editorDiv.remove();
+    bodyDiv.style.display = 'block';
+    actionsDiv.style.display = 'flex';
+  };
+  
+  editActions.append(btnSave, btnCancel);
+  editorDiv.append(textarea, editActions);
+  
+  // Insert editor after the body div
+  bodyDiv.parentNode.insertBefore(editorDiv, bodyDiv.nextSibling);
+}
+
 async function approveDraft(d, cardEl, area) {
+  const isNeedsReview = d.verification === 'needs_review';
   const btn = cardEl.querySelector('.approve');
   if (!btn) return;
   btn.disabled = true;
@@ -582,29 +697,58 @@ async function approveDraft(d, cardEl, area) {
     })).json();
 
     if (r.ok) {
-      // Animate the card out
       cardEl.classList.add('approved-anim');
-      // Remove from local list
-      allDrafts = allDrafts.filter(x => !(x.story_id === d.story_id && x.writer_id === d.writer_id));
-      showToast('✓ Approved: "' + d.title.slice(0, 60) + '" moved to output/nba/' + (d.event_date || 'unknown') + '/ready/', 'success', 5000);
-      // Remove from DOM after animation
+      showToast('✓ Approved: "' + d.title.slice(0, 60) + '" moved to ready/', 'success', 3000);
       setTimeout(() => {
         cardEl.remove();
-        updateTabs();
-        // If the current tab is now empty, show the empty state
-        renderFilteredDrafts(area);
+        loadDrafts(area);
       }, 300);
     } else {
       showToast('✗ ' + r.message, 'error', 5000);
       btn.disabled = false;
-      btn.textContent = '✓ Approve';
+      btn.textContent = isNeedsReview ? '✓ Approve anyway' : '✓ Approve';
     }
   } catch (e) {
     showToast('✗ Request failed', 'error', 5000);
     btn.disabled = false;
-    btn.textContent = '✓ Approve';
+    btn.textContent = isNeedsReview ? '✓ Approve anyway' : '✓ Approve';
   }
 }
+
+async function publishNow(area) {
+  const btn = document.getElementById('publish-now-btn');
+  if (!btn) return;
+  btn.disabled = true;
+  btn.textContent = 'Publishing…';
+
+  try {
+    const r = await (await fetch(`/api/publish`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Newsroom-Token': TOKEN
+      },
+      body: JSON.stringify({ area })
+    })).json();
+
+    if (r.ok) {
+      showToast('✓ ' + r.message, 'success', 5000);
+      loadDrafts(area);
+    } else {
+      showToast('✗ ' + r.message, 'error', 5000);
+    }
+  } catch (e) {
+    showToast('✗ Publish failed', 'error', 5000);
+  }
+
+  btn.disabled = false;
+  btn.textContent = 'Publish now';
+}
+
+document.getElementById('publish-now-btn').onclick = () => {
+  const area = getCurrentArea();
+  if (area) publishNow(area);
+};
 
 // Tab click handlers
 document.addEventListener('click', (e) => {

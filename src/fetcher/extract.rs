@@ -294,8 +294,8 @@ fn extract_media(doc: &Html) -> Vec<MediaItem> {
 
     // 3. YouTube embeds (iframes)
     for el in doc.select(&IFRAME_SEL) {
-        if let Some(src) = el.value().attr("src") {
-            if let Some(video_id) = youtube_video_id(src)
+        if let Some(src) = el.value().attr("src")
+            && let Some(video_id) = youtube_video_id(src)
                 && seen.insert(format!("yt:{video_id}"))
             {
                 items.push(MediaItem {
@@ -304,7 +304,6 @@ fn extract_media(doc: &Html) -> Vec<MediaItem> {
                     caption: None,
                 });
             }
-        }
     }
 
     // 4. Links to YouTube and X/Twitter posts
@@ -339,7 +338,7 @@ fn extract_media(doc: &Html) -> Vec<MediaItem> {
 fn youtube_video_id(url: &str) -> Option<String> {
     // https://www.youtube.com/embed/<ID>
     if let Some(rest) = url.split("youtube.com/embed/").nth(1) {
-        let id = rest.split(|c: char| c == '?' || c == '/' || c == '&' || c == '"')
+        let id = rest.split(['?', '/', '&', '"'])
             .next()?;
         if !id.is_empty() {
             return Some(id.to_string());
@@ -348,11 +347,10 @@ fn youtube_video_id(url: &str) -> Option<String> {
     // https://www.youtube.com/watch?v=<ID>
     if url.contains("youtube.com/watch") {
         for pair in url.split('?').nth(1)?.split('&') {
-            if let Some(id) = pair.strip_prefix("v=") {
-                if !id.is_empty() {
+            if let Some(id) = pair.strip_prefix("v=")
+                && !id.is_empty() {
                     return Some(id.to_string());
                 }
-            }
         }
     }
     None
@@ -375,7 +373,7 @@ fn normalize_tweet_url(url: &str) -> String {
     let normalized = stripped.replace("twitter.com/", "x.com/");
     // Strip trailing query/fragment
     let clean = normalized
-        .split(|c: char| c == '?' || c == '#')
+        .split(['?', '#'])
         .next()
         .unwrap_or(&normalized);
     format!("https://{clean}")

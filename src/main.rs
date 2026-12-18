@@ -675,7 +675,7 @@ fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
 
     // Start progress tracking
     if !dry_run {
-        progress::start(&areas.first().map(|a| a.id()).unwrap_or("unknown").to_string());
+        progress::start(areas.first().map(|a| a.id()).unwrap_or("unknown"));
     }
 
     println!(

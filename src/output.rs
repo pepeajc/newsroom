@@ -9,7 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// What `publish` did for one area.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct Published {
     pub ready: usize,
     pub needs_review: usize,
@@ -38,7 +38,7 @@ pub fn publish(root: &Path, db: &Db, area: &str) -> Result<Published> {
         for row in &rows {
             let name = file_name(&row.file_path);
             match row.verification.as_str() {
-                "verified" => {
+                "verified" | "approved_manual" => {
                     let src = root.join(&row.file_path);
                     fs::create_dir_all(&ready_dir)?;
                     fs::copy(&src, ready_dir.join(&name))

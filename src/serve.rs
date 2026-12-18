@@ -298,7 +298,7 @@ async fn route(cfg: &Config, req: &Request, body: &[u8], token: &str) -> Respons
             body: INDEX_HTML.replace("__TOKEN__", token).into_bytes(),
         },
         ("GET", "/api/status") => Response::json(200, &status_view(cfg).await),
-        ("GET", path) if path.starts_with("/api/drafts") && !path.contains("/approve") => {
+        ("GET", path) if path.starts_with("/api/drafts") && !path.contains("/approve") && !path.contains("/save") => {
             let area = path
                 .strip_prefix("/api/drafts/")
                 .and_then(|s| s.split('/').next())
@@ -316,6 +316,53 @@ async fn route(cfg: &Config, req: &Request, body: &[u8], token: &str) -> Respons
                 }
             }
             Response::text(400, "invalid path")
+        }
+        ("POST", path) if path.contains("/save") => {
+            let parts: Vec<&str> = path.split('/').collect();
+            if parts.len() >= 5 && parts[1] == "api" && parts[2] == "drafts" {
+                let story_id = parts[3].parse::<i64>();
+                let writer_id = parts.get(4).map(|s| s.to_string());
+                if let (Ok(sid), Some(wid)) = (story_id, writer_id) {
+                    #[derive(serde::Deserialize)]
+                    struct SaveBody {
+                        body: String,
+                    }
+                    match serde_json::from_slice::<SaveBody>(body) {
+                        Ok(save_body) => return save_draft(cfg, sid, &wid, &save_body.body).await,
+                        Err(_) => return Response::text(400, "invalid JSON body"),
+                    }
+                }
+            }
+            Response::text(400, "invalid path")
+        }
+        ("POST", "/api/publish") => {
+            #[derive(serde::Deserialize)]
+            struct PublishBody {
+                area: String,
+            }
+            match serde_json::from_slice::<PublishBody>(body) {
+                Ok(req) => {
+                    let db_path = cfg.root.join(crate::DB_PATH);
+                    let Some(db) = db_path.exists().then(|| Db::open(&db_path).ok()).flatten() else {
+                        return Response::text(500, "database not found");
+                    };
+                    match crate::output::publish(&cfg.root, &db, &req.area) {
+                        Ok(published) => {
+                            Response::json(200, &serde_json::json!({
+                                "ok": true,
+                                "message": format!("Published: {} ready, {} needs review, {} pending",
+                                    published.ready, published.needs_review, published.pending),
+                                "data": published
+                            }))
+                        }
+                        Err(e) => Response::json(200, &serde_json::json!({
+                            "ok": false,
+                            "message": format!("Publish failed: {:#}", e)
+                        })),
+                    }
+                }
+                Err(_) => Response::text(400, "invalid JSON body"),
+            }
         }
         ("GET", "/api/runs") => Response::json(200, &runs_view(cfg).await),
         ("GET", path) if path.starts_with("/api/kanban") => {
@@ -628,11 +675,10 @@ async fn drafts_view(cfg: &Config, area: &str, status_filter: Option<&str>) -> V
     };
     let mut drafts = Vec::new();
     for row in rows {
-        if let Some(filter) = status_filter {
-            if row.verification != filter {
+        if let Some(filter) = status_filter
+            && row.verification != filter {
                 continue;
             }
-        }
         let full_path = cfg.root.join(&row.file_path);
         let Ok(content) = std::fs::read_to_string(&full_path) else {
             continue;
@@ -686,13 +732,14 @@ fn parse_fact_sheet(sheet_json: &str) -> Vec<FactSheetFact> {
         .unwrap_or_default()
 }
 
-/// Copies a verified draft to ready/ and updates the DB verification status.
+/// Copies a draft to ready/ (manual approval for both verified and needs_review) and updates the DB.
 async fn approve_draft(cfg: &Config, story_id: i64, writer_id: &str) -> Response {
     let db_path = cfg.root.join(crate::DB_PATH);
     let Some(db) = db_path.exists().then(|| Db::open(&db_path).ok()).flatten() else {
         return Response::text(500, "database not found");
     };
-    let Ok(rows) = db.drafts_of_area("nba", false) else {
+    let area = first_active_area(cfg);
+    let Ok(rows) = db.drafts_of_area(&area, false) else {
         return Response::text(500, "cannot read drafts");
     };
     let Some(row) = rows
@@ -701,8 +748,8 @@ async fn approve_draft(cfg: &Config, story_id: i64, writer_id: &str) -> Response
     else {
         return Response::text(404, "draft not found");
     };
-    if row.verification != "verified" {
-        return Response::text(400, "only verified drafts can be approved");
+    if row.verification != "verified" && row.verification != "needs_review" {
+        return Response::text(400, "only verified or needs_review drafts can be approved");
     }
     let src = cfg.root.join(&row.file_path);
     let Some(day_dir) = src.parent() else {
@@ -716,7 +763,49 @@ async fn approve_draft(cfg: &Config, story_id: i64, writer_id: &str) -> Response
     if let Err(e) = std::fs::copy(&src, ready_dir.join(file_name)) {
         return Response::text(500, &format!("cannot copy to ready/: {e}"));
     }
-    Response::json(200, &serde_json::json!({ "ok": true, "message": "draft approved" }))
+    // Update DB verification to "approved_manual" to distinguish from auto-verified
+    if let Err(e) = db.save_verification(story_id, writer_id, "approved_manual", 0, "Manually approved from dashboard") {
+        tracing::warn!("could not update manual approval in DB: {e:#}");
+    }
+    Response::json(200, &serde_json::json!({ "ok": true, "message": "draft approved manually" }))
+}
+
+/// Saves an edited draft body to disk (preserving front matter) and updates the file.
+async fn save_draft(cfg: &Config, story_id: i64, writer_id: &str, new_body: &str) -> Response {
+    let db_path = cfg.root.join(crate::DB_PATH);
+    let Some(db) = db_path.exists().then(|| Db::open(&db_path).ok()).flatten() else {
+        return Response::text(500, "database not found");
+    };
+    let area = first_active_area(cfg);
+    let Ok(rows) = db.drafts_of_area(&area, false) else {
+        return Response::text(500, "cannot read drafts");
+    };
+    let Some(row) = rows
+        .iter()
+        .find(|r| r.story_id == story_id && r.writer_id == writer_id)
+    else {
+        return Response::text(404, "draft not found");
+    };
+    let full_path = cfg.root.join(&row.file_path);
+    let Ok(content) = std::fs::read_to_string(&full_path) else {
+        return Response::text(500, "cannot read draft file");
+    };
+    let (front_matter, _old_body) = writer::split_front_matter(&content);
+    // Rebuild the file: front matter + new body
+    let new_content = format!("---\n{front_matter}---\n\n{new_body}");
+    if let Err(e) = std::fs::write(&full_path, &new_content) {
+        return Response::text(500, &format!("cannot write draft: {e}"));
+    }
+    Response::json(200, &serde_json::json!({ "ok": true, "message": "draft saved" }))
+}
+
+/// Returns the id of the first active area (used by dashboard endpoints that only show one area).
+fn first_active_area(cfg: &Config) -> String {
+    cfg.areas
+        .iter()
+        .find(|a| a.settings.active)
+        .map(|a| a.id().to_string())
+        .unwrap_or_else(|| "nba".to_string())
 }
 
 /// Parses recent systemd journal entries to build a run history.
