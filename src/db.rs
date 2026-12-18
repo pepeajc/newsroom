@@ -497,17 +497,6 @@ impl Db {
         Ok(())
     }
 
-    /// Evaluations of `area` approved at or after `since`.
-    pub fn approved_since(&self, area: &str, since: Timestamp) -> Result<usize> {
-        let n: i64 = self.conn.query_row(
-            "SELECT COUNT(*) FROM evaluations e JOIN articles a ON a.id = e.article_id
-             WHERE a.area = ?1 AND e.approved_at >= ?2",
-            params![area, fmt_ts(since)],
-            |r| r.get(0),
-        )?;
-        Ok(usize::try_from(n)?)
-    }
-
     /// Articles of `area` waiting for a slot (state `evaluated`) published at or after
     /// `not_before`, best score first (newest first on ties).
     pub fn waiting_candidates(&self, area: &str, not_before: Timestamp) -> Result<Vec<Judged>> {
@@ -1367,9 +1356,7 @@ mod tests {
             (a.id, 8, "Kings fire Doug Christie", "games")
         );
         assert!(db.approved_after("nba", hour_ago).unwrap().is_empty());
-        assert_eq!(db.approved_since("nba", hour_ago).unwrap(), 0);
         db.approve(a.id).unwrap();
-        assert_eq!(db.approved_since("nba", hour_ago).unwrap(), 1);
         assert_eq!(db.approved_after("nba", hour_ago).unwrap().len(), 1);
         assert!(db.waiting_candidates("nba", hour_ago).unwrap().is_empty());
     }

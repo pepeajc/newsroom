@@ -9,6 +9,8 @@ relevance_threshold = 7
 max_stories_per_day = 5
 editor_batch_size = 10
 max_age_hours = 36
+# Previews are extra: up to 5 a day on top of the 5 stories (ADR 030).
+extra_daily_quota = { previews = 5 }
 
 [prefilter]
 include_words = []

@@ -244,6 +244,10 @@ pub struct AreaGeneral {
     pub max_stories_per_day: usize,
     pub editor_batch_size: usize,
     pub max_age_hours: u32,
+    /// Categories with their own daily cap that is added to `max_stories_per_day` (ADR 030):
+    /// e.g. `{ previews = 3 }` = up to 3 of those on top of the general cap. They do not use general slots.
+    #[serde(default)]
+    pub extra_daily_quota: BTreeMap<String, usize>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -672,6 +676,16 @@ impl Area {
                 "classification.categories must include '{DISCARD}'"
             ));
         }
+        for (cat, n) in &s.general.extra_daily_quota {
+            if cat == DISCARD || !unique.contains(cat.as_str()) {
+                err(format!(
+                    "general.extra_daily_quota: '{cat}' must be a routable category"
+                ));
+            }
+            if *n == 0 {
+                err(format!("general.extra_daily_quota: '{cat}' must be > 0"));
+            }
+        }
         for cat in s.classification.descriptions.keys() {
             if !unique.contains(cat.as_str()) {
                 err(format!(
@@ -1021,6 +1035,20 @@ mod tests {
              url = \"https://example.com/feed\"\n{extra}\n"
         ));
         fs::write(&path, text).unwrap();
+    }
+
+    #[test]
+    fn extra_quota_needs_a_routable_category() {
+        let tmp = temp_repo();
+        let area = tmp.path().join("config/areas/nba/area.toml");
+        edit(
+            &area,
+            "extra_daily_quota = { previews = 5 }",
+            "extra_daily_quota = { ghost = 2 }",
+        );
+        assert!(load_err(tmp.path()).contains("extra_daily_quota"));
+        edit(&area, "ghost = 2", "previews = 0");
+        assert!(load_err(tmp.path()).contains("must be > 0"));
     }
 
     #[test]

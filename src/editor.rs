@@ -428,14 +428,23 @@ pub async fn run(
 
     // Daily selection: best waiting stories up to the cap (local calendar day).
     let day_start = ZonedDateTime::now().start_of_day()?.timestamp();
-    let used = db.approved_since(area.id(), day_start)?;
+    let quotas = &general.extra_daily_quota;
+    let today = db.approved_after(area.id(), day_start)?;
+    // Categories with their own quota (ADR 030) never use the general slots, and vice versa.
+    let used = today
+        .iter()
+        .filter(|j| !quotas.contains_key(&j.category))
+        .count();
     let slots = general.max_stories_per_day.saturating_sub(used);
     let not_before = now - SignedDuration::from_hours(i64::from(general.max_age_hours));
-    let waiting = db.waiting_candidates(area.id(), not_before)?;
+    let (extra, waiting): (Vec<Judged>, Vec<Judged>) = db
+        .waiting_candidates(area.id(), not_before)?
+        .into_iter()
+        .partition(|j| quotas.contains_key(&j.category));
     println!(
         "\nSelection: {used}/{} approved today, {} waiting.",
         general.max_stories_per_day,
-        waiting.len()
+        waiting.len() + extra.len()
     );
     // Duplicate guard (ADR 029): needs the KB; without it every candidate is distinct.
     let tagger = if cfg.root.join("kb").join(area.id()).is_dir() {
@@ -454,7 +463,22 @@ pub async fn run(
         })
     };
     let recent = db.approved_after(area.id(), now - SignedDuration::from_hours(48))?;
-    let (chosen, dups) = choose(waiting, &recent, slots, &entities);
+    let (mut chosen, mut dups) = choose(waiting, &recent, slots, &entities);
+    for (cat, cap) in quotas {
+        let used = today.iter().filter(|j| &j.category == cat).count();
+        let candidates: Vec<Judged> = extra
+            .iter()
+            .filter(|j| &j.category == cat)
+            .cloned()
+            .collect();
+        println!(
+            "  quota '{cat}': {used}/{cap} approved today, {} waiting.",
+            candidates.len()
+        );
+        let (c, d) = choose(candidates, &recent, cap.saturating_sub(used), &entities);
+        chosen.extend(c);
+        dups.extend(d);
+    }
     for (j, of) in dups {
         db.set_state(
             j.id,

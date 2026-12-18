@@ -23,11 +23,14 @@ The daily digest should carry three formats: news, game recaps and game previews
 - Caveat to review: `site.api.espn.com` is an undocumented API with no published terms and no readable
   `robots.txt` (403, treated as "no restrictions" by `Http`). Use is read-only, 2 requests per fetch, with our
   identified User-Agent; deactivate the source (`active = false`) if ESPN objects.
+- Quota: `[general] extra_daily_quota = { previews = 5 }` gives a category its own daily cap **on top of**
+  `max_stories_per_day` (5 stories + 5 previews); those categories never use the general slots. The editor's daily
+  selection counts today's approvals per category and runs the duplicate guard (ADR 029) in each pool.
 - No code change for dates: `facts.rs` already accepts an `event_date` up to 48 h after publication.
 
 ## Consequences
-- Preview volume depends on what the feeds publish; the daily cap (`max_stories_per_day`) is still shared by all
-  formats, with no per-format quota yet.
+- Preview volume depends on what the feeds publish; the general cap (`max_stories_per_day`) is shared by all other
+  formats, (only previews have their own quota).
 - Editor and writer quality for previews is unmeasured: add labelled cases to `tests/eval/nba/editor.toml` and run
   `evaluate --labelled` (needs Ollama) before trusting it.
 - ADRs of the `semantic-dedup` and `box-scores` branches become 031 and 032.
