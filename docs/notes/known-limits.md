@@ -33,3 +33,11 @@ blocks the daily timer; all three are small, separate follow-ups rather than cle
   can false-positive on proper nouns and league names.
 - **Fix sketch:** deterministic check comparing the draft title with `factual_headline` when the output language
   differs (stop-word fraction), behind an off switch; measure on `verifier_headlines.toml` and live drafts first.
+
+## 4. A bare surname alias matches inside another person's name (added 2026-12-18)
+- **Seen:** story 433 (Brunson, AP award) mentions «Michael Jordan»; the KB tagger matched the alias «Jordan» of
+  **DeAndre Jordan** and the sheet got K facts k17/k18 (Pelicans roster). See `morning-runs-review.md`.
+- **Impact:** noise in K facts; a writer could state a wrong team for a person who is not in the story.
+- **Fix sketch:** in the Aho-Corasick tagger, drop a surname-only match when it is directly preceded by a
+  capitalised word that is not part of a known alias of the same card (i.e. it is someone else's full name), or
+  mark surname-only aliases as `ambiguous` unless the card is the only one sharing that surname.

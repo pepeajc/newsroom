@@ -40,6 +40,7 @@ template for the next one.
 | [024](decisions/024-writer-length-ranges.md) | Writer length ranges calibrated to lean fact sheets |
 | [025](decisions/025-tennis-area.md) | Second area: tennis (ATP/WTA), prepared inactive |
 | [026](decisions/026-private-kb-mirror.md) | Private GitHub mirror of the local-only KB |
+| [027](decisions/027-manual-approval.md) | Manual approval of drafts from the dashboard (`approved_manual`) |
 | [000](decisions/000-template.md) | Template for the next ADR |
 
 ## Notes
@@ -62,6 +63,7 @@ plans of finished phases (kept for history).
 | [history.md](notes/history.md) | Done log of phases 0–8 (moved out of STATUS) |
 | [kb-maintenance.md](notes/kb-maintenance.md) | KB backup, proposal review and roster-check cadence |
 | [known-limits.md](notes/known-limits.md) | Triage of the open known limits (story merge, title-case nickname, headline language) |
+| [morning-runs-review.md](notes/morning-runs-review.md) | Runs 2026-12-16/18: needs_review triage, verifier false alarms, candidate fixes |
 | [new-area.md](notes/new-area.md) | How to add an area from `_template/` |
 | [ollama.md](notes/ollama.md) | Ollama install, GPU detection, model handling |
 | [phase5-plan.md](notes/phase5-plan.md) | Phase 5 (KB) step-by-step plan — CLOSED |

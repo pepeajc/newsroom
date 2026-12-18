@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-17_
+_Last updated: 2026-12-18_
 
 ## Current phase
 **Phases 0–8: DONE** (the per-phase log moved to `docs/notes/history.md`). Phase 8's two optional items are
@@ -11,6 +11,12 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Review of the morning runs 2026-12-16/17/18 (2026-12-18, `docs/notes/morning-runs-review.md`): all stages ok;
+  of the 6 recent `needs_review`, 3 are the length gate (recap 84/88/110 words, two with 12–18 facts → the writer,
+  not the sheet), 1 a real quote error (367, «todos» dropped), and the A flag on 333 plus the B flags on 367/433 are
+  false alarms (headline quote; multi-fact sentences). New known limit 4: surname alias matching inside another
+  name (DeAndre vs Michael Jordan). ADR 027 records manual approval and its gaps; `dashboard-improvements.md`
+  translated to English; `check.sh` green again (clippy from 7a87c4d + docs index).
 - Dashboard manual approval (2026-12-17): drafts `needs_review` can now be approved or edited directly from the dashboard. New POST endpoint `/api/drafts/<story_id>/<writer_id>/approve` accepts both `verified` and `needs_review` drafts, copies them to `ready/`, and marks them as `approved_manual` in the DB. New POST endpoint `/api/drafts/<story_id>/<writer_id>/save` saves edited draft content to disk. Frontend shows a new "Approved" tab with all manually approved drafts (blue badge, banner indicating they will be published). UI refreshes automatically after approval. The publish stage (`output.rs`) now recognizes `approved_manual` as a valid publishable state alongside `verified`. Added `serde::Serialize` derive to `Published` struct to enable JSON serialization in API responses. Added "Publish now" button to manually trigger publish step and generate `INDEX.md` for approved drafts without waiting for the next run. 149 tests green.
 - Dashboard Phase D (2026-12-16): kanban view showing all stories grouped by their current stage (new, fetched, evaluated, approved, fact_sheet, written). New endpoint `GET /api/kanban/<area>` returns stories with their complete information (articles count, evaluation, fact sheet presence, drafts). Frontend shows 6 columns with cards for each story, displaying article count, current stage badge, evaluation score, and draft count. Toggle button to switch between kanban and approval views. 149 tests green.
 - Dashboard Phase B (2026-12-16): multimedia extraction and display. Extractor (`fetcher/extract.rs`) now captures `og:image` as main thumbnail, YouTube videos (from embeds and links), and X/Twitter posts (from links, normalized to `x.com`). New DB column `media` (JSON) in `articles` stores extracted items. Writer includes media in draft front matter. Dashboard renders images inline, YouTube as embeds, and tweets as links. CSP updated to allow `img-src https:` and `frame-src https://www.youtube.com`. 6 new tests for multimedia extraction, 149 tests green.
@@ -53,12 +59,15 @@ found no DNS and stored 0 articles.
   phases 0–8 log in `docs/notes/history.md`.
 
 ## Next step
-1. **Watch 2–3 mornings** with the new binary (rebuild with `cargo build --release` after code changes) before changing
-   more. 301 was fixed by the range calibration and re-verified `verified` (ADR 024). The ensemble idea (ADR 005)
-   and a better verifier prompt (cloud note: bigger models were *less* strict) come after.
+1. **Observation window closed** (3 mornings, `docs/notes/morning-runs-review.md`). Pick from its candidate fixes:
+   A accepts quotes found in the sheet headline (t1); B multi-fact false alarms (code rule or verifier prompt);
+   recap writers too short with enough facts; deterministic quote repair. Also close the ADR 027 gaps (keep the
+   original report on manual approval; re-verify or mark edited drafts). Rebuild with `cargo build --release` after
+   code changes (the timer runs `target/release/newsroom`).
 2. Cloud for `facts` (ADR 020 / `docs/notes/cloud.md`), only if the ADR 005 fact-sheet caps hurt in real use.
 3. Optional Phase 8 items: both implemented in worktrees not merged/deployed yet (semantic dedup `semantic-dedup`
-   branch, ADR 027; box scores `box-scores` branch, ADR 027 on that branch, renumber to 028 when merging). Phase 9
+   branch, ADR 027 on that branch → renumber to **028**; box scores `box-scores` branch, ADR 027 there → renumber to
+   **029**; main took 027 for manual approval). Phase 9
    (`tennis`) is scaffolded and inactive; next for it is the source review/activation (`docs/notes/sources-tennis.md`)
    and an initial KB import.
 4. Known limits: stories already created are never merged with each other (ADR 013); title-case headlines skip the new
@@ -73,7 +82,7 @@ found no DNS and stored 0 articles.
 3. Off-machine KB backup copy — **done 2026-12-15** (private GitHub repo `pepeajc/newsroom-kb`, ADR 026).
 4. Optional Phase 8 items in a branch/worktree (box scores as S source, semantic dedup) — **both implemented
    2026-12-15** in worktrees; not deployed until the morning runs are observed (merge order: `semantic-dedup`, then
-   `box-scores` and renumber its ADR to 028).
+   `box-scores`; their ADRs become 028 and 029).
 5. Minor cleanup — **done 2026-12-16** (backup rotation test, dashboard backup-timer status, known limits note).
 Do not touch the verifier prompt or the ensemble (ADR 005) until 2–3 mornings of runs have been observed.
 

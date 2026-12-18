@@ -1,98 +1,105 @@
-# Mejoras del panel HTML (dashboard)
+# Dashboard (HTML panel) improvements
 
-_Last updated: 2026-12-16_
+_Last updated: 2026-12-16 · translated to English 2026-12-18_
 
-## Análisis del estado actual
+> Status: phases A–D below are **implemented** (2026-12-16); see `dashboard-phase-a.md` … `dashboard-phase-d.md`,
+> and ADR 027 for manual approval. This note keeps the original analysis and plan.
 
-### Qué muestra el dashboard hoy
+## Analysis of the current state
 
-El panel (`src/web/index.html` servido por `src/serve.rs`) tiene tres bloques:
+### What the dashboard shows today
 
-1. **Resumen** — estado del timer systemd, schedule, próxima ejecución, última corrida, backup KB, backend LLM.
-2. **Controles** — botones para instalar/activar/desactivar el timer, ejecutar ahora, detener.
-3. **Por área** — las 7 etapas del pipeline con los modelos que usan cada una; contadores de artículos por estado (`new`, `evaluated`, `approved`, `written`, …); contadores de drafts por verificación; y una lista de días con los archivos "ready" (solo título y nombre de archivo).
+The panel (`src/web/index.html` served by `src/serve.rs`) has three blocks:
 
-### Qué NO muestra
+1. **Summary** — systemd timer state, schedule, next run, last run, KB backup, LLM backend.
+2. **Controls** — buttons to install/enable/disable the timer, run now, stop.
+3. **Per area** — the 7 pipeline stages with the models each one uses; article counts per state (`new`,
+   `evaluated`, `approved`, `written`, …); draft counts per verification state; and a list of days with their
+   `ready` files (title and file name only).
 
-| Gap | Impacto |
+### What it does NOT show
+
+| Gap | Impact |
 |---|---|
-| Progreso en tiempo real del pipeline en ejecución | No se sabe en qué etapa está ni cuánto lleva |
-| Contenido de los drafts | No se puede aprobar/rechazar desde el panel; hay que abrir los .md a mano |
-| Reportes de verificación | No hay visibilidad de qué falló ni qué pasó |
-| Fact sheets | No se ven los hechos que se usaron para escribir |
-| URLs de fuentes originales | Solo están en el front matter del .md |
-| Multimedia (imágenes, vídeos, posts) | El extractor descarta todo lo que no es texto |
-| Historial de corridas anteriores | Solo el log de las últimas 40 líneas |
+| Live progress of a running pipeline | No way to know which stage it is in or how long it has been running |
+| Draft content | Cannot approve/reject from the panel; the `.md` files must be opened by hand |
+| Verification reports | No visibility into what failed or why |
+| Fact sheets | The facts used to write are not visible |
+| Original source URLs | Only in the `.md` front matter |
+| Multimedia (images, videos, posts) | The extractor discards everything that is not text |
+| History of previous runs | Only the last 40 log lines |
 
 ---
 
-## Mejoras propuestas
+## Proposed improvements
 
-### Prioridad 1 — Flujo de trabajo visible y aprobación
+### Priority 1 — Visible workflow and approval
 
-#### 1A. Vista de pipeline en ejecución
+#### 1A. Running pipeline view
 
-**Qué:** Cuando hay una corrida activa, mostrar un panel temporal con:
-- Etapa actual resaltada (las completadas en verde, la actual con spinner, las pendientes en gris).
-- Contador de items procesados/pendientes por etapa (ej: "fetch: 42/59", "evaluate: 12/42").
-- Tiempo transcurrido y estimado.
-- Mini-log en vivo de las últimas 10 líneas del stage actual.
+**What:** while a run is active, show a temporary panel with:
+- Current stage highlighted (completed in green, current with a spinner, pending in grey).
+- Items processed/pending per stage (e.g. "fetch: 42/59", "evaluate: 12/42").
+- Elapsed and estimated time.
+- Live mini-log with the last 10 lines of the current stage.
 
-**Cómo:**
-- El endpoint `/api/status` ya devuelve el estado del servicio; ampliar con `pipeline_progress` si el servicio está `active`.
-- `pipeline.rs` ya lleva `StageResult`; exponer progreso vía un archivo temporal `data/pipeline-progress.json` que el serve lee.
-- El HTML hace polling cada 5s durante una corrida.
+**How:**
+- `/api/status` already returns the service state; extend it with `pipeline_progress` when the service is `active`.
+- `pipeline.rs` already tracks `StageResult`; expose progress through a temporary file
+  `data/pipeline-progress.json` that `serve` reads.
+- The page polls every 5 s during a run.
 
-**Esfuerzo:** Mediano. Requiere que `pipeline.rs` escriba progreso incremental.
+**Effort:** medium. Needs incremental progress writes from `pipeline.rs`.
 
-#### 1B. Panel de aprobación de drafts
+#### 1B. Draft approval panel
 
-**Qué:** Una sección con los drafts pendientes de revisar (`needs_review` y `verified` sin publicar), mostrados como tarjetas con:
-- Título, writer, estado de verificación (badge verde/amarillo).
-- El contenido del draft renderizado (Markdown → HTML).
-- La fact sheet como lista de hechos con su evidencia.
-- URLs de las fuentes originales (clicables).
-- El reporte de verificación (colapsable).
-- Botones: **"Aprobar"** (mueve a `ready/`), **"Rechazar"**, **"Reescribir"** (dispara verify --story de nuevo).
+**What:** a section with the drafts to review (`needs_review` and unpublished `verified`), shown as cards with:
+- Title, writer, verification state (green/yellow badge).
+- The draft content rendered (Markdown → HTML).
+- The fact sheet as a list of facts with their evidence.
+- Original source URLs (clickable).
+- The verification report (collapsible).
+- Buttons: **Approve** (moves to `ready/`), **Reject**, **Rewrite** (runs `verify --story` again).
 
-**Cómo:**
-- Nuevo endpoint: `GET /api/drafts?area=nba&status=verified|needs_review|pending`.
-- Nuevo endpoint: `POST /api/drafts/<id>/approve` (copia a ready/).
-- El serve lee los .md de `output/<area>/` y los reportes `.report.md`.
-- Renderizar Markdown en el cliente (librería ligera embebida, sin CDN por CSP).
+**How:**
+- New endpoint: `GET /api/drafts?area=<id>&status=verified|needs_review|pending`.
+- New endpoint: `POST /api/drafts/<id>/approve` (copies to `ready/`).
+- `serve` reads the `.md` files under `output/<area>/` and the `.report.md` reports.
+- Render Markdown in the client (small embedded renderer, no CDN because of the CSP).
 
-**Esfuerzo:** Alto. Es la pieza más grande. Pero es la que da más valor al usuario.
+**Effort:** high. The largest piece, but the one with the most value for the user.
 
-#### 1C. Historial de corridas
+#### 1C. Run history
 
-**Qué:** Una tabla con las últimas N corridas (fecha, duración, artículos/drafts/ready por área, errores).
+**What:** a table with the last N runs (date, duration, articles/drafts/ready per area, errors).
 
-**Cómo:** Parsear `journalctl --user -u newsroom.service` o guardar un `data/runs.jsonl` al terminar cada `run`.
+**How:** parse `journalctl --user -u newsroom.service`, or write `data/runs.jsonl` at the end of every `run`.
 
 ---
 
-### Prioridad 2 — Multimedia en los drafts
+### Priority 2 — Multimedia in drafts
 
-Esto requiere cambios en el extractor y en cómo se almacenan/presentan los drafts.
+Needs changes in the extractor and in how drafts are stored and shown.
 
-#### 2A. Extracción de multimedia durante el fetch del body
+#### 2A. Multimedia extraction during the body fetch
 
-**Qué:** Cuando `fetch_body()` descarga un artículo, extraer además del texto:
-- **Imágenes:** URLs de `<img>` con `alt` text, `og:image`, `twitter:image`. No descargar.
-- **Vídeos de YouTube:** iframes de `youtube.com/embed/...` o enlaces a `youtube.com/watch?v=...`.
-- **Posts de X/Twitter:** `blockquote.twitter-tweet` o enlaces a `x.com/*/status/*` (con `data-tweet-id` para embeds).
-- **Otros embeds:** Instagram, TikTok (ya se descartan; considerar capturar la URL al menos).
+**What:** when `fetch_body()` downloads an article, extract besides the text:
+- **Images:** `<img>` URLs with `alt` text, `og:image`, `twitter:image`. Not downloaded.
+- **YouTube videos:** `youtube.com/embed/...` iframes or `youtube.com/watch?v=...` links.
+- **X/Twitter posts:** `blockquote.twitter-tweet` or `x.com/*/status/*` links (with `data-tweet-id` for embeds).
+- **Other embeds:** Instagram, TikTok (already discarded; consider at least keeping the URL).
 
-**Cómo:**
-- Nueva struct `MediaItem { kind, url, caption, thumbnail_url? }` en `fetcher/extract.rs`.
-- `Extracted` pasa a tener `pub media: Vec<MediaItem>`.
-- Las imágenes relevantes son las que NO están dentro de los elementos `STRIP` (evitar ads, nav, etc.).
-- Los vídeos YouTube se detectan por patrón de URL en `<a href>` e iframes.
-- Los tweets se detectan por `blockquote.twitter-tweet` (ahora se descartan: cambiar a "capturar URL y descartar el contenido").
+**How:**
+- New struct `MediaItem { kind, url, caption, thumbnail_url? }` in `fetcher/extract.rs`.
+- `Extracted` gets `pub media: Vec<MediaItem>`.
+- Relevant images are those NOT inside the `STRIP` elements (avoid ads, nav, etc.).
+- YouTube videos are detected by URL pattern in `<a href>` and iframes.
+- Tweets are detected by `blockquote.twitter-tweet` (currently discarded: change to "keep the URL, drop the
+  content").
 
-#### 2B. Almacenamiento de multimedia en la DB
+#### 2B. Storing multimedia in the DB
 
-**Qué:** Nueva tabla `article_media`:
+**What:** new table `article_media`:
 ```sql
 CREATE TABLE article_media (
   id INTEGER PRIMARY KEY,
@@ -105,129 +112,135 @@ CREATE TABLE article_media (
 );
 ```
 
-Alternativa más simple: guardar como JSON en una columna `media` de `articles`.
+Simpler alternative (the one implemented): store it as JSON in a `media` column of `articles`.
 
-#### 2C. Multimedia en el front matter de los drafts
+#### 2C. Multimedia in the draft front matter
 
-**Qué:** El writer añade al front matter:
+**What:** the writer adds to the front matter:
 ```yaml
 media:
   - kind: image
     url: "https://..."
-    caption: "Tatum celebra la victoria en la NBA Cup"
+    caption: "Tatum celebrates the NBA Cup win"
   - kind: youtube
     url: "https://www.youtube.com/watch?v=..."
   - kind: tweet
     url: "https://x.com/ESPNNBA/status/..."
 ```
 
-**Cómo:** La fact sheet ya viaja al writer; pasar también `media`. El writer (prompt) incluye las URLs en el front matter. O mejor: hacerlo determinístico en `writer.rs` (inyectar el front matter de media después de la generación LLM).
+**How:** the fact sheet already reaches the writer; pass `media` too. Either the writer prompt includes the URLs in
+the front matter or, better, `writer.rs` injects the media front matter deterministically after the LLM call.
 
-#### 2D. Renderizado de multimedia en el dashboard
+#### 2D. Rendering multimedia in the dashboard
 
-**Qué:** En el panel de aprobación (1B), cada draft muestra:
-- Imágenes como `<img>` con lazy loading.
-- YouTube como iframe embed.
-- Tweets como blockquote embebido (o screenshot via API de X, pero eso es externo).
-- Enlace a la fuente original siempre visible.
-
----
-
-### Prioridad 3 — Proceso abierto de trabajo
-
-#### 3A. Vista de "storia" (no solo artículo)
-
-**Qué:** El dashboard agrupa por story (no por artículo individual):
-- Cada story muestra: título de referencia, artículos asociados (source + title + URL), stage actual, evaluación del editor, fact sheet, drafts, verificación.
-- Se puede hacer clic para expandir cada historia y ver todo su recorrido.
-
-**Cómo:**
-- La DB ya tiene `stories` + `articles` (FK) + `evaluations` + `fact_sheets` + `drafts`.
-- Nuevo endpoint: `GET /api/stories?area=nba&stage=all|pending|approved|written|verified`.
-- Vista en el HTML tipo kanban o timeline.
-
-#### 3B. Timeline visual del pipeline
-
-**Qué:** Un diagrama de flujo interactivo donde cada historia se mueve de etapa en etapa. Las etapas se muestran como columnas (kanban) o como nodos conectados.
+**What:** in the approval panel (1B), each draft shows:
+- Images as `<img>` with lazy loading.
+- YouTube as an iframe embed.
+- Tweets as an embedded blockquote (or a screenshot through the X API, but that is external).
+- A link to the original source, always visible.
 
 ---
 
-## Implementación sugerida (fases)
+### Priority 3 — Open view of the work in progress
 
-### Fase A — Valor rápido (1-2 días)
+#### 3A. Story view (not only articles)
 
-1. **Endpoint `/api/drafts`** que lista los drafts con su contenido.
-2. **Sección "Approval queue"** en el dashboard que renderiza los drafts como tarjetas con:
-   - Título, writer, badge de verificación.
-   - Cuerpo del draft (Markdown → HTML básico).
-   - URLs de fuentes (desde el front matter).
-   - Reporte de verificación colapsable.
-   - Fact sheet como lista.
-3. **Botón "Approve"** que mueve el draft a `ready/`.
+**What:** the dashboard groups by story, not by individual article:
+- Each story shows: reference title, its articles (source + title + URL), current stage, editor evaluation, fact
+  sheet, drafts, verification.
+- Clicking a story expands it to show its whole path.
 
-No requiere tocar el extractor ni la DB. Solo sirve los archivos de `output/` que ya existen.
+**How:**
+- The DB already has `stories` + `articles` (FK) + `evaluations` + `fact_sheets` + `drafts`.
+- New endpoint: `GET /api/stories?area=<id>&stage=all|pending|approved|written|verified`.
+- Kanban or timeline view in the HTML.
 
-### Fase B — Multimedia (2-3 días)
+#### 3B. Visual pipeline timeline
 
-1. Modificar `fetcher/extract.rs` para extraer imágenes, vídeos y tweets.
-2. Nueva columna `media` en `articles` (JSON) o tabla `article_media`.
-3. Pasar `media` al writer para que lo incluya en el front matter (o inyección determinística).
-4. Renderizar multimedia en el panel de aprobación.
-
-### Fase C — Pipeline en vivo (1 día)
-
-1. `pipeline.rs` escribe `data/pipeline-progress.json` en cada stage.
-2. El dashboard lo muestra como barra de progreso por etapa.
-
-### Fase D — Vista por story (2-3 días)
-
-1. Endpoint `/api/stories` con datos completos de cada historia.
-2. Vista kanban o timeline en el HTML.
+**What:** an interactive flow diagram where each story moves from stage to stage, shown as columns (kanban) or as
+connected nodes.
 
 ---
 
-## Consideraciones técnicas
+## Suggested implementation (phases)
+
+### Phase A — Quick value (1–2 days)
+
+1. `/api/drafts` endpoint listing drafts with their content.
+2. "Approval queue" section rendering drafts as cards with: title, writer, verification badge; draft body
+   (basic Markdown → HTML); source URLs (from the front matter); collapsible verification report; fact sheet as a
+   list.
+3. "Approve" button that moves the draft to `ready/`.
+
+No extractor or DB changes: it only serves the files already in `output/`.
+
+### Phase B — Multimedia (2–3 days)
+
+1. Change `fetcher/extract.rs` to extract images, videos and tweets.
+2. New `media` column in `articles` (JSON) or an `article_media` table.
+3. Pass `media` to the writer for the front matter (or inject it deterministically).
+4. Render multimedia in the approval panel.
+
+### Phase C — Live pipeline (1 day)
+
+1. `pipeline.rs` writes `data/pipeline-progress.json` at every stage.
+2. The dashboard shows it as a per-stage progress bar.
+
+### Phase D — Story view (2–3 days)
+
+1. `/api/stories` endpoint with the full data of each story.
+2. Kanban or timeline view in the HTML.
+
+---
+
+## Technical considerations
 
 ### CSP (Content Security Policy)
 
-El CSP actual es `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'`. Para renderizar imágenes externas, iframes de YouTube o embeds de X, hay que ampliar:
-- `img-src https: data:` (imágenes de fuentes externas).
+The current CSP is `default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'`.
+Rendering external images, YouTube iframes or X embeds needs:
+- `img-src https: data:` (images from external sources).
 - `frame-src https://www.youtube.com https://platform.twitter.com` (embeds).
-- NO cambiar `script-src` (los embeds de tweet de X necesitan scripts → usar un `<blockquote>` estático con link, o un screenshot).
+- Do NOT change `script-src` (X tweet embeds need scripts → use a static `<blockquote>` with a link, or a
+  screenshot).
 
 ### Markdown rendering
 
-Sin CDN (por CSP). Opciones:
-- Markdown a HTML en Rust (serve.rs) antes de enviarlo (crate `pulldown-cmark`, ya disponible como transitive dep de `scraper`? No, independiente). Añadir `pulldown-cmark` como dep.
-- O un renderer mínimo en JS inline (~100 líneas para los casos que usamos: #, ##, **, _, -, >, links).
+No CDN (CSP). Options:
+- Markdown → HTML in Rust (`serve.rs`) before sending it, adding `pulldown-cmark` as a dependency (it is not a
+  transitive dependency of `scraper`).
+- Or a minimal inline JS renderer (~100 lines for the cases we use: `#`, `##`, `**`, `_`, `-`, `>`, links).
 
-### Peso del extractor
+### Extractor cost
 
-Añadir extracción de multimedia al extractor no debe ralentizar el fetch. Las imágenes y vídeos se detectan en el HTML ya descargado (sin requests adicionales). Solo se guardan URLs.
+Multimedia extraction must not slow the fetch down. Images and videos are found in the HTML already downloaded (no
+extra requests); only URLs are stored.
 
-### Posts de X (Twitter)
+### X (Twitter) posts
 
-- La API de X requiere autenticación → descartada.
-- Alternativa: extraer la URL del tweet y mostrar un enlace. El usuario puede hacer clic y verlo.
-- Si el tweet tiene imagen/vídeo y está embebido en el artículo, a veces hay una `<meta property="og:image">` con el thumbnail.
-- Para el embed completo necesitaríamos el oEmbed API de X (`publish.twitter.com/oembed?url=...`) que no requiere auth pero sí una request extra.
+- The X API needs authentication → discarded.
+- Alternative: keep the tweet URL and show a link the user can click.
+- If the tweet has an image/video and is embedded in the article, there is sometimes a
+  `<meta property="og:image">` with the thumbnail.
+- A full embed would need X's oEmbed API (`publish.twitter.com/oembed?url=...`): no auth, but one extra request.
 
-### Videos de YouTube
+### YouTube videos
 
-- Detectar iframes `youtube.com/embed/<ID>` → extraer el video ID.
-- En el dashboard, renderizar como iframe embed (necesita `frame-src` en CSP).
-- Alternativa ligera: thumbnail + link (sin iframe, sin ampliar CSP).
+- Detect `youtube.com/embed/<ID>` iframes → extract the video id.
+- In the dashboard, render as an iframe embed (needs `frame-src` in the CSP).
+- Light alternative: thumbnail + link (no iframe, no CSP change).
 
 ---
 
-## Resumen de prioridades
+## Priority summary
 
-| # | Mejora | Valor | Esfuerzo | Depende de |
+| # | Improvement | Value | Effort | Depends on |
 |---|---|---|---|---|
-| 1B | Panel de aprobación con contenido | **Alto** | Alto | Nada |
-| 3A | Vista por story (kanban) | **Alto** | Medio | Nada |
-| 1A | Pipeline en ejecución con progreso | Medio | Medio | pipeline.rs |
-| 2A-D | Multimedia (imágenes, vídeos, tweets) | **Alto** | Alto | Extractor + DB + writer |
-| 1C | Historial de corridas | Medio | Bajo | journalctl o runs.jsonl |
+| 1B | Approval panel with content | **High** | High | Nothing |
+| 3A | Story view (kanban) | **High** | Medium | Nothing |
+| 1A | Running pipeline with progress | Medium | Medium | `pipeline.rs` |
+| 2A–D | Multimedia (images, videos, tweets) | **High** | High | Extractor + DB + writer |
+| 1C | Run history | Medium | Low | journalctl or `runs.jsonl` |
 
-**Recomendación:** empezar por 1B (panel de aprobación) + 1C (historial), porque da valor inmediato sin tocar el pipeline. Luego multimedia (2A-D) y pipeline en vivo (1A).
+**Recommendation:** start with 1B (approval panel) + 1C (history), which give immediate value without touching the
+pipeline. Then multimedia (2A–D) and the live pipeline (1A).
