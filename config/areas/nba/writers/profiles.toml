@@ -40,3 +40,13 @@ persona = "prompts/explainer.md"
 skills = ["@common/seo_blog_structure.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
 word_range = [200, 450]
 section = "Para entender"                  # digest section (ADR 028)
+
+[[writers]]
+id = "preview"
+name = "Game preview writer"
+model = "gemma4-26b-a4b:q4km"
+temperature = 0.4
+persona = "prompts/preview.md"
+skills = ["skills/game_preview.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
+word_range = [120, 450]
+section = "Previas"                  # digest section (ADR 028)

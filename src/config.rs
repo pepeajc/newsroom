@@ -841,7 +841,7 @@ mod tests {
         let cfg = Config::load(&repo_root()).expect("repo config must be valid");
         let nba = cfg.area("nba").unwrap();
         assert!(nba.settings.active);
-        assert_eq!(nba.writers.len(), 4);
+        assert_eq!(nba.writers.len(), 5);
     }
 
     #[test]

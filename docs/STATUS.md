@@ -15,6 +15,7 @@ found no DNS and stored 0 articles.
   approved → rejected → verifying), collapsed cards, approve only for `needs_review`, `rejected` state with
   restore, edition strip, YouTube as thumbnail link, editor no longer wiped by the 10 s refresh, Markdown escaped.
   Next from the dashboard plan: NBA previews.
+- Game previews (2026-12-18, ADR 030): category `previews` + writer `preview` (section "Previas"), RSS only (NBA.com blocks bots, so no calendar). Untested with the live models: add eval cases and run `evaluate --labelled`.
 - JSON export for another app (2026-12-18, ADR 028 amendment): `newsroom export` / `GET /api/export/<area>` / "Download JSON"; image mandatory (others skipped and listed), tweet/YouTube reported in `coverage`, never invented.
 - Duplicate guard + late items (2026-12-18, ADR 029 and ADR 028 amendment): the daily selection skips a second
   report of the same single-subject event (the Kawhi pair 518/530; `semantic-dedup` measured 0.74 < 0.80, would not
@@ -84,8 +85,8 @@ found no DNS and stored 0 articles.
    `target/release/newsroom`).
 2. Cloud for `facts` (ADR 020 / `docs/notes/cloud.md`), only if the ADR 005 fact-sheet caps hurt in real use.
 3. Optional Phase 8 items: both implemented in worktrees not merged/deployed yet (semantic dedup `semantic-dedup`
-   branch, ADR 027 on that branch → renumber to **030**; box scores `box-scores` branch, ADR 027 there → renumber to
-   **031**; main took 027 for manual approval, 028 for the digest and 029 for the duplicate guard). Phase 9
+   branch, ADR 027 on that branch → renumber to **031**; box scores `box-scores` branch, ADR 027 there → renumber to
+   **032**; main took 027 for manual approval, 028 for the digest and 029 for the duplicate guard). Phase 9
    (`tennis`) is scaffolded and inactive; next for it is the source review/activation (`docs/notes/sources-tennis.md`)
    and an initial KB import.
 4. Known limits: stories already created are never merged with each other (ADR 013); title-case headlines skip the new
@@ -100,7 +101,7 @@ found no DNS and stored 0 articles.
 3. Off-machine KB backup copy — **done 2026-12-15** (private GitHub repo `pepeajc/newsroom-kb`, ADR 026).
 4. Optional Phase 8 items in a branch/worktree (box scores as S source, semantic dedup) — **both implemented
    2026-12-15** in worktrees; not deployed until the morning runs are observed (merge order: `semantic-dedup`, then
-   `box-scores`; their ADRs become 030 and 031).
+   `box-scores`; their ADRs become 031 and 032).
 5. Minor cleanup — **done 2026-12-16** (backup rotation test, dashboard backup-timer status, known limits note).
 Do not touch the verifier prompt or the ensemble (ADR 005) until 2–3 mornings of runs have been observed.
 
