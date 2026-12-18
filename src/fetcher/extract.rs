@@ -247,8 +247,7 @@ fn auto(doc: &Html) -> String {
 
 // ---------------------------------------------------------------- multimedia
 
-static OG_IMAGE_SEL: LazyLock<Selector> =
-    LazyLock::new(|| sel(r#"meta[property="og:image"]"#));
+static OG_IMAGE_SEL: LazyLock<Selector> = LazyLock::new(|| sel(r#"meta[property="og:image"]"#));
 static TWITTER_IMAGE_SEL: LazyLock<Selector> =
     LazyLock::new(|| sel(r#"meta[name="twitter:image"]"#));
 static LINK_SEL: LazyLock<Selector> = LazyLock::new(|| sel("a[href]"));
@@ -296,14 +295,14 @@ fn extract_media(doc: &Html) -> Vec<MediaItem> {
     for el in doc.select(&IFRAME_SEL) {
         if let Some(src) = el.value().attr("src")
             && let Some(video_id) = youtube_video_id(src)
-                && seen.insert(format!("yt:{video_id}"))
-            {
-                items.push(MediaItem {
-                    kind: MediaKind::YouTube,
-                    url: format!("https://www.youtube.com/watch?v={video_id}"),
-                    caption: None,
-                });
-            }
+            && seen.insert(format!("yt:{video_id}"))
+        {
+            items.push(MediaItem {
+                kind: MediaKind::YouTube,
+                url: format!("https://www.youtube.com/watch?v={video_id}"),
+                caption: None,
+            });
+        }
     }
 
     // 4. Links to YouTube and X/Twitter posts
@@ -338,8 +337,7 @@ fn extract_media(doc: &Html) -> Vec<MediaItem> {
 fn youtube_video_id(url: &str) -> Option<String> {
     // https://www.youtube.com/embed/<ID>
     if let Some(rest) = url.split("youtube.com/embed/").nth(1) {
-        let id = rest.split(['?', '/', '&', '"'])
-            .next()?;
+        let id = rest.split(['?', '/', '&', '"']).next()?;
         if !id.is_empty() {
             return Some(id.to_string());
         }
@@ -348,9 +346,10 @@ fn youtube_video_id(url: &str) -> Option<String> {
     if url.contains("youtube.com/watch") {
         for pair in url.split('?').nth(1)?.split('&') {
             if let Some(id) = pair.strip_prefix("v=")
-                && !id.is_empty() {
-                    return Some(id.to_string());
-                }
+                && !id.is_empty()
+            {
+                return Some(id.to_string());
+            }
         }
     }
     None
@@ -358,8 +357,7 @@ fn youtube_video_id(url: &str) -> Option<String> {
 
 /// Checks whether a URL points to a tweet/post on X or Twitter.
 fn is_tweet_url(url: &str) -> bool {
-    (url.contains("x.com/") || url.contains("twitter.com/"))
-        && url.contains("/status/")
+    (url.contains("x.com/") || url.contains("twitter.com/")) && url.contains("/status/")
 }
 
 /// Normalizes a tweet URL to the canonical `https://x.com/<user>/status/<id>` form.
@@ -372,10 +370,7 @@ fn normalize_tweet_url(url: &str) -> String {
     // Replace twitter.com with x.com
     let normalized = stripped.replace("twitter.com/", "x.com/");
     // Strip trailing query/fragment
-    let clean = normalized
-        .split(['?', '#'])
-        .next()
-        .unwrap_or(&normalized);
+    let clean = normalized.split(['?', '#']).next().unwrap_or(&normalized);
     format!("https://{clean}")
 }
 
@@ -513,11 +508,14 @@ mod tests {
     #[test]
     fn extracts_og_image_as_main_thumbnail() {
         let body_text = "This is article text. ".repeat(20);
-        let html = format!(r#"<html><head>
+        let html = format!(
+            r#"<html><head>
             <meta property="og:image" content="https://example.com/photo.jpg">
         </head><body>
             <p>{}</p>
-        </body></html>"#, body_text);
+        </body></html>"#,
+            body_text
+        );
         let ex = extract(&html, None).unwrap();
         assert_eq!(ex.media.len(), 1);
         assert_eq!(ex.media[0].kind, MediaKind::Image);
@@ -527,13 +525,20 @@ mod tests {
     #[test]
     fn extracts_youtube_embeds() {
         let body_text = "This is article text. ".repeat(20);
-        let html = format!(r#"<html><body>
+        let html = format!(
+            r#"<html><body>
             <p>{}</p>
             <iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe>
             <a href="https://www.youtube.com/watch?v=abc123XYZ">Another video</a>
-        </body></html>"#, body_text);
+        </body></html>"#,
+            body_text
+        );
         let ex = extract(&html, None).unwrap();
-        let yt: Vec<_> = ex.media.iter().filter(|m| m.kind == MediaKind::YouTube).collect();
+        let yt: Vec<_> = ex
+            .media
+            .iter()
+            .filter(|m| m.kind == MediaKind::YouTube)
+            .collect();
         assert_eq!(yt.len(), 2);
         assert!(yt[0].url.contains("dQw4w9WgXcQ"));
         assert!(yt[1].url.contains("abc123XYZ"));
@@ -542,13 +547,20 @@ mod tests {
     #[test]
     fn extracts_tweet_urls_from_links() {
         let body_text = "This is article text. ".repeat(20);
-        let html = format!(r#"<html><body>
+        let html = format!(
+            r#"<html><body>
             <p>{}</p>
             <a href="https://twitter.com/NBA/status/1234567890">Tweet 1</a>
             <a href="https://x.com/ESPNNBA/status/9876543210">Tweet 2</a>
-        </body></html>"#, body_text);
+        </body></html>"#,
+            body_text
+        );
         let ex = extract(&html, None).unwrap();
-        let tweets: Vec<_> = ex.media.iter().filter(|m| m.kind == MediaKind::Tweet).collect();
+        let tweets: Vec<_> = ex
+            .media
+            .iter()
+            .filter(|m| m.kind == MediaKind::Tweet)
+            .collect();
         assert_eq!(tweets.len(), 2);
         // Both normalized to x.com
         assert!(tweets[0].url.starts_with("https://x.com/"));
@@ -558,21 +570,37 @@ mod tests {
     #[test]
     fn deduplicates_youtube_videos() {
         let body_text = "This is article text. ".repeat(20);
-        let html = format!(r#"<html><body>
+        let html = format!(
+            r#"<html><body>
             <p>{}</p>
             <iframe src="https://www.youtube.com/embed/same_id"></iframe>
             <a href="https://www.youtube.com/watch?v=same_id">Same video</a>
-        </body></html>"#, body_text);
+        </body></html>"#,
+            body_text
+        );
         let ex = extract(&html, None).unwrap();
-        let yt: Vec<_> = ex.media.iter().filter(|m| m.kind == MediaKind::YouTube).collect();
+        let yt: Vec<_> = ex
+            .media
+            .iter()
+            .filter(|m| m.kind == MediaKind::YouTube)
+            .collect();
         assert_eq!(yt.len(), 1);
     }
 
     #[test]
     fn youtube_video_id_extraction() {
-        assert_eq!(youtube_video_id("https://www.youtube.com/embed/dQw4w9WgXcQ"), Some("dQw4w9WgXcQ".into()));
-        assert_eq!(youtube_video_id("https://www.youtube.com/watch?v=abc123"), Some("abc123".into()));
-        assert_eq!(youtube_video_id("https://www.youtube.com/watch?v=abc123&t=10"), Some("abc123".into()));
+        assert_eq!(
+            youtube_video_id("https://www.youtube.com/embed/dQw4w9WgXcQ"),
+            Some("dQw4w9WgXcQ".into())
+        );
+        assert_eq!(
+            youtube_video_id("https://www.youtube.com/watch?v=abc123"),
+            Some("abc123".into())
+        );
+        assert_eq!(
+            youtube_video_id("https://www.youtube.com/watch?v=abc123&t=10"),
+            Some("abc123".into())
+        );
         assert_eq!(youtube_video_id("https://example.com/not-youtube"), None);
     }
 

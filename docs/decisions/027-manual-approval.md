@@ -28,9 +28,22 @@ faithful texts (length gate, ADR 024), so a human override is needed.
 ## Consequences
 - The core rule (zero invention, AGENTS.md) is now enforced by code **or** by an explicit human decision; the
   state name makes every override auditable in `drafts.verification`.
-- Known gaps (2026-12-18), to fix before relying on it heavily:
+- Known gaps found on 2026-12-18 (closed the same day, see the amendment below):
   - Approving overwrites `drafts.report` with "Manually approved from dashboard", so the original A/B report
     (why it was `needs_review`) is lost from the DB; the `.report.md` file next to the draft still has it.
   - Saving an edited body does not change the verification state or re-run verification: an edited `verified`
     draft stays `verified` and is published unverified; `words` in the front matter is not recomputed.
   - The endpoints act on the first active area only (`first_active_area`, falls back to a hard-coded area id).
+
+## Amendment (2026-12-18): gaps closed
+- **Report kept:** approval only changes the status (`Db::set_verification`); `attempts` and the JSON report in
+  `drafts.report` stay. The front matter gets `verification: approved_manual` (also in the `ready/` copy) and
+  `<draft>.report.md` gets a `## Manual approval` section with the previous status.
+- **Edits:** only `needs_review` drafts can be saved (the dashboard only offers Edit there). The text from the editor
+  (`# title` + body) goes through `writer::patch_draft`, so `title` and `words` are recomputed (the old code also
+  wrote the closing `---` on the last front-matter line). The draft stays `needs_review`; Verification A (deterministic,
+  no LLM) runs on the new text and its issues are appended to the report as `## Manual edit` and shown in the toast.
+  B is not re-run (it needs the LLM and is the source of most false alarms); the human approves after reading A.
+- **Area:** the endpoints take the area from the story in the DB (`Db::draft`), not from the first active area;
+  `GET /api/drafts/` without an area is a 400 instead of a hard-coded fallback.
+- **Final for `verify --all`:** `approved_manual` drafts are skipped; `verify --story <id>` still re-checks one on purpose.

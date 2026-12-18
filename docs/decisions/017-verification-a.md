@@ -29,3 +29,13 @@ Status: accepted (2026-12-10). Implements PLAN §6 "Verification A".
   report gets a `## Length` section and `verify` prints the count, so `publish` leaves it in `needs_review` (story 301,
   128 words against the recap range 150–500). It is **not** retried: faithfulness rule 6 forbids padding a short draft,
   so the human decides (lower the range, give the writer more facts, or publish anyway).
+
+## Amendment (2026-12-18): headline quotes and deterministic quote repair
+- A quoted span found in the sheet's `factual_headline` passes, like one quoted inside a fact text (story 333: the
+  headline quoted the player and the recap reused it; q4 had a shorter version).
+- **Quote repair** (`repair_quotes`): before each verification pass of `verify` (with the LLM), a quotation the check
+  rejects that is ≥ 6 words and within one word in eight (min. one) of a stretch of a sheet quote (original or
+  translation; word-level edit distance, free start/end) is replaced by the sheet's own words, keeping the span's closing
+  punctuation. Copying the sheet can only make the draft more faithful, and it saves a writer retry that often fails
+  (story 367: "máximo anotador de los tiempos" for "de todos los tiempos", two retries did not fix it). Anything further
+  off is left to the check and the retry. `--no-llm` stores nothing, so it does not repair.

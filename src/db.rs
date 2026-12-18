@@ -668,6 +668,47 @@ impl Db {
             .map_err(Into::into)
     }
 
+    /// One draft with its fact sheet and the area of its story, whatever its status.
+    pub fn draft(&self, story_id: i64, writer_id: &str) -> Result<Option<(String, DraftRow)>> {
+        self.conn
+            .query_row(
+                "SELECT (SELECT area FROM articles WHERE story_id = d.story_id LIMIT 1),
+                        d.story_id, d.writer_id, d.file_path, d.verification, fs.json
+                 FROM drafts d
+                 JOIN fact_sheets fs ON fs.story_id = d.story_id
+                 WHERE d.story_id = ?1 AND d.writer_id = ?2",
+                params![story_id, writer_id],
+                |r| {
+                    Ok((
+                        r.get::<_, Option<String>>(0)?.unwrap_or_default(),
+                        DraftRow {
+                            story_id: r.get(1)?,
+                            writer_id: r.get(2)?,
+                            file_path: r.get(3)?,
+                            verification: r.get(4)?,
+                            sheet: r.get(5)?,
+                        },
+                    ))
+                },
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
+    /// Changes only the status of a draft, keeping its attempts and stored report (manual approval, ADR 027).
+    pub fn set_verification(
+        &self,
+        story_id: i64,
+        writer_id: &str,
+        verification: &str,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE drafts SET verification = ?3 WHERE story_id = ?1 AND writer_id = ?2",
+            params![story_id, writer_id, verification],
+        )?;
+        Ok(())
+    }
+
     /// Stores the outcome of the verification of a draft (`verified` | `needs_review`).
     pub fn save_verification(
         &self,
@@ -790,13 +831,15 @@ impl Db {
              WHERE s.area = ?1
              GROUP BY s.id
              ORDER BY s.created_at DESC
-             LIMIT 50"
+             LIMIT 50",
         )?;
 
-        let story_rows: Vec<(i64, String, String, usize)> = stmt.query_map([area], |row| {
-            let count: i64 = row.get(3)?;
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, count as usize))
-        })?.collect::<std::result::Result<Vec<_>, _>>()?;
+        let story_rows: Vec<(i64, String, String, usize)> = stmt
+            .query_map([area], |row| {
+                let count: i64 = row.get(3)?;
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, count as usize))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
 
         for (story_id, ref_title, created_at, article_count) in story_rows {
             // Get evaluation if exists
@@ -854,20 +897,22 @@ impl Db {
              FROM evaluations e
              JOIN articles a ON e.article_id = a.id
              WHERE a.story_id = ?1
-             LIMIT 1"
+             LIMIT 1",
         )?;
 
-        let eval = stmt.query_row([story_id], |row| {
-            let approved_at: Option<String> = row.get(5)?;
-            Ok(KanbanEvaluation {
-                article_id: row.get(0)?,
-                score: row.get(1)?,
-                category: row.get(2)?,
-                rumour: row.get(3)?,
-                reason: row.get(4)?,
-                approved: approved_at.is_some(),
+        let eval = stmt
+            .query_row([story_id], |row| {
+                let approved_at: Option<String> = row.get(5)?;
+                Ok(KanbanEvaluation {
+                    article_id: row.get(0)?,
+                    score: row.get(1)?,
+                    category: row.get(2)?,
+                    rumour: row.get(3)?,
+                    reason: row.get(4)?,
+                    approved: approved_at.is_some(),
+                })
             })
-        }).optional()?;
+            .optional()?;
 
         Ok(eval)
     }
@@ -877,16 +922,18 @@ impl Db {
             "SELECT writer_id, verification, attempts
              FROM drafts
              WHERE story_id = ?1
-             ORDER BY writer_id"
+             ORDER BY writer_id",
         )?;
 
-        let drafts = stmt.query_map([story_id], |row| {
-            Ok(KanbanDraft {
-                writer_id: row.get(0)?,
-                verification: row.get(1)?,
-                attempts: row.get(2)?,
-            })
-        })?.collect::<std::result::Result<Vec<_>, _>>()?;
+        let drafts = stmt
+            .query_map([story_id], |row| {
+                Ok(KanbanDraft {
+                    writer_id: row.get(0)?,
+                    verification: row.get(1)?,
+                    attempts: row.get(2)?,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
 
         Ok(drafts)
     }
@@ -1048,6 +1095,26 @@ mod tests {
             .unwrap();
         let w = db.stories_to_write("nba").unwrap();
         assert_eq!(w[0].writers, ["analyst"]);
+        // Manual approval (ADR 027) changes only the status: attempts and report stay.
+        db.save_verification(a.story_id, "recap", "needs_review", 2, "{\"r\":1}")
+            .unwrap();
+        db.set_verification(a.story_id, "recap", "approved_manual")
+            .unwrap();
+        let (area, row) = db.draft(a.story_id, "recap").unwrap().unwrap();
+        assert_eq!(
+            (area.as_str(), row.verification.as_str()),
+            ("nba", "approved_manual")
+        );
+        let (attempts, report): (u32, String) = db
+            .conn
+            .query_row(
+                "SELECT attempts, report FROM drafts WHERE story_id = ?1",
+                [a.story_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((attempts, report.as_str()), (2, "{\"r\":1}"));
+        assert!(db.draft(a.story_id, "analyst").unwrap().is_none());
     }
 
     #[test]

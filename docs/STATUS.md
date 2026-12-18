@@ -11,6 +11,11 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Verifier and manual-approval fixes from the morning review (2026-12-18): A accepts quotes found in the sheet headline;
+  `repair_quotes` swaps a near-exact quotation for the sheet's words before each pass (ADR 017 amendment). Dashboard
+  approval keeps attempts + report and marks the front matter; edits stay `needs_review`, re-run A and recompute
+  `words` (also fixes a broken closing `---`); area from the DB, no hard-coded fallback; `verify --all` skips
+  `approved_manual` (ADR 027 amendment).
 - Review of the morning runs 2026-12-16/17/18 (2026-12-18, `docs/notes/morning-runs-review.md`): all stages ok;
   of the 6 recent `needs_review`, 3 are the length gate (recap 84/88/110 words, two with 12–18 facts → the writer,
   not the sheet), 1 a real quote error (367, «todos» dropped), and the A flag on 333 plus the B flags on 367/433 are
@@ -59,11 +64,11 @@ found no DNS and stored 0 articles.
   phases 0–8 log in `docs/notes/history.md`.
 
 ## Next step
-1. **Observation window closed** (3 mornings, `docs/notes/morning-runs-review.md`). Pick from its candidate fixes:
-   A accepts quotes found in the sheet headline (t1); B multi-fact false alarms (code rule or verifier prompt);
-   recap writers too short with enough facts; deterministic quote repair. Also close the ADR 027 gaps (keep the
-   original report on manual approval; re-verify or mark edited drafts). Rebuild with `cargo build --release` after
-   code changes (the timer runs `target/release/newsroom`).
+1. **Observation window closed** (3 mornings, `docs/notes/morning-runs-review.md`). Done 2026-12-18: A accepts
+   headline quotes, deterministic quote repair (ADR 017 amendment), ADR 027 gaps closed (amendment). Still open from
+   the review: B multi-fact false alarms (code rule or verifier prompt) and recap writers too short with enough facts
+   (one retry with a "too short" hint?). Rebuild with `cargo build --release` after code changes (the timer runs
+   `target/release/newsroom`).
 2. Cloud for `facts` (ADR 020 / `docs/notes/cloud.md`), only if the ADR 005 fact-sheet caps hurt in real use.
 3. Optional Phase 8 items: both implemented in worktrees not merged/deployed yet (semantic dedup `semantic-dedup`
    branch, ADR 027 on that branch → renumber to **028**; box scores `box-scores` branch, ADR 027 there → renumber to

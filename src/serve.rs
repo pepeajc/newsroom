@@ -298,11 +298,18 @@ async fn route(cfg: &Config, req: &Request, body: &[u8], token: &str) -> Respons
             body: INDEX_HTML.replace("__TOKEN__", token).into_bytes(),
         },
         ("GET", "/api/status") => Response::json(200, &status_view(cfg).await),
-        ("GET", path) if path.starts_with("/api/drafts") && !path.contains("/approve") && !path.contains("/save") => {
-            let area = path
+        ("GET", path)
+            if path.starts_with("/api/drafts")
+                && !path.contains("/approve")
+                && !path.contains("/save") =>
+        {
+            let Some(area) = path
                 .strip_prefix("/api/drafts/")
-                .and_then(|s| s.split('/').next())
-                .unwrap_or("nba");
+                .and_then(|s| s.split(['/', '?']).next())
+                .filter(|s| !s.is_empty())
+            else {
+                return Response::text(400, "missing area");
+            };
             let status_filter = url_param(path, "status");
             Response::json(200, &drafts_view(cfg, area, status_filter.as_deref()).await)
         }
@@ -343,22 +350,27 @@ async fn route(cfg: &Config, req: &Request, body: &[u8], token: &str) -> Respons
             match serde_json::from_slice::<PublishBody>(body) {
                 Ok(req) => {
                     let db_path = cfg.root.join(crate::DB_PATH);
-                    let Some(db) = db_path.exists().then(|| Db::open(&db_path).ok()).flatten() else {
+                    let Some(db) = db_path.exists().then(|| Db::open(&db_path).ok()).flatten()
+                    else {
                         return Response::text(500, "database not found");
                     };
                     match crate::output::publish(&cfg.root, &db, &req.area) {
-                        Ok(published) => {
-                            Response::json(200, &serde_json::json!({
+                        Ok(published) => Response::json(
+                            200,
+                            &serde_json::json!({
                                 "ok": true,
                                 "message": format!("Published: {} ready, {} needs review, {} pending",
                                     published.ready, published.needs_review, published.pending),
                                 "data": published
-                            }))
-                        }
-                        Err(e) => Response::json(200, &serde_json::json!({
-                            "ok": false,
-                            "message": format!("Publish failed: {:#}", e)
-                        })),
+                            }),
+                        ),
+                        Err(e) => Response::json(
+                            200,
+                            &serde_json::json!({
+                                "ok": false,
+                                "message": format!("Publish failed: {:#}", e)
+                            }),
+                        ),
                     }
                 }
                 Err(_) => Response::text(400, "invalid JSON body"),
@@ -366,9 +378,13 @@ async fn route(cfg: &Config, req: &Request, body: &[u8], token: &str) -> Respons
         }
         ("GET", "/api/runs") => Response::json(200, &runs_view(cfg).await),
         ("GET", path) if path.starts_with("/api/kanban") => {
-            let area = path
+            let Some(area) = path
                 .strip_prefix("/api/kanban/")
-                .unwrap_or("nba");
+                .map(|s| s.split('?').next().unwrap_or(s))
+                .filter(|s| !s.is_empty())
+            else {
+                return Response::text(400, "missing area");
+            };
             Response::json(200, &kanban_view(cfg, area).await)
         }
         ("GET", "/api/progress") => {
@@ -404,18 +420,12 @@ async fn route(cfg: &Config, req: &Request, body: &[u8], token: &str) -> Respons
 }
 
 fn url_param(path: &str, key: &str) -> Option<String> {
-    path.split('?')
-        .nth(1)
-        .and_then(|qs| {
-            qs.split('&').find_map(|pair| {
-                let (k, v) = pair.split_once('=')?;
-                if k == key {
-                    Some(v.to_string())
-                } else {
-                    None
-                }
-            })
+    path.split('?').nth(1).and_then(|qs| {
+        qs.split('&').find_map(|pair| {
+            let (k, v) = pair.split_once('=')?;
+            if k == key { Some(v.to_string()) } else { None }
         })
+    })
 }
 
 async fn respond(sock: &mut TcpStream, r: Response) -> Result<()> {
@@ -567,12 +577,12 @@ fn parse_front_matter(text: &str) -> HashMap<String, String> {
     let mut map = HashMap::new();
     let mut current_key = String::new();
     let mut current_val = String::new();
-    
+
     for line in front.lines() {
         // Detectar si la línea tiene indentación
         let indent = line.len() - line.trim_start().len();
         let trimmed = line.trim();
-        
+
         // Línea de nivel superior (sin indentación) que contiene ':'
         if indent == 0 && trimmed.contains(':') {
             // Guardar el valor anterior si existe
@@ -590,12 +600,12 @@ fn parse_front_matter(text: &str) -> HashMap<String, String> {
             current_val.push_str(trimmed);
         }
     }
-    
+
     // Guardar el último valor
     if !current_key.is_empty() {
         map.insert(current_key, current_val.trim().to_string());
     }
-    
+
     map
 }
 
@@ -676,9 +686,10 @@ async fn drafts_view(cfg: &Config, area: &str, status_filter: Option<&str>) -> V
     let mut drafts = Vec::new();
     for row in rows {
         if let Some(filter) = status_filter
-            && row.verification != filter {
-                continue;
-            }
+            && row.verification != filter
+        {
+            continue;
+        }
         let full_path = cfg.root.join(&row.file_path);
         let Ok(content) = std::fs::read_to_string(&full_path) else {
             continue;
@@ -688,7 +699,10 @@ async fn drafts_view(cfg: &Config, area: &str, status_filter: Option<&str>) -> V
         let report_path = full_path.with_extension("report.md");
         let report = std::fs::read_to_string(&report_path).ok();
         let fact_sheet = parse_fact_sheet(&row.sheet);
-        let sources = fm.get("sources").map(|s| parse_sources(s)).unwrap_or_default();
+        let sources = fm
+            .get("sources")
+            .map(|s| parse_sources(s))
+            .unwrap_or_default();
         let media = fm.get("media").map(|s| parse_media(s)).unwrap_or_default();
         drafts.push(DraftView {
             story_id: row.story_id,
@@ -732,26 +746,66 @@ fn parse_fact_sheet(sheet_json: &str) -> Vec<FactSheetFact> {
         .unwrap_or_default()
 }
 
-/// Copies a draft to ready/ (manual approval for both verified and needs_review) and updates the DB.
-async fn approve_draft(cfg: &Config, story_id: i64, writer_id: &str) -> Response {
+/// Looks up a draft and its area in the DB (the area comes from the story, ADR 027).
+fn find_draft<'a>(
+    cfg: &'a Config,
+    story_id: i64,
+    writer_id: &str,
+) -> std::result::Result<(Db, &'a Area, crate::db::DraftRow), Response> {
     let db_path = cfg.root.join(crate::DB_PATH);
     let Some(db) = db_path.exists().then(|| Db::open(&db_path).ok()).flatten() else {
-        return Response::text(500, "database not found");
+        return Err(Response::text(500, "database not found"));
     };
-    let area = first_active_area(cfg);
-    let Ok(rows) = db.drafts_of_area(&area, false) else {
-        return Response::text(500, "cannot read drafts");
+    let (area_id, row) = match db.draft(story_id, writer_id) {
+        Ok(Some(found)) => found,
+        Ok(None) => return Err(Response::text(404, "draft not found")),
+        Err(_) => return Err(Response::text(500, "cannot read drafts")),
     };
-    let Some(row) = rows
-        .iter()
-        .find(|r| r.story_id == story_id && r.writer_id == writer_id)
-    else {
-        return Response::text(404, "draft not found");
+    let Ok(area) = cfg.area(&area_id) else {
+        return Err(Response::text(500, "draft belongs to an unknown area"));
+    };
+    Ok((db, area, row))
+}
+
+/// Appends a section to the draft's `<draft>.report.md` (created if missing).
+fn append_report(draft: &Path, section: &str) -> std::io::Result<()> {
+    let path = draft.with_extension("report.md");
+    let mut md = std::fs::read_to_string(&path).unwrap_or_default();
+    if !md.is_empty() && !md.ends_with('\n') {
+        md.push('\n');
+    }
+    md.push_str(section);
+    std::fs::write(path, md)
+}
+
+/// Manual approval (ADR 027) of a `verified` or `needs_review` draft: status `approved_manual` in the DB and
+/// the front matter (attempts and the stored verification report are kept), a note in the report, and a copy
+/// in `ready/` (`publish` keeps it there).
+async fn approve_draft(cfg: &Config, story_id: i64, writer_id: &str) -> Response {
+    let (db, _, row) = match find_draft(cfg, story_id, writer_id) {
+        Ok(found) => found,
+        Err(resp) => return resp,
     };
     if row.verification != "verified" && row.verification != "needs_review" {
         return Response::text(400, "only verified or needs_review drafts can be approved");
     }
     let src = cfg.root.join(&row.file_path);
+    let Ok(text) = std::fs::read_to_string(&src) else {
+        return Response::text(500, "cannot read draft file");
+    };
+    let (_, body) = writer::split_front_matter(&text);
+    let (title, body) = writer::split_draft(body);
+    let text = writer::patch_draft(&text, &title.unwrap_or_default(), &body, "approved_manual");
+    if let Err(e) = std::fs::write(&src, &text) {
+        return Response::text(500, &format!("cannot write draft: {e}"));
+    }
+    let note = format!(
+        "\n## Manual approval\n\nApproved from the dashboard (status was `{}`).\n",
+        row.verification
+    );
+    if let Err(e) = append_report(&src, &note) {
+        tracing::warn!("could not note the manual approval in the report: {e:#}");
+    }
     let Some(day_dir) = src.parent() else {
         return Response::text(500, "invalid draft path");
     };
@@ -763,55 +817,83 @@ async fn approve_draft(cfg: &Config, story_id: i64, writer_id: &str) -> Response
     if let Err(e) = std::fs::copy(&src, ready_dir.join(file_name)) {
         return Response::text(500, &format!("cannot copy to ready/: {e}"));
     }
-    // Update DB verification to "approved_manual" to distinguish from auto-verified
-    if let Err(e) = db.save_verification(story_id, writer_id, "approved_manual", 0, "Manually approved from dashboard") {
-        tracing::warn!("could not update manual approval in DB: {e:#}");
+    if let Err(e) = db.set_verification(story_id, writer_id, "approved_manual") {
+        return Response::text(500, &format!("cannot store the approval: {e:#}"));
     }
-    Response::json(200, &serde_json::json!({ "ok": true, "message": "draft approved manually" }))
+    Response::json(
+        200,
+        &serde_json::json!({ "ok": true, "message": "draft approved manually" }),
+    )
 }
 
-/// Saves an edited draft body to disk (preserving front matter) and updates the file.
+/// Saves a human edit of a `needs_review` draft (`# title` + body, as shown in the editor). The draft stays
+/// `needs_review`: Verification A (deterministic) runs again on the new text, `words` is recomputed and the
+/// result is appended to the report, so the reviewer sees what is still unsupported before approving.
 async fn save_draft(cfg: &Config, story_id: i64, writer_id: &str, new_body: &str) -> Response {
-    let db_path = cfg.root.join(crate::DB_PATH);
-    let Some(db) = db_path.exists().then(|| Db::open(&db_path).ok()).flatten() else {
-        return Response::text(500, "database not found");
+    let (_, area, row) = match find_draft(cfg, story_id, writer_id) {
+        Ok(found) => found,
+        Err(resp) => return resp,
     };
-    let area = first_active_area(cfg);
-    let Ok(rows) = db.drafts_of_area(&area, false) else {
-        return Response::text(500, "cannot read drafts");
-    };
-    let Some(row) = rows
-        .iter()
-        .find(|r| r.story_id == story_id && r.writer_id == writer_id)
-    else {
-        return Response::text(404, "draft not found");
+    if row.verification != "needs_review" {
+        return Response::text(400, "only needs_review drafts can be edited");
+    }
+    let Ok(sheet) = serde_json::from_str::<crate::facts::FactSheet>(&row.sheet) else {
+        return Response::text(500, "stored fact sheet is not valid JSON");
     };
     let full_path = cfg.root.join(&row.file_path);
     let Ok(content) = std::fs::read_to_string(&full_path) else {
         return Response::text(500, "cannot read draft file");
     };
-    let (front_matter, _old_body) = writer::split_front_matter(&content);
-    // Rebuild the file: front matter + new body
-    let new_content = format!("---\n{front_matter}---\n\n{new_body}");
+    let (title, body) = writer::split_draft(&new_body.replace("\r\n", "\n"));
+    let title = title.unwrap_or_else(|| {
+        let (_, old) = writer::split_front_matter(&content);
+        writer::split_draft(old).0.unwrap_or_default()
+    });
+    let new_content = writer::patch_draft(&content, &title, &body, "needs_review");
     if let Err(e) = std::fs::write(&full_path, &new_content) {
         return Response::text(500, &format!("cannot write draft: {e}"));
     }
-    Response::json(200, &serde_json::json!({ "ok": true, "message": "draft saved" }))
-}
-
-/// Returns the id of the first active area (used by dashboard endpoints that only show one area).
-fn first_active_area(cfg: &Config) -> String {
-    cfg.areas
-        .iter()
-        .find(|a| a.settings.active)
-        .map(|a| a.id().to_string())
-        .unwrap_or_else(|| "nba".to_string())
+    let (_, checked) = writer::split_front_matter(&new_content);
+    let issues = crate::verifier::check_draft(
+        checked,
+        &sheet,
+        &area.glossary,
+        &crate::verifier::kb_vocabulary(cfg, area),
+        crate::verifier::Switches::from_config(cfg),
+    );
+    let mut section = format!(
+        "\n## Manual edit\n\nEdited from the dashboard ({} words). Verification A after the edit: {} issue(s).\n",
+        writer::word_count(&body),
+        issues.len()
+    );
+    for i in &issues {
+        section.push_str(&format!("- {:?}: {} — {}\n", i.check, i.item, i.detail));
+    }
+    if let Err(e) = append_report(&full_path, &section) {
+        tracing::warn!("could not note the edit in the report: {e:#}");
+    }
+    let message = if issues.is_empty() {
+        "draft saved; Verification A finds no issue".to_string()
+    } else {
+        format!(
+            "draft saved; Verification A finds {} issue(s), see the report",
+            issues.len()
+        )
+    };
+    Response::json(200, &serde_json::json!({ "ok": true, "message": message }))
 }
 
 /// Parses recent systemd journal entries to build a run history.
 async fn runs_view(_cfg: &Config) -> Vec<RunView> {
     let output = std::process::Command::new("journalctl")
-        .args(["--user", "-u", "newsroom.service", "--no-pager", "-n", "200"])
+        .args([
+            "--user",
+            "-u",
+            "newsroom.service",
+            "--no-pager",
+            "-n",
+            "200",
+        ])
         .output()
         .ok();
     let Some(output) = output else {
@@ -841,19 +923,35 @@ async fn runs_view(_cfg: &Config) -> Vec<RunView> {
             needs_review = 0;
             pending = 0;
         } else if line.contains("area=") {
-            if let Some(area) = line.split("area=").nth(1).and_then(|s| s.split_whitespace().next()) {
+            if let Some(area) = line
+                .split("area=")
+                .nth(1)
+                .and_then(|s| s.split_whitespace().next())
+            {
                 current_area = area.to_string();
             }
         } else if line.contains("ready=") {
-            if let Some(r) = line.split("ready=").nth(1).and_then(|s| s.split_whitespace().next()) {
+            if let Some(r) = line
+                .split("ready=")
+                .nth(1)
+                .and_then(|s| s.split_whitespace().next())
+            {
                 ready = r.parse().unwrap_or(0);
             }
         } else if line.contains("needs_review=") {
-            if let Some(n) = line.split("needs_review=").nth(1).and_then(|s| s.split_whitespace().next()) {
+            if let Some(n) = line
+                .split("needs_review=")
+                .nth(1)
+                .and_then(|s| s.split_whitespace().next())
+            {
                 needs_review = n.parse().unwrap_or(0);
             }
         } else if line.contains("pending=") {
-            if let Some(p) = line.split("pending=").nth(1).and_then(|s| s.split_whitespace().next()) {
+            if let Some(p) = line
+                .split("pending=")
+                .nth(1)
+                .and_then(|s| s.split_whitespace().next())
+            {
                 pending = p.parse().unwrap_or(0);
             }
         } else if let Some(date) = extract_date_from_log(line) {

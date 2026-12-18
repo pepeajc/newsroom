@@ -164,8 +164,9 @@ fn check_quotes(body: &str, sheet: &FactSheet, issues: &mut Vec<Issue>) {
                 .iter()
                 .any(|x| !x.is_empty() && (x.contains(&s) || s.contains(x.as_str())))
         });
-        // A phrase the sheet itself quotes inside a fact text is a sourced quotation too.
-        let in_fact = sheet.facts.iter().any(|f| norm(&f.text).contains(&s));
+        // A phrase the sheet itself quotes inside a fact text or its headline is a sourced quotation too.
+        let in_fact = sheet.facts.iter().any(|f| norm(&f.text).contains(&s))
+            || norm(&sheet.factual_headline).contains(&s);
         if !ok && !in_fact {
             issues.push(Issue {
                 check: Check::Quote,
@@ -175,6 +176,94 @@ fn check_quotes(body: &str, sheet: &FactSheet, issues: &mut Vec<Issue>) {
             });
         }
     }
+}
+
+/// Shortest quotation [`repair_quotes`] touches; shorter spans are too ambiguous to match safely.
+const MIN_REPAIR_WORDS: usize = 6;
+
+/// Comparison form of one word of a quotation: [`norm`] without edge punctuation.
+fn quote_word(w: &str) -> String {
+    norm(w)
+        .trim_matches(|c: char| !c.is_alphanumeric())
+        .to_string()
+}
+
+/// Closest stretch of `quote` to `span`, by word-level edit distance with a free start and end in `quote`
+/// (the draft may quote only part of it). Returns (distance, start word, end word) in `quote`'s words.
+fn closest_stretch(span: &[String], quote: &[String]) -> (usize, usize, usize) {
+    let (n, m) = (span.len(), quote.len());
+    // dp[j] = (distance, start) of aligning span[..i] ending at quote[..j].
+    let mut prev: Vec<(usize, usize)> = (0..=m).map(|j| (0, j)).collect();
+    for i in 1..=n {
+        let mut cur = vec![(i, 0); m + 1];
+        for j in 1..=m {
+            let sub = prev[j - 1].0 + usize::from(span[i - 1] != quote[j - 1]);
+            let del = prev[j].0 + 1; // span word missing from quote
+            let ins = cur[j - 1].0 + 1; // quote word missing from span
+            cur[j] = if sub <= del && sub <= ins {
+                (sub, prev[j - 1].1)
+            } else if del <= ins {
+                (del, prev[j].1)
+            } else {
+                (ins, cur[j - 1].1)
+            };
+        }
+        prev = cur;
+    }
+    let (end, &(dist, start)) = prev
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, (d, _))| *d)
+        .expect("quote has at least one word");
+    (dist, start, end)
+}
+
+/// Deterministic quote repair: a quotation in `body` that the quote check rejects but that differs from a
+/// sheet quote (original or translation) by at most one word in eight (min. one) is replaced by the sheet's
+/// own words. Copying the sheet text can only make the draft more faithful; anything further off is left to
+/// the check and the writer retry. Returns the repaired body and the repaired spans, or `None`.
+pub fn repair_quotes(body: &str, sheet: &FactSheet) -> Option<(String, Vec<String>)> {
+    let mut issues = Vec::new();
+    check_quotes(body, sheet, &mut issues);
+    let mut out = body.to_string();
+    let mut repaired = Vec::new();
+    for issue in issues {
+        let span: Vec<String> = issue.item.split_whitespace().map(quote_word).collect();
+        if span.len() < MIN_REPAIR_WORDS {
+            continue;
+        }
+        let best = sheet
+            .quotes
+            .iter()
+            .flat_map(|q| [&q.translation, &q.original_text])
+            .filter_map(|text| {
+                let raw: Vec<&str> = text.split_whitespace().collect();
+                let words: Vec<String> = raw.iter().map(|w| quote_word(w)).collect();
+                if words.is_empty() {
+                    return None;
+                }
+                let (d, s, e) = closest_stretch(&span, &words);
+                Some((d, raw[s..e].join(" ")))
+            })
+            .min_by_key(|(d, _)| *d);
+        let Some((dist, text)) = best else { continue };
+        if dist == 0 || dist > (span.len() / 8).max(1) {
+            continue;
+        }
+        // The sheet's words with the span's own closing punctuation (inside the quote marks or not).
+        let mut text = text
+            .trim_matches(|c: char| "\"“”«»".contains(c))
+            .trim_end_matches(['.', ','])
+            .to_string();
+        if let Some(p) = issue.item.chars().last().filter(|c| matches!(c, '.' | ',')) {
+            text.push(p);
+        }
+        if out.contains(&issue.item) {
+            out = out.replacen(&issue.item, &text, 1);
+            repaired.push(issue.item);
+        }
+    }
+    (!repaired.is_empty()).then_some((out, repaired))
 }
 
 fn check_numbers(body: &str, sheet: &FactSheet, issues: &mut Vec<Issue>) {
@@ -359,12 +448,15 @@ impl Report {
     }
 }
 
-fn switches(cfg: &crate::config::Config) -> Switches {
-    let v = &cfg.global.verification;
-    Switches {
-        numbers: v.check_numbers,
-        quotes: v.check_quotes,
-        proper_nouns: v.check_proper_nouns,
+impl Switches {
+    /// The checks turned on in `[verification]` of `config/global.toml`.
+    pub fn from_config(cfg: &crate::config::Config) -> Self {
+        let v = &cfg.global.verification;
+        Switches {
+            numbers: v.check_numbers,
+            quotes: v.check_quotes,
+            proper_nouns: v.check_proper_nouns,
+        }
     }
 }
 
@@ -378,7 +470,13 @@ pub async fn verify_text(
     sheet: &FactSheet,
     model: &crate::config::ModelSpec,
 ) -> anyhow::Result<Report> {
-    let issues = check_draft(body, sheet, &area.glossary, known, switches(cfg));
+    let issues = check_draft(
+        body,
+        sheet,
+        &area.glossary,
+        known,
+        Switches::from_config(cfg),
+    );
     let sentences = match ollama {
         Some(o) => crate::verifier_b::verify_body(cfg, area, o, body, sheet, model).await?,
         None => vec![],
@@ -430,6 +528,9 @@ pub async fn run(
     let mut rows = db.drafts_of_area(area.id(), !all)?;
     if let Some(id) = story {
         rows.retain(|r| r.story_id == id);
+    } else {
+        // A human approval (ADR 027) is final for `--all`; `--story` re-verifies it on purpose.
+        rows.retain(|r| r.verification != "approved_manual");
     }
     let known = kb_vocabulary(cfg, area);
     println!("Verify: {} drafts.", rows.len());
@@ -448,6 +549,20 @@ pub async fn run(
         let mut attempts = 1;
         let mut report;
         loop {
+            let (_, body) = crate::writer::split_front_matter(&text);
+            // `--no-llm` stores nothing, so the repair (a file write) only runs in a real verification.
+            if ollama.is_some()
+                && Switches::from_config(cfg).quotes
+                && let Some((fixed, spans)) = repair_quotes(body, &sheet)
+            {
+                for s in &spans {
+                    println!("    quote repaired from the sheet: «{s}»");
+                }
+                let (t, b) = crate::writer::split_draft(&fixed);
+                let t = t.unwrap_or_else(|| sheet.factual_headline.clone());
+                text = crate::writer::patch_draft(&text, &t, &b, "pending");
+                std::fs::write(&path, &text)?;
+            }
             let (_, body) = crate::writer::split_front_matter(&text);
             report = verify_text(cfg, area, ollama, &known, body, &sheet, model).await?;
             print_report(&report);
@@ -735,6 +850,79 @@ mod tests {
     }
 
     #[test]
+    fn quote_taken_from_the_sheet_headline_passes() {
+        let mut sh = sheet();
+        sh.factual_headline = "Coward: “No importa lo que se me ponga delante de mí”".into();
+        let issues = check_draft(
+            "# Coward: «No importa lo que se me ponga delante de mí»\n\nTexto.",
+            &sh,
+            &Glossary::default(),
+            &HashSet::new(),
+            Switches {
+                numbers: true,
+                quotes: true,
+                proper_nouns: false,
+            },
+        );
+        assert_eq!(issues, vec![]);
+    }
+
+    #[test]
+    fn near_quote_is_repaired_from_the_sheet() {
+        let mut sh = sheet();
+        sh.quotes[0].translation =
+            "Honestamente, ni siquiera sabía que estaba cerca de esto. Fui el máximo anotador de todos los tiempos."
+                .into();
+        // One word dropped inside a partial quotation: replaced by the sheet's words.
+        let body = "Booker dijo: \"Fui el máximo anotador de los tiempos\". Fin.";
+        let (fixed, spans) = repair_quotes(body, &sh).expect("repairable");
+        assert_eq!(spans, vec!["Fui el máximo anotador de los tiempos"]);
+        assert_eq!(
+            fixed,
+            "Booker dijo: \"Fui el máximo anotador de todos los tiempos\". Fin."
+        );
+        // Closing punctuation inside the quote marks is kept.
+        let (fixed, _) =
+            repair_quotes("Dijo: «Fui el máximo anotador de los tiempos.» Fin.", &sh).unwrap();
+        assert_eq!(
+            fixed,
+            "Dijo: «Fui el máximo anotador de todos los tiempos.» Fin."
+        );
+        assert!(
+            check_draft(
+                &fixed,
+                &sh,
+                &Glossary::default(),
+                &HashSet::new(),
+                Switches {
+                    numbers: false,
+                    quotes: true,
+                    proper_nouns: false,
+                }
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn invented_or_short_quotes_are_not_repaired() {
+        // Exact quote: nothing to repair.
+        assert!(
+            repair_quotes("Kerr: \"Jugamos con mucha energía esta noche\".", &sheet()).is_none()
+        );
+        // Too far from any sheet quote: left to the check and the writer retry.
+        assert!(
+            repair_quotes(
+                "Kerr: \"Estamos muy orgullosos de todo el equipo hoy\".",
+                &sheet()
+            )
+            .is_none()
+        );
+        // Below MIN_REPAIR_WORDS.
+        assert!(repair_quotes("Kerr: \"Jugamos con energía esta\".", &sheet()).is_none());
+    }
+
+    #[test]
     fn short_quotes_are_not_quotations() {
         assert_eq!(run("Los llamó \"el mejor equipo\" de la liga."), vec![]);
     }
@@ -854,9 +1042,10 @@ mod tests {
             ("tests/eval/nba/verifier_headlines.toml", 1, 1),
         ] {
             let path = std::path::Path::new(file);
-            let eval: EvalFile =
-                toml::from_str(&std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{file}: {e}")))
-                    .unwrap_or_else(|e| panic!("{file}: {e}"));
+            let eval: EvalFile = toml::from_str(
+                &std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{file}: {e}")),
+            )
+            .unwrap_or_else(|e| panic!("{file}: {e}"));
             let sheet: FactSheet = serde_json::from_str(
                 &std::fs::read_to_string(path.parent().unwrap().join(&eval.sheet))
                     .unwrap_or_else(|e| panic!("{file}: {e}")),

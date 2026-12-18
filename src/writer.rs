@@ -295,11 +295,23 @@ async fn one(
     fs::create_dir_all(dir)?;
 
     // Retrieve multimedia for this article
-    let media_json = db.article_media(job.article_id).unwrap_or_else(|_| "[]".to_string());
+    let media_json = db
+        .article_media(job.article_id)
+        .unwrap_or_else(|_| "[]".to_string());
 
     fs::write(
         &path,
-        render(area, job, writer, &sheet, &title, &body, words, now, &media_json),
+        render(
+            area,
+            job,
+            writer,
+            &sheet,
+            &title,
+            &body,
+            words,
+            now,
+            &media_json,
+        ),
     )?;
     db.save_draft(
         job.article_id,

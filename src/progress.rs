@@ -13,7 +13,9 @@ static PIPELINE_RUNNING: AtomicBool = AtomicBool::new(false);
 const PROGRESS_FILE: &str = "pipeline-progress.json";
 
 /// Stage names in order.
-const STAGES: &[&str] = &["fetch", "evaluate", "facts", "write", "verify", "publish", "rosters"];
+const STAGES: &[&str] = &[
+    "fetch", "evaluate", "facts", "write", "verify", "publish", "rosters",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PipelineProgress {
@@ -123,7 +125,9 @@ fn write_progress(progress: &PipelineProgress) -> Result<()> {
 /// Get the path to the progress file.
 fn progress_path() -> Option<PathBuf> {
     // Use the current working directory's data folder
-    std::env::current_dir().ok().map(|d| d.join("data").join(PROGRESS_FILE))
+    std::env::current_dir()
+        .ok()
+        .map(|d| d.join("data").join(PROGRESS_FILE))
 }
 
 #[cfg(test)]

@@ -39,12 +39,14 @@ S + K) and the 4B verifier marks it `unsupported` while its own reason names the
 - Manual approval overwrites `drafts.report` (ADR 027 gaps): for the 3 `approved_manual` drafts the DB no longer
   says why they were `needs_review`; the `.report.md` files still do.
 
-## Candidate fixes (not applied)
+## Candidate fixes
 1. **A, headline quotes:** accept a quoted span that appears in `factual_headline` (t1) — deterministic, small.
+   **Done 2026-12-18** (ADR 017 amendment).
 2. **B, multi-fact sentences:** flag rule in code: if the verdict is `unsupported` but every cited id exists and
    the reason does not name a contradiction/missing item, downgrade to a warning; or prompt change telling the
    verifier that a sentence may combine several facts. This is the "better verifier prompt" item.
 3. **Writer length:** 362/379 are short with 12–18 facts, so the cause is the writer, not the sheet. Options: stronger
    minimum in the recap prompt, or one retry with a "too short, use more facts" hint before `needs_review`.
 4. **Quote fidelity:** when A finds a quote close to a sheet translation (edit distance small), replace it with the
-   sheet text deterministically instead of asking the model again.
+   sheet text deterministically instead of asking the model again. **Done 2026-12-18** (`repair_quotes`, ADR 017
+   amendment).

@@ -713,7 +713,9 @@ fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
                 ("evaluate", &|| evaluate(cfg, Some(id), None)),
                 ("facts", &|| build_facts(cfg, Some(id), None, None)),
                 ("write", &|| write_drafts(cfg, Some(id), None, None)),
-                ("verify", &|| verify(cfg, Some(id), false, None, false, None)),
+                ("verify", &|| {
+                    verify(cfg, Some(id), false, None, false, None)
+                }),
             ];
             for (name, stage) in llm {
                 if ollama_up {

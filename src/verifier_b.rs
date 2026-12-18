@@ -375,10 +375,7 @@ mod tests {
     /// so the skip cannot hide an invented table sentence.
     #[test]
     fn a_pipe_line_without_a_separator_is_still_a_sentence() {
-        assert_eq!(
-            split_sentences("| Curry | 28 |"),
-            vec!["Curry · 28"]
-        );
+        assert_eq!(split_sentences("| Curry | 28 |"), vec!["Curry · 28"]);
         assert_eq!(
             split_sentences("| Jugador | Puntos |\n| Curry | 28 |"),
             vec!["Jugador · Puntos", "Curry · 28"]
@@ -449,7 +446,12 @@ mod tests {
         let mut s = sheet();
         s.event_date = Some("2026-12-07".into());
         assert!(user_prompt(&s, &["x".into()]).contains("DATE d1: 2026-12-07"));
-        let r = build_results(&answer, &["Curry anotó 28 el 7 de diciembre de 2026.".into()], &s).unwrap();
+        let r = build_results(
+            &answer,
+            &["Curry anotó 28 el 7 de diciembre de 2026.".into()],
+            &s,
+        )
+        .unwrap();
         assert!(!r[0].flagged);
         let r = build_results(&answer, &["Curry anotó 28.".into()], &sheet()).unwrap();
         assert!(r[0].flagged);
