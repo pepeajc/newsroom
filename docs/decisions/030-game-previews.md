@@ -21,7 +21,7 @@ The daily digest should carry three formats: news, game recaps and game previews
 - The NBA.com calendar originally planned is **not used**: `www.nba.com` and `cdn.nba.com` answer automated
   requests with 403 (even `robots.txt`) and circumventing that is not an option (ADR 009).
 - Caveat to review: `site.api.espn.com` is an undocumented API with no published terms and no readable
-  `robots.txt` (403, treated as "no restrictions" by `Http`). Use is read-only, 2 requests per fetch, with our
+  `robots.txt` (403, treated as "no restrictions" by `Http`). Use is read-only, 3 requests per fetch (one per ESPN day, US calendar, like the website's own `getUpcomingGames`), with our
   identified User-Agent; deactivate the source (`active = false`) if ESPN objects.
 - Quota: `[general] extra_daily_quota = { previews = 5 }` gives a category its own daily cap **on top of**
   `max_stories_per_day` (5 stories + 5 previews); those categories never use the general slots. The editor's daily

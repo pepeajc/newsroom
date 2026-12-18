@@ -10,10 +10,15 @@ use serde_json::Value;
 /// Games starting within this window after "now" are previewed.
 const HORIZON: SignedDuration = SignedDuration::from_hours(48);
 
-/// Scoreboard dates (`YYYYMMDD`, UTC) to request: today and tomorrow.
-pub fn dates(now: Timestamp) -> [String; 2] {
-    let day = |t: Timestamp| t.strftime("%Y%m%d").to_string();
-    [day(now), day(now + SignedDuration::from_hours(24))]
+/// Scoreboard dates (`YYYYMMDD`) to request. ESPN's days follow the US calendar, so the first day starts 8 h
+/// before `now` (the evening still being played there) and three days are asked; `parse` keeps what starts in time.
+pub fn dates(now: Timestamp) -> [String; 3] {
+    let day = |h: i64| {
+        (now + SignedDuration::from_hours(h))
+            .strftime("%Y%m%d")
+            .to_string()
+    };
+    [day(-8), day(16), day(40)]
 }
 
 /// Items of one scoreboard document: scheduled (`pre`) games that start between `now` and `now + 48 h`.
@@ -187,9 +192,10 @@ mod tests {
         // After the start nothing is a preview any more.
         let later = parse_ts(start).unwrap() + SignedDuration::from_hours(1);
         assert!(parse(&src(), json, later).unwrap().len() < items.len());
+        // 06:30 UTC is still the evening of the previous US day there: that day comes first.
         assert_eq!(
-            dates("2026-12-19T23:30:00Z".parse().unwrap()),
-            ["20261219", "20261220"]
+            dates("2026-12-19T06:30:00Z".parse().unwrap()),
+            ["20261218", "20261219", "20261220"]
         );
     }
 }

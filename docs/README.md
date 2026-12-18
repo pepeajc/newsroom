@@ -61,6 +61,7 @@ plans of finished phases (kept for history).
 | [dashboard-phase-c.md](notes/dashboard-phase-c.md) | Dashboard C: live pipeline progress (`data/pipeline-progress.json`) |
 | [dashboard-phase-d.md](notes/dashboard-phase-d.md) | Dashboard D: kanban view of stories by stage |
 | [dev-environment.md](notes/dev-environment.md) | Machine, GPU, toolchain |
+| [espn-api.md](notes/espn-api.md) | ESPN scoreboard API for previews, US-day quirk, fields used, and how the sister website `cms-contentful-app` uses ESPN and consumes the export |
 | [editor-eval.md](notes/editor-eval.md) | Labelled set and accuracy of the editor model |
 | [first-live-run.md](notes/first-live-run.md) | What the first full `run` (2026-12-12) showed |
 | [history.md](notes/history.md) | Done log of phases 0–8 (moved out of STATUS) |
