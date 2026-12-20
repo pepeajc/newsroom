@@ -305,9 +305,10 @@ pub async fn verify_body(
     let system = fs::read_to_string(&path)
         .with_context(|| format!("cannot read {}", path.display()))?
         .replace("{{area_name}}", &area.settings.name);
-    let max_tokens = u32::try_from(sentences.len() * 70 + 200)
-        .unwrap_or(3500)
-        .min(3500);
+    // A cap, not a target: reasoning models (cloud gpt-oss) spend part of it thinking before the JSON.
+    let max_tokens = u32::try_from(sentences.len() * 110 + 600)
+        .unwrap_or(5000)
+        .min(5000);
     let answer = ollama
         .chat_json(&ChatRequest {
             model,

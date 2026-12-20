@@ -41,3 +41,15 @@ Prefer deterministic fixes (A, facts drops) over prompt wording: prompts lower t
   sheet's teams is now never taken for a person. Both checks flag story 568 (`verify --story 568 --all --no-llm`).
 - Still open: the KB check needs the player's `plays_for` card to be current (weekly roster check, ADR 012), and
   only covers the opening "Por X," form; other ways to misplace a player ("X, de los Clippers") rely on B.
+
+## Audits
+`verify --area nba --all --audit [--model cloud:<id>]` runs A + B on every non-final draft and prints the findings;
+it never repairs, retries or stores anything (a failing draft prints `audit: ERROR` and the run goes on).
+
+### 2026-12-20 — 40 drafts, A (with the new team checks) + `cloud:@cf/openai/gpt-oss-120b`
+No second Klay-type error found. 6 flagged, none a new draft error: 367 (known quote, `needs_review`); 513 and 301
+(sentences backed by K/S facts, judge false alarms); 498 (`P.J.` split the sentence: splitter artefact); 549
+(a conditional "if Flagg scores 30…" judged "supported" but flagged); **514 is a sheet error, not a draft error**: the
+facts model gave Cooper Flagg `team: 76ers` (he plays for Dallas; the writer wrote Mavericks, the judge flagged the
+disagreement with the sheet). Idea not done: at the facts stage, compare each fact's `team` with the KB `plays_for`
+of its subject on the event date and fix or drop the mismatch.

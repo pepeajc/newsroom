@@ -730,6 +730,7 @@ pub async fn run(
     ollama: Option<&crate::llm::Llm>,
     all: bool,
     story: Option<i64>,
+    audit: bool,
     model_override: Option<&crate::config::ModelSpec>,
 ) -> anyhow::Result<()> {
     use anyhow::Context;
@@ -745,7 +746,7 @@ pub async fn run(
     let known = kb_vocabulary(cfg, area);
     let tagger = kb_tagger(cfg, area);
     println!("Verify: {} drafts.", rows.len());
-    for row in rows {
+    'rows: for row in rows {
         let path = cfg.root.join(&row.file_path);
         let mut text = std::fs::read_to_string(&path)
             .with_context(|| format!("cannot read {}", path.display()))?;
@@ -763,6 +764,7 @@ pub async fn run(
             let (_, body) = crate::writer::split_front_matter(&text);
             // `--no-llm` stores nothing, so the repair (a file write) only runs in a real verification.
             if ollama.is_some()
+                && !audit
                 && Switches::from_config(cfg).quotes
                 && let Some((fixed, spans)) = repair_quotes(body, &sheet)
             {
@@ -775,7 +777,7 @@ pub async fn run(
                 std::fs::write(&path, &text)?;
             }
             let (_, body) = crate::writer::split_front_matter(&text);
-            report = verify_text(
+            let checked = verify_text(
                 cfg,
                 area,
                 ollama,
@@ -785,8 +787,28 @@ pub async fn run(
                 &sheet,
                 model,
             )
-            .await?;
+            .await;
+            report = match checked {
+                Ok(r) => r,
+                // An audit touches nothing, so one failing draft must not hide the others.
+                Err(e) if audit => {
+                    println!("    audit: ERROR {e:#}");
+                    continue 'rows;
+                }
+                Err(e) => return Err(e),
+            };
             print_report(&report);
+            if audit {
+                println!(
+                    "    audit: {}",
+                    if report.passes(v.max_unsupported_claims) {
+                        "clean"
+                    } else {
+                        "FLAGGED"
+                    }
+                );
+                break;
+            }
             let (Some(ollama), false) = (ollama, report.passes(v.max_unsupported_claims)) else {
                 break;
             };
@@ -814,7 +836,7 @@ pub async fn run(
             std::fs::write(&path, &text)?;
             attempts += 1;
         }
-        if ollama.is_none() {
+        if ollama.is_none() || audit {
             continue;
         }
         let (_, body) = crate::writer::split_front_matter(&text);

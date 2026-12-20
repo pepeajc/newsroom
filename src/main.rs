@@ -119,6 +119,9 @@ enum Command {
         /// Run the checks on labelled trap drafts (TOML), no DB access.
         #[arg(long)]
         labelled: Option<PathBuf>,
+        /// Audit: run A + B and print the findings, but never repair, retry or store anything (files and DB untouched).
+        #[arg(long)]
+        audit: bool,
         /// Override the verifier model (`cloud:<id>` for the remote backend, ADR 020).
         #[arg(long, value_name = "SPEC")]
         model: Option<String>,
@@ -310,11 +313,20 @@ fn main() -> Result<()> {
             all,
             story,
             no_llm,
+            audit,
             model,
             ..
         } => {
             let model = parse_model(model.as_deref())?;
-            verify(&cfg, area.as_deref(), all, story, no_llm, model.as_ref())
+            verify(
+                &cfg,
+                area.as_deref(),
+                all,
+                story,
+                no_llm,
+                audit,
+                model.as_ref(),
+            )
         }
         Command::Kb {
             command: KbCommand::Validate { area },
@@ -669,6 +681,7 @@ fn verify(
     all: bool,
     story: Option<i64>,
     no_llm: bool,
+    audit: bool,
     model: Option<&config::ModelSpec>,
 ) -> Result<()> {
     let db = db::Db::open(&cfg.root.join(DB_PATH))?;
@@ -687,6 +700,7 @@ fn verify(
             ollama.as_ref(),
             all,
             story,
+            audit,
             model,
         ))?;
     }
@@ -798,7 +812,7 @@ fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
                 ("facts", &|| build_facts(cfg, Some(id), None, None)),
                 ("write", &|| write_drafts(cfg, Some(id), None, None)),
                 ("verify", &|| {
-                    verify(cfg, Some(id), false, None, false, None)
+                    verify(cfg, Some(id), false, None, false, false, None)
                 }),
             ];
             for (name, stage) in llm {
