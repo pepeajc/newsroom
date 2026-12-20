@@ -55,3 +55,13 @@ kind = "schedule"
 language = "en"
 url = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
 max_items = 15
+
+# Game chronicles (ADR 031): the box score of every game finished in the last 36 h, from the same ESPN site API
+# (`/summary?event=`, one request per game, max_items = games per run). Body = the feed's numbers in plain words.
+[[sources]]
+name = "ESPN Box Scores"
+active = true
+kind = "results"
+language = "en"
+url = "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/scoreboard"
+max_items = 15

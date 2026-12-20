@@ -33,4 +33,4 @@ The daily digest should carry three formats: news, game recaps and game previews
   formats, (only previews have their own quota).
 - Editor and writer quality for previews is unmeasured: add labelled cases to `tests/eval/nba/editor.toml` and run
   `evaluate --labelled` (needs Ollama) before trusting it.
-- ADRs of the `semantic-dedup` and `box-scores` branches become 031 and 032.
+- The ADRs of the unmerged `semantic-dedup` and `box-scores` branches must be renumbered when merged (031 is game chronicles).

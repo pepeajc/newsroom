@@ -21,6 +21,15 @@ URL), `status.type.state` (`pre` = not started; `in`/`post` are skipped) and `.d
 (`fullName`, `address.city/state`), `.competitors[]` (`homeAway`, `team.displayName`, `records[]` with types
 `total`/`home`/`road`), `.broadcasts[].names`.
 
+## Finished games (chronicles, ADR 031)
+`kind = "results"` reads the same scoreboard for the US days `now − 8 h` and `now − 32 h`, keeps `status.type.state ==
+post` games that started in the last 36 h, and asks `GET .../basketball/nba/summary?event=<id>` for each. Fields used:
+`header.competitions[0]` (`status`, `date`, `competitors[].score/linescores/record`), `gameInfo.venue/attendance`,
+`boxscore.teams[].statistics[]` (`fieldGoalsMade-fieldGoalsAttempted`, `…Pct`, rebounds, assists, …) and
+`boxscore.players[].statistics[0]` (`keys` + each athlete's `stats`; `didNotPlay` skipped). The page is ~400 KB; the
+fixture `tests/fixtures/fetcher/summary.json` keeps only those fields. Ignored: odds, win probability, plays, news,
+the free-text `article`.
+
 ## Deliberately not used
 - Odds / betting lines in the payload (area excludes betting content).
 - The site's `getGamePrediction` (ESPN BPI win probability, from `/summary?event=`): the preview writer must never

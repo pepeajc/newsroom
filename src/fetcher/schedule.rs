@@ -152,6 +152,288 @@ fn body(
     p.join("\n\n")
 }
 
+// ---------------------------------------------------------------- results (game chronicles)
+
+/// Finished games older than this are not reported any more.
+const RESULT_WINDOW: SignedDuration = SignedDuration::from_hours(36);
+
+/// Scoreboard dates for results: the US day that just ended (or is ending) and the one before it.
+pub fn result_dates(now: Timestamp) -> [String; 2] {
+    let day = |h: i64| {
+        (now + SignedDuration::from_hours(h))
+            .strftime("%Y%m%d")
+            .to_string()
+    };
+    [day(-8), day(-32)]
+}
+
+/// Ids of the finished (`post`) games of a scoreboard that started within the last 36 h.
+pub fn finished_ids(json: &str, now: Timestamp) -> Result<Vec<String>> {
+    let doc: Value = serde_json::from_str(json).context("scoreboard is not valid JSON")?;
+    Ok(doc["events"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["status"]["type"]["state"].as_str() == Some("post"))
+        .filter(|e| {
+            e["date"]
+                .as_str()
+                .and_then(parse_ts)
+                .is_some_and(|t| t <= now && now - t <= RESULT_WINDOW)
+        })
+        .filter_map(|e| e["id"].as_str().map(str::to_string))
+        .collect())
+}
+
+/// `.../scoreboard` → `.../summary?event=<id>`.
+pub fn summary_url(scoreboard_url: &str, id: &str) -> String {
+    format!(
+        "{}/summary?event={id}",
+        scoreboard_url.trim_end_matches("/scoreboard")
+    )
+}
+
+fn stat<'a>(team: &'a Value, name: &str) -> Option<&'a str> {
+    team["statistics"]
+        .as_array()?
+        .iter()
+        .find(|s| s["name"].as_str() == Some(name))
+        .and_then(|s| s["displayValue"].as_str())
+}
+
+/// "33-87" → "33 of 87".
+fn of(v: &str) -> String {
+    v.replace('-', " of ")
+}
+
+fn team_totals(team: &Value, name: &str) -> Option<String> {
+    let fg = stat(team, "fieldGoalsMade-fieldGoalsAttempted")?;
+    let mut parts = vec![format!(
+        "{} field goals ({}%)",
+        of(fg),
+        stat(team, "fieldGoalPct")?
+    )];
+    if let (Some(t), Some(p)) = (
+        stat(
+            team,
+            "threePointFieldGoalsMade-threePointFieldGoalsAttempted",
+        ),
+        stat(team, "threePointFieldGoalPct"),
+    ) {
+        parts.push(format!("{} three-pointers ({p}%)", of(t)));
+    }
+    if let (Some(t), Some(p)) = (
+        stat(team, "freeThrowsMade-freeThrowsAttempted"),
+        stat(team, "freeThrowPct"),
+    ) {
+        parts.push(format!("{} free throws ({p}%)", of(t)));
+    }
+    for (key, label) in [
+        ("totalRebounds", "rebounds"),
+        ("assists", "assists"),
+        ("steals", "steals"),
+        ("blocks", "blocks"),
+        ("totalTurnovers", "turnovers"),
+        ("pointsInPaint", "points in the paint"),
+        ("fastBreakPoints", "fast-break points"),
+    ] {
+        if let Some(v) = stat(team, key) {
+            parts.push(format!("{v} {label}"));
+        }
+    }
+    Some(format!("{name} team totals: {}.", parts.join(", ")))
+}
+
+/// Players that played, most points first: one sentence each, in plain words (no "45/50"-style shorthand).
+fn player_lines(players: &Value, team: &str, max: usize) -> Vec<String> {
+    let Some(block) = players["statistics"].get(0) else {
+        return vec![];
+    };
+    let keys: Vec<&str> = block["keys"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|k| k.as_str())
+        .collect();
+    let at = |name: &str| keys.iter().position(|k| *k == name);
+    let mut rows: Vec<(i64, String)> = Vec::new();
+    for a in block["athletes"].as_array().into_iter().flatten() {
+        if a["didNotPlay"].as_bool().unwrap_or(false) {
+            continue;
+        }
+        let stats: Vec<&str> = a["stats"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str())
+            .collect();
+        let get = |k: &str| at(k).and_then(|i| stats.get(i)).copied();
+        let (Some(name), Some(pts)) = (a["athlete"]["displayName"].as_str(), get("points")) else {
+            continue;
+        };
+        let mut parts = vec![format!("{pts} points")];
+        for (k, label) in [("rebounds", "rebounds"), ("assists", "assists")] {
+            if let Some(v) = get(k) {
+                parts.push(format!("{v} {label}"));
+            }
+        }
+        for (k, label) in [("steals", "steals"), ("blocks", "blocks")] {
+            if let Some(v) = get(k).filter(|v| v.parse::<u32>().unwrap_or(0) >= 2) {
+                parts.push(format!("{v} {label}"));
+            }
+        }
+        for (k, label) in [
+            ("fieldGoalsMade-fieldGoalsAttempted", "field goals"),
+            (
+                "threePointFieldGoalsMade-threePointFieldGoalsAttempted",
+                "three-pointers",
+            ),
+            ("freeThrowsMade-freeThrowsAttempted", "free throws"),
+        ] {
+            if let Some(v) = get(k) {
+                parts.push(format!("{} {label}", of(v)));
+            }
+        }
+        if let Some(m) = get("minutes") {
+            parts.push(format!("{m} minutes"));
+        }
+        rows.push((
+            pts.parse().unwrap_or(0),
+            format!("{name} ({team}): {}.", parts.join(", ")),
+        ));
+    }
+    rows.sort_by_key(|r| std::cmp::Reverse(r.0));
+    rows.into_iter().take(max).map(|r| r.1).collect()
+}
+
+/// The item of one finished game from its `/summary` document: score, quarters, team totals and the top scorers of
+/// each side, all as the feed states them. `None` when the game is not final or lacks teams or a score.
+pub fn parse_result(src: &Source, summary_json: &str, now: Timestamp) -> Result<Option<Item>> {
+    let doc: Value = serde_json::from_str(summary_json).context("summary is not valid JSON")?;
+    let comp = &doc["header"]["competitions"][0];
+    if comp["status"]["type"]["state"].as_str() != Some("post") {
+        return Ok(None);
+    }
+    let Some(id) = doc["header"]["id"].as_str() else {
+        return Ok(None);
+    };
+    let teams = comp["competitors"].as_array().cloned().unwrap_or_default();
+    let side = |home: &str| teams.iter().find(|t| t["homeAway"].as_str() == Some(home));
+    let (Some(home), Some(away)) = (side("home"), side("away")) else {
+        return Ok(None);
+    };
+    let name = |t: &Value| {
+        t["team"]["displayName"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string()
+    };
+    let score = |t: &Value| t["score"].as_str().and_then(|s| s.parse::<u32>().ok());
+    let (home_name, away_name) = (name(home), name(away));
+    let (Some(hs), Some(as_)) = (score(home), score(away)) else {
+        return Ok(None);
+    };
+    if home_name.is_empty() || away_name.is_empty() || hs == as_ {
+        return Ok(None);
+    }
+    let ((w, ws), (l, ls)) = if hs > as_ {
+        ((&home_name, hs), (&away_name, as_))
+    } else {
+        ((&away_name, as_), (&home_name, hs))
+    };
+    let detail = comp["status"]["type"]["detail"].as_str().unwrap_or("Final");
+    let date = comp["date"].as_str().and_then(parse_ts);
+    let mut p = Vec::new();
+    let mut first =
+        format!("{w} beat {l} {ws}-{ls} (status: {detail}). {away_name} visited {home_name}.");
+    if let Some(d) = date {
+        first.push_str(&format!(
+            " The game started on {} (UTC).",
+            d.strftime("%Y-%m-%d at %H:%M")
+        ));
+    }
+    p.push(first);
+    let venue = &doc["gameInfo"]["venue"];
+    if let Some(v) = venue["fullName"].as_str() {
+        let place = [
+            venue["address"]["city"].as_str(),
+            venue["address"]["state"].as_str(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(", ");
+        let mut s = format!("The game was played at {v}");
+        if !place.is_empty() {
+            s.push_str(&format!(" in {place}"));
+        }
+        if let Some(a) = doc["gameInfo"]["attendance"].as_u64().filter(|a| *a > 0) {
+            s.push_str(&format!(", with an attendance of {a}"));
+        }
+        p.push(s + ".");
+    }
+    for t in [away, home] {
+        let lines: Vec<String> = t["linescores"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|l| l["displayValue"].as_str().map(str::to_string))
+            .collect();
+        if lines.len() >= 4 {
+            let periods: Vec<String> = lines
+                .iter()
+                .enumerate()
+                .map(|(i, v)| {
+                    let label = if i < 4 {
+                        format!("Q{}", i + 1)
+                    } else if lines.len() == 5 {
+                        "OT".to_string()
+                    } else {
+                        format!("OT{}", i - 3)
+                    };
+                    format!("{label} {v}")
+                })
+                .collect();
+            p.push(format!(
+                "Points by period, {}: {}.",
+                name(t),
+                periods.join(", ")
+            ));
+        }
+        if let Some(r) = t["record"]
+            .as_array()
+            .and_then(|r| r.iter().find(|x| x["type"].as_str() == Some("total")))
+            .and_then(|r| r["displayValue"].as_str())
+        {
+            p.push(format!("{} are now {r} on the season.", name(t)));
+        }
+    }
+    let box_teams = doc["boxscore"]["teams"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default();
+    for t in &box_teams {
+        if let Some(line) = team_totals(t, t["team"]["displayName"].as_str().unwrap_or_default()) {
+            p.push(line);
+        }
+    }
+    for pl in doc["boxscore"]["players"].as_array().into_iter().flatten() {
+        let team = pl["team"]["displayName"].as_str().unwrap_or_default();
+        p.extend(player_lines(pl, team, 6));
+    }
+    let text = p.join("\n\n");
+    Ok(Some(Item {
+        source: src.name.clone(),
+        language: src.language.clone(),
+        url: format!("https://www.espn.com/nba/boxscore/_/gameId/{id}"),
+        title: format!("Final: {w} {ws}, {l} {ls}"),
+        summary: Some(text.clone()),
+        published_at: Some(now),
+        body_selector: None,
+        body: Some(text),
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -196,6 +478,53 @@ mod tests {
         assert_eq!(
             dates("2026-12-19T06:30:00Z".parse().unwrap()),
             ["20261218", "20261219", "20261220"]
+        );
+    }
+
+    #[test]
+    fn finished_game_becomes_a_box_score_item_in_plain_words() {
+        let json = include_str!("../../tests/fixtures/fetcher/summary.json");
+        let mut src = src();
+        src.kind = SourceKind::Results;
+        let now: Timestamp = "2026-12-20T06:30:00Z".parse().unwrap();
+        let it = parse_result(&src, json, now).unwrap().unwrap();
+        assert_eq!(it.title, "Final: Atlanta Hawks 99, Orlando Magic 91");
+        assert_eq!(
+            it.url,
+            "https://www.espn.com/nba/boxscore/_/gameId/401910146"
+        );
+        let b = it.body.as_deref().unwrap();
+        assert!(b.contains("Atlanta Hawks beat Orlando Magic 99-91"), "{b}");
+        assert!(b.contains("State Farm Arena"), "{b}");
+        assert!(
+            b.contains("Tristan da Silva (Orlando Magic): 17 points"),
+            "{b}"
+        );
+        assert!(b.contains("5 of 12 field goals"), "{b}");
+        assert!(b.contains("33 of 87 field goals (38%)"), "{b}");
+        // No "5-12" shorthand: every ratio is spelled "x of y".
+        assert!(!b.contains("5-12"), "{b}");
+        // Do-not-plays never appear.
+        assert!(!b.contains("Jevon Carter"), "{b}");
+        assert!(b.chars().count() < 6000, "{}", b.chars().count());
+    }
+
+    #[test]
+    fn only_recently_finished_games_are_listed() {
+        let json = include_str!("../../tests/fixtures/fetcher/scoreboard_final.json");
+        let first: Value = serde_json::from_str(json).unwrap();
+        let start = parse_ts(first["events"][0]["date"].as_str().unwrap()).unwrap();
+        let now = start + SignedDuration::from_hours(6);
+        assert!(!finished_ids(json, now).unwrap().is_empty());
+        let later = start + SignedDuration::from_hours(40);
+        assert!(finished_ids(json, later).unwrap().len() < finished_ids(json, now).unwrap().len());
+        assert_eq!(
+            result_dates("2026-12-20T06:30:00Z".parse().unwrap()),
+            ["20261219", "20261218"]
+        );
+        assert_eq!(
+            summary_url("https://x.test/nba/scoreboard", "7"),
+            "https://x.test/nba/summary?event=7"
         );
     }
 }

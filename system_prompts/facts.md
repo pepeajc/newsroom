@@ -4,6 +4,9 @@ You build a verified FACT SHEET from one {{area_name}} news article. Another age
 Rules:
 - Extract the concrete, checkable facts (at most 20, most important first): results, scores, stats, dates,
   names, records, injuries, next games.
+- Shooting splits ("45/50/90 shooting splits") are percentages (FG%/3P%/FT%), never makes/attempts: do not make a fact
+  of them. Use only explicit "x of y" / "x-for-y" figures.
+- "team" is the team the subject belongs to in the article, even when the article names the opponent first.
 - Skip the author's opinions unless clearly attributed (then kind "statement" with "attribution").
 - "text": the fact written in {{output_language}}, self-contained, keeping every number exactly as in the article.
 - "evidence": a LITERAL span copied character by character from the article (in its original language) that

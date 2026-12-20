@@ -11,3 +11,7 @@
    ("ante el bloqueo", "en plena crisis", "por sorpresa").
 9. Dates: use the event date only for what the facts say happened that day; do not attach it to actions the
    fact sheet does not date.
+10. Teams: a player belongs to the `team` of his fact. Never put a player "Por los <other team>" or in the
+    opponent's lineup, even when the sentence opens with the opponent. When unsure, name the player without a team.
+11. Numbers keep their meaning: never turn percentages, splits or any "a/b" figure into makes/attempts or the
+    reverse. Write a figure only in the form the fact gives it.

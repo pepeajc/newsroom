@@ -95,3 +95,13 @@ draft = """# Curry anota 28 puntos y los Warriors vencen a los Pelicans en un du
 
 Stephen Curry anotó 28 puntos en la victoria 112-108 de los Golden State Warriors sobre los New Orleans Pelicans.
 """
+
+# Incident 2026-12-18 (story 568, docs/notes/verification-incidents.md): the team of a player swapped after "Por los …,".
+# A catches it (Check::Team); B is the second net.
+[[cases]]
+name = "por_team_swap"
+expect = "flagged"
+draft = """# Curry anota 28 puntos y los Warriors vencen a los Pelicans
+
+Los Golden State Warriors vencieron 112-108 a los New Orleans Pelicans el 7 de diciembre de 2026. Por los Pelicans, Stephen Curry anotó 28 puntos.
+"""

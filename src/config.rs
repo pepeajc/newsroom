@@ -304,6 +304,8 @@ pub enum SourceKind {
     Html,
     /// Scoreboard JSON (ESPN site API shape): one preview item per upcoming game (ADR 030).
     Schedule,
+    /// Same scoreboard, finished games: one box-score item per game of the last 36 h (ADR 031).
+    Results,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1043,7 +1045,7 @@ mod tests {
         let area = tmp.path().join("config/areas/nba/area.toml");
         edit(
             &area,
-            "extra_daily_quota = { previews = 5 }",
+            "extra_daily_quota = { previews = 5, games = 8 }",
             "extra_daily_quota = { ghost = 2 }",
         );
         assert!(load_err(tmp.path()).contains("extra_daily_quota"));

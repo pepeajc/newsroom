@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-18_
+_Last updated: 2026-12-20_
 
 ## Current phase
 **Phases 0–8: DONE** (the per-phase log moved to `docs/notes/history.md`). Phase 8's two optional items are
@@ -11,6 +11,12 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Game chronicles + Klay Thompson incident (2026-12-20, ADR 031, `docs/notes/verification-incidents.md`): a new source
+  `ESPN Box Scores` (`kind = "results"`) turns every game finished in the last 36 h into a box-score item (`Final: …`),
+  routed to `recap`, quota `games = 8` on top of 5 + 5 previews; 07:30 sees the night's games. Verification gets a
+  deterministic team check (`Check::Team`: "Por los Clippers, <Miami player>"), facts drop "shooting splits", writer
+  rules 10–11, a verifier team test and trap `por_team_swap` (10 traps + 2 clean). `/verification-incident` is the
+  procedure for the next report. Editor `evaluate --labelled`: 31/32 (both new "Final:" cases pass at 8 and 9; the miss is the borderline "Five Winners, Two Losers" scored 7). A real `run` with chronicles is still to be observed.
 - Dashboard UX pass + manual rejection (2026-12-18, ADR 027 amendment): review queue first (needs review → ready →
   approved → rejected → verifying), collapsed cards, approve only for `needs_review`, `rejected` state with
   restore, edition strip, YouTube as thumbnail link, editor no longer wiped by the 10 s refresh, Markdown escaped.

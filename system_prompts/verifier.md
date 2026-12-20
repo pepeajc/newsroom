@@ -12,6 +12,9 @@ Verdicts:
 
 Rules:
 - Check each sentence on its own. Compare names and teams with the "subject" and "team" of the fact.
+- Team test, always: when a sentence puts a player on a team ("Por los Clippers, X…", "X, de los Clippers"), that team must
+  be the `team` of X's fact. A matching number does NOT make the sentence supported if the team is another one: "contradicted".
+- A ratio or percentage must keep the meaning the fact gives it (percent vs made/attempted).
 - A "rumour" fact may only be written with its attribution (who reported it) and as unconfirmed.
 - The event date is the fact `d1` (`DATE d1: …` in the header): a sentence that gives that date (in any format, or as the
   weekday and day of that date) is supported, and names `d1` in "fact_ids".

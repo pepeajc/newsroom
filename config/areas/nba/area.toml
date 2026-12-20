@@ -9,8 +9,9 @@ relevance_threshold = 7
 max_stories_per_day = 5
 editor_batch_size = 10
 max_age_hours = 36
-# Previews are extra: up to 5 a day on top of the 5 stories (ADR 030).
-extra_daily_quota = { previews = 5 }
+# Previews and game chronicles are extra: up to 5 previews (ADR 030) and 8 game stories (ADR 031) a day on top of the
+# 5 general stories. 8 keeps the morning run within ~3 h on the local model; raise it on a light-schedule day.
+extra_daily_quota = { previews = 5, games = 8 }
 
 [prefilter]
 include_words = []
@@ -54,6 +55,10 @@ priority_topics = [
 ignore_topics = ["Clickbait", "Betting content", "Advertorials"]
 rumours = "attributed_only"          # attributed_only | reject | allow
 editor_instructions = """
+Only items whose source is "ESPN Box Scores" (title "Final: <winner> <score>, <loser> <score>") are the official box score
+of a game finished in the last day: category games, writer recap, score 8 (9 or 10 for 40+ points, triple-double, record,
+overtime or an upset). This applies to no other source: articles titled "winners and losers", "player grades" or
+"breaking down the numbers" keep the rules below.
 Prefer items with verifiable data (stats, results, official confirmations).
 Routine game recaps with nothing remarkable score low.
 A game preview needs concrete facts (records, form, confirmed absences, time and place given in the text); a pick, prediction or "how to watch" listing scores 5 or less.

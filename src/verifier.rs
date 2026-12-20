@@ -24,6 +24,8 @@ pub enum Check {
     Quote,
     ProperNoun,
     RumourAttribution,
+    /// "Por los Clippers, <player>" where the sheet puts the player on another team (ADR 017 amendment).
+    Team,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -359,6 +361,118 @@ fn check_rumours(body: &str, sheet: &FactSheet, issues: &mut Vec<Issue>) {
     }
 }
 
+/// Words that announce the player's own team: "Por los Clippers, X anotó…".
+const TEAM_MARKERS: [&str; 5] = ["por los ", "por las ", "por el ", "por la ", "por "];
+
+/// Splits at a sentence end: `.`/`!`/`?` followed by whitespace and an uppercase letter ("Jr. logró" stays whole).
+fn sentences(body: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    let chars: Vec<(usize, char)> = body.char_indices().collect();
+    for (i, &(at, c)) in chars.iter().enumerate() {
+        let end = matches!(c, '!' | '?' | '.') || c == '\n';
+        let next_upper = chars[i + 1..]
+            .iter()
+            .find(|(_, n)| !n.is_whitespace())
+            .is_some_and(|(_, n)| n.is_uppercase());
+        let gap = chars.get(i + 1).is_some_and(|(_, n)| n.is_whitespace());
+        if (end && gap && next_upper) || c == '\n' {
+            out.push(&body[start..at + c.len_utf8()]);
+            start = at + c.len_utf8();
+        }
+    }
+    out.push(&body[start..]);
+    out
+}
+
+/// `phrase` (a team as written in the draft: "Clippers", "Los Angeles Clippers") names the team `team` of the
+/// sheet ("Miami Heat"): same last word, or every word of the phrase is part of the team name.
+fn same_team(phrase: &str, team: &str) -> bool {
+    let (p, t): (Vec<String>, Vec<String>) = (words(phrase).collect(), words(team).collect());
+    match (p.last(), t.last()) {
+        (Some(a), Some(b)) => a == b || p.iter().all(|w| t.contains(w)),
+        _ => false,
+    }
+}
+
+/// "Por los Clippers, Klay Thompson…": the team announced after "por" must be the team the sheet gives to
+/// every sheet subject named in the same sentence (any of that subject's facts is enough: trades). A capitalised
+/// phrase that is itself a sheet subject ("por Giannis") is a person, not a team, and is ignored.
+fn check_teams(body: &str, sheet: &FactSheet, issues: &mut Vec<Issue>) {
+    let subjects: Vec<&str> = sheet
+        .facts
+        .iter()
+        .map(|f| f.subject.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .collect();
+    let is_subject_word = |w: &str| subjects.iter().any(|s| words(s).any(|x| x == w));
+    for sentence in sentences(body) {
+        let folded = fold(sentence);
+        let original: Vec<&str> = sentence.split_whitespace().collect();
+        for marker in TEAM_MARKERS {
+            let Some(pos) = folded.find(marker) else {
+                continue;
+            };
+            // Only the opening construction "Por los Clippers, …": mid-sentence "por X" is too ambiguous
+            // ("un traspaso por Zubac").
+            if folded[..pos].chars().any(char::is_alphanumeric) {
+                continue;
+            }
+            // The capitalised run right after the marker, from the original text.
+            let before = folded[..pos].split_whitespace().count();
+            let skip = marker.split_whitespace().count();
+            let phrase: Vec<&str> = original
+                .iter()
+                .skip(before + skip)
+                .take(4)
+                .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+                .take_while(|w| w.chars().next().is_some_and(char::is_uppercase))
+                .collect();
+            let Some(stop) = original
+                .iter()
+                .skip(before + skip)
+                .take(phrase.len())
+                .position(|w| w.ends_with(','))
+            else {
+                continue; // not followed by a comma: not the opening construction
+            };
+            let phrase = phrase[..=stop].join(" ");
+            if phrase.is_empty() || words(&phrase).any(|w| is_subject_word(&w)) {
+                continue;
+            }
+            let mut named: Vec<&str> = Vec::new();
+            for f in &sheet.facts {
+                let subj = fold(&f.subject);
+                if subj.is_empty() || f.team.trim().is_empty() || !folded.contains(&subj) {
+                    continue;
+                }
+                if named.contains(&f.subject.as_str()) {
+                    continue;
+                }
+                named.push(&f.subject);
+                let teams: Vec<&str> = sheet
+                    .facts
+                    .iter()
+                    .filter(|g| g.subject == f.subject && !g.team.trim().is_empty())
+                    .map(|g| g.team.as_str())
+                    .collect();
+                if !teams.iter().any(|t| same_team(&phrase, t)) {
+                    issues.push(Issue {
+                        check: Check::Team,
+                        item: phrase.clone(),
+                        detail: format!(
+                            "\"por {phrase}\" but the sheet puts {} on {}",
+                            f.subject,
+                            teams.join(" / ")
+                        ),
+                    });
+                }
+            }
+            break;
+        }
+    }
+}
+
 /// Runs Verification A on a draft (`body` = headline + text, without front matter). `known` is the area KB
 /// vocabulary ([`kb_vocabulary`]); pass an empty set when there is no KB.
 pub fn check_draft(
@@ -379,6 +493,7 @@ pub fn check_draft(
         check_proper_nouns(body, sheet, glossary, known, &mut issues);
     }
     check_rumours(body, sheet, &mut issues);
+    check_teams(body, sheet, &mut issues);
     issues
 }
 
@@ -1038,7 +1153,7 @@ mod tests {
     #[test]
     fn labelled_batteries_are_well_formed() {
         for (file, want_traps, want_clean) in [
-            ("tests/eval/nba/verifier.toml", 9, 2),
+            ("tests/eval/nba/verifier.toml", 10, 2),
             ("tests/eval/nba/verifier_headlines.toml", 1, 1),
         ] {
             let path = std::path::Path::new(file);
@@ -1070,5 +1185,31 @@ mod tests {
                 "{file}: update this test and the notes together"
             );
         }
+    }
+
+    #[test]
+    fn por_team_must_be_the_players_team_in_the_sheet() {
+        // The 2026-12-18 incident (story 568): "Por los Clippers, Klay Thompson…" with Thompson on Miami.
+        let only = |body: &str| -> Vec<Issue> {
+            run(body)
+                .into_iter()
+                .filter(|i| i.check == Check::Team)
+                .collect()
+        };
+        let bad = only("Por los New Orleans Pelicans, Stephen Curry anotó 28 puntos.");
+        assert_eq!(bad.len(), 1, "{bad:?}");
+        assert!(bad[0].detail.contains("Golden State Warriors"));
+        assert!(only("Por los Pelicans, Stephen Curry anotó 28 puntos.").len() == 1);
+        // Right team (full name, short name) and a person after "por" are fine.
+        assert!(only("Por los Warriors, Stephen Curry anotó 28 puntos.").is_empty());
+        assert!(only("Por Golden State, Stephen Curry anotó 28 puntos.").is_empty());
+        assert!(only("Los puntos fueron anotados por Stephen Curry.").is_empty());
+        assert!(only("Curry lideró con 28 puntos, por delante de Zion.").is_empty());
+        assert!(only("Los Lakers exploran un traspaso por Zubac, según ESPN.").is_empty());
+        // "Jr." does not end the sentence.
+        assert_eq!(
+            sentences("Tim Hardaway Jr. logró 14 puntos. Por los Heat, otro.").len(),
+            2
+        );
     }
 }

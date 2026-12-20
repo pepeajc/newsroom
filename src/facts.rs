@@ -426,6 +426,10 @@ pub fn build_sheet(answer: &Value, input: &Input) -> Result<Built> {
             drop("no evidence");
         } else if f.evidence.chars().count() > MAX_EVIDENCE_CHARS {
             drop("evidence too long");
+        } else if f.evidence.to_lowercase().contains("split") {
+            // "14 points on 45/50/90 shooting splits" is FG%/3P%/FT%: written as a plain ratio it reads as 45 of
+            // 50 shots (story 568, 2026-12-18). Not worth the risk: the points and made threes stay as facts.
+            drop("shooting splits are percentages, not makes/attempts");
         } else if !evidence_in(&source, &norm(&f.evidence)) {
             drop(&format!(
                 "evidence is not a literal span of the article: «{}»",
@@ -909,5 +913,29 @@ mod tests {
                 .is_none()
         );
         assert_eq!(s["properties"]["facts"]["maxItems"], MAX_FACTS);
+    }
+
+    #[test]
+    fn shooting_splits_are_dropped() {
+        let article =
+            "He scored 14 points on 45/50/90 shooting splits and nailed 4 out of his 8 threes.";
+        let a = sheet(
+            vec![
+                fact(
+                    "Klay Thompson anotó 14 puntos con una efectividad de 45/50.",
+                    "He scored 14 points on 45/50/90 shooting splits",
+                ),
+                fact(
+                    "Klay Thompson encestó 4 de sus 8 triples.",
+                    "nailed 4 out of his 8 threes",
+                ),
+            ],
+            vec![],
+            "",
+        );
+        let built = build_sheet(&a, &input(article)).unwrap();
+        let kept: Vec<&str> = built.sheet.facts.iter().map(|f| f.text.as_str()).collect();
+        assert_eq!(kept, ["Klay Thompson encestó 4 de sus 8 triples."]);
+        assert!(built.dropped[0].reason.contains("splits"));
     }
 }

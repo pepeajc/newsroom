@@ -375,3 +375,24 @@ published = "2026-12-18T14:00:00Z"
 categories = ["previews", "injuries"]
 pass = true
 note = "Upcoming game with confirmed absences and form"
+
+# Game chronicles (ADR 031): ESPN box-score items, 2026-12-19 games. Must be approved as `games`.
+[[items]]
+title = "Final: Atlanta Hawks 99, Orlando Magic 91"
+summary = "Atlanta Hawks beat Orlando Magic 99-91 (status: Final). Orlando Magic visited Atlanta Hawks. The game was played at State Farm Arena in Atlanta, GA, with an attendance of 15019. Orlando Magic team totals: 33 of 87 field goals (38%), 12 of 44 three-pointers (27%), 55 rebounds. Nickeil Alexander-Walker (Atlanta Hawks): 24 points, 7 of 21 field goals."
+source = "ESPN Box Scores"
+language = "en"
+published = "2026-12-20T06:30:00Z"
+categories = ["games"]
+pass = true
+note = "Routine game from the box-score feed: still a chronicle (ADR 031)"
+
+[[items]]
+title = "Final: Dallas Mavericks 128, Chicago Bulls 107"
+summary = "Dallas Mavericks beat Chicago Bulls 128-107 (status: Final). Chicago Bulls visited Dallas Mavericks. Cooper Flagg (Dallas Mavericks): 48 points, 9 rebounds, 5 assists, 17 of 25 field goals."
+source = "ESPN Box Scores"
+language = "en"
+published = "2026-12-20T06:30:00Z"
+categories = ["games"]
+pass = true
+note = "Exceptional line in a box-score item"

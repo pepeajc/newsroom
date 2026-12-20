@@ -1,0 +1,1 @@
+../../.claude/commands/verification-incident.md

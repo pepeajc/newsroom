@@ -32,7 +32,7 @@ Three fixes for the false alarms of the live run of 2026-12-14 (`docs/STATUS.md`
   story 309 had the `Wemby` issue.
 - Length gate: unit test `length_gate_uses_the_writer_range` (bounds inclusive). Story 301 (128 words, recap 150–500) is
   the live example: with the gate it is `needs_review` instead of `verified`.
-- Trap battery (`tests/eval/nba/verifier.toml`, 9 traps + 2 clean, `qwen3.5:4b`): **9/9 traps caught, 0/2 false alarms**
+- Trap battery (`tests/eval/nba/verifier.toml`, 9 traps + 2 clean at the time, `qwen3.5:4b`; now 10 traps, see verification-incidents.md): **9/9 traps caught, 0/2 false alarms**
   after the changes (the run before the event-date id gave 9/9 and 1/2, the false alarm being `clean_recap`).
 - Headline battery (`verifier_headlines.toml`): see `verifier-headlines.md`.
 

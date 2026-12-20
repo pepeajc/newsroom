@@ -1,0 +1,38 @@
+# Verification incidents
+
+Every error that reaches a reader (or the review queue) is an **incident**: we fix the layer that should have caught
+it and add a regression case so it cannot come back. Report it to the agent with the draft (story id, day, wrong
+sentence) — `/verification-incident` runs the procedure below.
+
+## Procedure
+1. **Locate**: draft in `output/<area>/<day>/`, fact sheet in `fact_sheets` (DB), report next to the draft.
+2. **Classify the layer that failed** (one incident can fail several):
+   - *Facts* (the sheet is wrong or lossy) → rule in `system_prompts/facts.md` or a drop rule in `facts.rs`.
+   - *Writer* (the sheet was right, the draft changed it) → rule in `system_prompts/faithfulness_rules.md`.
+   - *Verification A* (deterministic) → a new check or a tighter one in `verifier.rs`, with a unit test.
+   - *Verification B* (LLM said "supported") → sharpen `system_prompts/verifier.md`.
+3. **Regression case**: a trap in `tests/eval/nba/verifier.toml` (update the counts in
+   `labelled_batteries_are_well_formed` and `verifier-followups.md`), plus a unit test for any new A check/drop rule.
+4. **Log it** below (one entry, newest first) and mention it in `docs/STATUS.md`. A new rule that changes behaviour
+   gets an ADR amendment (017 for A, 018 for B, 014 for facts).
+5. Reject or fix the live draft in the dashboard (already-sent digests need a manual correction).
+
+Prefer deterministic fixes (A, facts drops) over prompt wording: prompts lower the rate, code removes the class.
+
+## Log
+
+### 2026-12-18 — story 568 (recap, `verified`): Klay Thompson "por los Clippers", "45/50"
+- Draft: «Por los Clippers, Klay Thompson anotó 14 puntos con una efectividad de 45/50, encestando 4 de sus 8 intentos
+  de triple.» Thompson plays for Miami (KB card; the fact itself had `team: Miami Heat`). Source (SI): "14 points on
+  45/50 shooting splits" = FG%/3P%/FT% percentages.
+- Two failures: (1) **writer** moved the player to the opponent after opening the sentence with "Por los Clippers,";
+  **B** said "supported" because the numbers matched f7/f8 and it did not compare the team; A had no team check.
+  (2) **facts** kept "shooting splits" as a literal number; the writer then read it as makes/attempts (45 of 50 shots
+  is impossible for 14 points; nothing checked plausibility).
+- Fixes: A `Check::Team` (opening "Por <team>," must be the team of every sheet subject named in the sentence;
+  mid-sentence "por X" ignored: "traspaso por Zubac"); facts drop any fact whose evidence mentions "splits";
+  rules 10–11 in `faithfulness_rules.md`, team test + ratio meaning in `verifier.md`, `facts.md` rule.
+- Regression: trap `por_team_swap` (battery now 10 traps + 2 clean), unit tests `por_team_must_be_the_players_team_in_the_sheet`
+  and `shooting_splits_are_dropped`.
+- Not fixed (open): B alone does not reliably compare teams; the roster in the KB (`plays_for`) is not used by A.
+  If it recurs with a team that is not in the sheet, add a KB-based check (player card team on the event date).

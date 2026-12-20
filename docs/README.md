@@ -44,6 +44,7 @@ template for the next one.
 | [028-daily-digest-email.md](decisions/028-daily-digest-email.md) | Daily digest email: `deliver`, sections, 08:30 timer, idempotent, disabled by default |
 | [029-selection-duplicate-guard.md](decisions/029-selection-duplicate-guard.md) | Daily selection skips a second report of the same single-subject event (same category, shared person) |
 | [030-game-previews.md](decisions/030-game-previews.md) | Previews: category `previews` + writer `preview` from RSS + ESPN scoreboard calendar; NBA.com unusable (403) |
+| [031-game-chronicles.md](decisions/031-game-chronicles.md) | Game chronicles: ESPN box score per finished game (`kind = "results"`), quota `games = 8`, editor rule |
 | [000](decisions/000-template.md) | Template for the next ADR |
 
 ## Notes
@@ -78,6 +79,7 @@ plans of finished phases (kept for history).
 | [sources-tennis.md](notes/sources-tennis.md) | Tennis source candidates (inactive) and activation checklist |
 | [verifier-headlines.md](notes/verifier-headlines.md) | Headline false positive: cause, fix and measurements |
 | [verifier-followups.md](notes/verifier-followups.md) | Verifier false alarms: KB names, table headers, length gate (2026-12-14) |
+| [verification-incidents.md](notes/verification-incidents.md) | Procedure + log for errors that reach a draft (`/verification-incident`); first: Klay Thompson, story 568 |
 
 ## Archive
 

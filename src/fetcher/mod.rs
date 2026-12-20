@@ -65,12 +65,46 @@ pub async fn fetch_source(http: &Http, src: &Source) -> Result<Vec<Item>> {
         items.truncate(src.max_items);
         return Ok(items);
     }
+    if src.kind == SourceKind::Results {
+        return fetch_results(http, src).await;
+    }
     let body = http.get_text(&src.url).await?;
     match src.kind {
-        SourceKind::Schedule => unreachable!("handled above"),
+        SourceKind::Schedule | SourceKind::Results => unreachable!("handled above"),
         SourceKind::Rss => listing::parse_feed(src, &body),
         SourceKind::Html => listing::parse_listing(src, &src.url, &body),
     }
+}
+
+/// Finished games of the scoreboard (US days "now − 8 h" and the one before): one summary request per game.
+/// A game whose summary fails is skipped (the next run tries again); a failing scoreboard fails the source.
+async fn fetch_results(http: &Http, src: &Source) -> Result<Vec<Item>> {
+    let now = Timestamp::now();
+    let mut ids = Vec::new();
+    for day in schedule::result_dates(now) {
+        let url = format!(
+            "{}{}dates={day}",
+            src.url,
+            if src.url.contains('?') { '&' } else { '?' }
+        );
+        for id in schedule::finished_ids(&http.get_text(&url).await?, now)? {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    let mut items = Vec::new();
+    for id in ids.into_iter().take(src.max_items) {
+        match http.get_text(&schedule::summary_url(&src.url, &id)).await {
+            Ok(json) => match schedule::parse_result(src, &json, now) {
+                Ok(Some(item)) => items.push(item),
+                Ok(None) => {}
+                Err(e) => eprintln!("[warn] game {id}: {e:#}"),
+            },
+            Err(e) => eprintln!("[warn] game {id}: {e:#}"),
+        }
+    }
+    Ok(items)
 }
 
 /// Downloads an article page and extracts its body.
