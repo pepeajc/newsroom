@@ -395,82 +395,172 @@ fn same_team(phrase: &str, team: &str) -> bool {
     }
 }
 
+/// The team phrase of an opening "Por los Clippers, …" ("Clippers", "Los Angeles Clippers"), as written in the
+/// draft. Mid-sentence "por X" is too ambiguous ("un traspaso por Zubac") and returns `None`, like a "por" that is not
+/// followed by a capitalised run and a comma.
+fn opening_team_phrase(sentence: &str) -> Option<String> {
+    let folded = fold(sentence);
+    let original: Vec<&str> = sentence.split_whitespace().collect();
+    for marker in TEAM_MARKERS {
+        let Some(pos) = folded.find(marker) else {
+            continue;
+        };
+        if folded[..pos].chars().any(char::is_alphanumeric) {
+            continue;
+        }
+        let before = folded[..pos].split_whitespace().count();
+        let skip = marker.split_whitespace().count();
+        let phrase: Vec<&str> = original
+            .iter()
+            .skip(before + skip)
+            .take(4)
+            .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
+            .take_while(|w| w.chars().next().is_some_and(char::is_uppercase))
+            .collect();
+        let stop = original
+            .iter()
+            .skip(before + skip)
+            .take(phrase.len())
+            .position(|w| w.ends_with(','))?;
+        return Some(phrase[..=stop].join(" "));
+    }
+    None
+}
+
 /// "Por los Clippers, Klay Thompson…": the team announced after "por" must be the team the sheet gives to
 /// every sheet subject named in the same sentence (any of that subject's facts is enough: trades). A capitalised
 /// phrase that is itself a sheet subject ("por Giannis") is a person, not a team, and is ignored.
 fn check_teams(body: &str, sheet: &FactSheet, issues: &mut Vec<Issue>) {
+    // Person-like subjects only: a team as subject (its own `team`, or a name of it) is a possible "por <team>".
     let subjects: Vec<&str> = sheet
         .facts
         .iter()
+        .filter(|f| f.team.trim().is_empty() || !same_team(&f.subject, &f.team))
         .map(|f| f.subject.as_str())
         .filter(|s| !s.trim().is_empty())
         .collect();
     let is_subject_word = |w: &str| subjects.iter().any(|s| words(s).any(|x| x == w));
     for sentence in sentences(body) {
+        let Some(phrase) = opening_team_phrase(sentence) else {
+            continue;
+        };
+        let names_a_sheet_team = sheet
+            .facts
+            .iter()
+            .any(|f| !f.team.trim().is_empty() && same_team(&phrase, &f.team));
+        if phrase.is_empty() || (!names_a_sheet_team && words(&phrase).any(|w| is_subject_word(&w)))
+        {
+            continue;
+        }
         let folded = fold(sentence);
-        let original: Vec<&str> = sentence.split_whitespace().collect();
-        for marker in TEAM_MARKERS {
-            let Some(pos) = folded.find(marker) else {
-                continue;
-            };
-            // Only the opening construction "Por los Clippers, …": mid-sentence "por X" is too ambiguous
-            // ("un traspaso por Zubac").
-            if folded[..pos].chars().any(char::is_alphanumeric) {
+        let mut named: Vec<&str> = Vec::new();
+        for f in &sheet.facts {
+            let subj = fold(&f.subject);
+            if subj.is_empty() || f.team.trim().is_empty() || !folded.contains(&subj) {
                 continue;
             }
-            // The capitalised run right after the marker, from the original text.
-            let before = folded[..pos].split_whitespace().count();
-            let skip = marker.split_whitespace().count();
-            let phrase: Vec<&str> = original
+            if named.contains(&f.subject.as_str()) {
+                continue;
+            }
+            named.push(&f.subject);
+            let teams: Vec<&str> = sheet
+                .facts
                 .iter()
-                .skip(before + skip)
-                .take(4)
-                .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()))
-                .take_while(|w| w.chars().next().is_some_and(char::is_uppercase))
+                .filter(|g| g.subject == f.subject && !g.team.trim().is_empty())
+                .map(|g| g.team.as_str())
                 .collect();
-            let Some(stop) = original
-                .iter()
-                .skip(before + skip)
-                .take(phrase.len())
-                .position(|w| w.ends_with(','))
-            else {
-                continue; // not followed by a comma: not the opening construction
-            };
-            let phrase = phrase[..=stop].join(" ");
-            if phrase.is_empty() || words(&phrase).any(|w| is_subject_word(&w)) {
-                continue;
+            if !teams.iter().any(|t| same_team(&phrase, t)) {
+                issues.push(Issue {
+                    check: Check::Team,
+                    item: phrase.clone(),
+                    detail: format!(
+                        "\"por {phrase}\" but the sheet puts {} on {}",
+                        f.subject,
+                        teams.join(" / ")
+                    ),
+                });
             }
-            let mut named: Vec<&str> = Vec::new();
-            for f in &sheet.facts {
-                let subj = fold(&f.subject);
-                if subj.is_empty() || f.team.trim().is_empty() || !folded.contains(&subj) {
-                    continue;
-                }
-                if named.contains(&f.subject.as_str()) {
-                    continue;
-                }
-                named.push(&f.subject);
-                let teams: Vec<&str> = sheet
-                    .facts
-                    .iter()
-                    .filter(|g| g.subject == f.subject && !g.team.trim().is_empty())
-                    .map(|g| g.team.as_str())
-                    .collect();
-                if !teams.iter().any(|t| same_team(&phrase, t)) {
-                    issues.push(Issue {
-                        check: Check::Team,
-                        item: phrase.clone(),
-                        detail: format!(
-                            "\"por {phrase}\" but the sheet puts {} on {}",
-                            f.subject,
-                            teams.join(" / ")
-                        ),
-                    });
-                }
-            }
-            break;
         }
     }
+}
+
+/// Same opening construction, judged by the KB instead of the sheet: the team named after "Por" must be one of the
+/// `plays_for` teams of every KB player named in the sentence on the event date. Catches a player the sheet does not
+/// carry a team for. Players without a `plays_for` relation on that date are skipped (the KB does not know).
+fn check_teams_kb(
+    body: &str,
+    sheet: &FactSheet,
+    tagger: &crate::kb::Tagger,
+    issues: &mut Vec<Issue>,
+) {
+    use crate::kb::Kind;
+    let Some(date) = sheet
+        .event_date
+        .as_deref()
+        .and_then(|d| d.parse::<Date>().ok())
+    else {
+        return;
+    };
+    let kb = &tagger.kb;
+    for sentence in sentences(body) {
+        let Some(phrase) = opening_team_phrase(sentence) else {
+            continue;
+        };
+        let named_teams: Vec<usize> = tagger
+            .index
+            .scan(kb, &phrase, date)
+            .mentions
+            .iter()
+            .map(|m| m.card)
+            .filter(|&c| kb.cards[c].kind == Kind::Team)
+            .collect();
+        if named_teams.is_empty() {
+            continue;
+        }
+        for m in tagger.index.scan(kb, sentence, date).mentions {
+            let card = &kb.cards[m.card];
+            if card.kind != Kind::Player {
+                continue;
+            }
+            let own: Vec<usize> = kb
+                .own_relations_on(m.card, date)
+                .into_iter()
+                .filter(|(r, _)| r.kind == "plays_for")
+                .filter_map(|(r, _)| kb.index_of(&r.target))
+                .collect();
+            if own.is_empty() || own.iter().any(|t| named_teams.contains(t)) {
+                continue;
+            }
+            let already = issues
+                .iter()
+                .any(|i| i.check == Check::Team && fold(&i.detail).contains(&fold(&card.name)));
+            if already {
+                continue;
+            }
+            issues.push(Issue {
+                check: Check::Team,
+                item: phrase.clone(),
+                detail: format!(
+                    "\"por {phrase}\" but the KB puts {} on {} on {date}",
+                    card.name,
+                    own.iter()
+                        .map(|&t| kb.cards[t].name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                ),
+            });
+        }
+    }
+}
+
+/// The area KB with its alias index, for the checks that need more than the sheet; `None` when it is missing.
+pub fn kb_tagger(
+    cfg: &crate::config::Config,
+    area: &crate::config::Area,
+) -> Option<crate::kb::Tagger> {
+    crate::kb::Kb::load(&cfg.root, area.id())
+        .and_then(crate::kb::Tagger::new)
+        .ok()
 }
 
 /// Runs Verification A on a draft (`body` = headline + text, without front matter). `known` is the area KB
@@ -576,22 +666,27 @@ impl Switches {
 }
 
 /// Verification A, then B when `ollama` is given.
+#[allow(clippy::too_many_arguments)]
 pub async fn verify_text(
     cfg: &crate::config::Config,
     area: &crate::config::Area,
     ollama: Option<&crate::llm::Llm>,
     known: &HashSet<String>,
+    tagger: Option<&crate::kb::Tagger>,
     body: &str,
     sheet: &FactSheet,
     model: &crate::config::ModelSpec,
 ) -> anyhow::Result<Report> {
-    let issues = check_draft(
+    let mut issues = check_draft(
         body,
         sheet,
         &area.glossary,
         known,
         Switches::from_config(cfg),
     );
+    if let Some(t) = tagger {
+        check_teams_kb(body, sheet, t, &mut issues);
+    }
     let sentences = match ollama {
         Some(o) => crate::verifier_b::verify_body(cfg, area, o, body, sheet, model).await?,
         None => vec![],
@@ -648,6 +743,7 @@ pub async fn run(
         rows.retain(|r| r.verification != "approved_manual" && r.verification != "rejected");
     }
     let known = kb_vocabulary(cfg, area);
+    let tagger = kb_tagger(cfg, area);
     println!("Verify: {} drafts.", rows.len());
     for row in rows {
         let path = cfg.root.join(&row.file_path);
@@ -679,7 +775,17 @@ pub async fn run(
                 std::fs::write(&path, &text)?;
             }
             let (_, body) = crate::writer::split_front_matter(&text);
-            report = verify_text(cfg, area, ollama, &known, body, &sheet, model).await?;
+            report = verify_text(
+                cfg,
+                area,
+                ollama,
+                &known,
+                tagger.as_ref(),
+                body,
+                &sheet,
+                model,
+            )
+            .await?;
             print_report(&report);
             let (Some(ollama), false) = (ollama, report.passes(v.max_unsupported_claims)) else {
                 break;
@@ -794,8 +900,19 @@ pub async fn eval_labelled(
     )?;
     let (mut traps, mut caught, mut clean, mut false_alarms) = (0, 0, 0, 0);
     let known = kb_vocabulary(cfg, area);
+    let tagger = kb_tagger(cfg, area);
     for c in &eval.cases {
-        let r = verify_text(cfg, area, ollama, &known, &c.draft, &sheet, model).await?;
+        let r = verify_text(
+            cfg,
+            area,
+            ollama,
+            &known,
+            tagger.as_ref(),
+            &c.draft,
+            &sheet,
+            model,
+        )
+        .await?;
         let flagged = !r.issues.is_empty() || !r.flagged().is_empty();
         let by = match (r.issues.is_empty(), r.flagged().is_empty()) {
             (false, false) => "A+B",
@@ -1206,10 +1323,80 @@ mod tests {
         assert!(only("Los puntos fueron anotados por Stephen Curry.").is_empty());
         assert!(only("Curry lideró con 28 puntos, por delante de Zion.").is_empty());
         assert!(only("Los Lakers exploran un traspaso por Zubac, según ESPN.").is_empty());
+        // A game fact whose subject names both teams ("Miami Heat vs LA Clippers") must not hide the team.
+        let mut s2 = sheet();
+        s2.facts.push(fact(
+            "f9",
+            "datum",
+            "t",
+            "Warriors vs Pelicans",
+            "New Orleans Pelicans",
+        ));
+        let mut issues = vec![];
+        check_teams(
+            "Por los Pelicans, Stephen Curry anotó 28 puntos.",
+            &s2,
+            &mut issues,
+        );
+        assert_eq!(issues.len(), 1, "{issues:?}");
         // "Jr." does not end the sentence.
         assert_eq!(
             sentences("Tim Hardaway Jr. logró 14 puntos. Por los Heat, otro.").len(),
             2
         );
+    }
+
+    #[test]
+    fn kb_knows_the_team_when_the_sheet_does_not() {
+        use crate::kb::{Kb, RelationKind, Tagger, parse_card};
+        use std::collections::BTreeMap;
+        use std::path::Path;
+        let card = |id: &str, kind: &str, name: &str, rel: &str| {
+            parse_card(
+                &format!(
+                    "+++\nid = \"{id}\"\nkind = \"{kind}\"\nname = \"{name}\"\nupdated = 2026-12-08\n{rel}+++\n"
+                ),
+                Path::new("c.md"),
+            )
+            .unwrap()
+        };
+        let cards = vec![
+            card(
+                "miami-heat",
+                "team",
+                "Miami Heat",
+                "nicknames = [\"Heat\"]\n",
+            ),
+            card(
+                "la-clippers",
+                "team",
+                "Los Angeles Clippers",
+                "nicknames = [\"Clippers\"]\n",
+            ),
+            card(
+                "klay-thompson",
+                "player",
+                "Klay Thompson",
+                "[[relations]]\nkind = \"plays_for\"\ntarget = \"miami-heat\"\n",
+            ),
+        ];
+        let kinds = BTreeMap::from([("plays_for".to_string(), RelationKind::default())]);
+        let tagger = Tagger::new(Kb::from_cards(cards, kinds)).unwrap();
+        // Sheet without team for Thompson: only the KB can tell.
+        let mut sheet = sheet();
+        sheet.event_date = Some("2026-12-18".into());
+        let run_kb = |sheet: &FactSheet, body: &str| {
+            let mut issues = vec![];
+            check_teams_kb(body, sheet, &tagger, &mut issues);
+            issues
+        };
+        let bad = run_kb(&sheet, "Por los Clippers, Klay Thompson anotó 14 puntos.");
+        assert_eq!(bad.len(), 1, "{bad:?}");
+        assert!(bad[0].detail.contains("Miami Heat"), "{bad:?}");
+        assert!(run_kb(&sheet, "Por el Heat, Klay Thompson anotó 14 puntos.").is_empty());
+        assert!(run_kb(&sheet, "Klay Thompson anotó 14 puntos ante los Clippers.").is_empty());
+        // Unknown date: nothing to judge.
+        sheet.event_date = None;
+        assert!(run_kb(&sheet, "Por los Clippers, Klay Thompson anotó 14 puntos.").is_empty());
     }
 }

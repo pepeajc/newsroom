@@ -14,7 +14,7 @@ found no DNS and stored 0 articles.
 - Game chronicles + Klay Thompson incident (2026-12-20, ADR 031, `docs/notes/verification-incidents.md`): a new source
   `ESPN Box Scores` (`kind = "results"`) turns every game finished in the last 36 h into a box-score item (`Final: …`),
   routed to `recap`, quota `games = 8` on top of 5 + 5 previews; 07:30 sees the night's games. Verification gets a
-  deterministic team check (`Check::Team`: "Por los Clippers, <Miami player>"), facts drop "shooting splits", writer
+  deterministic team check (`Check::Team`: "Por los Clippers, <Miami player>", against the sheet and against the KB `plays_for`), facts drop "shooting splits", writer
   rules 10–11, a verifier team test and trap `por_team_swap` (10 traps + 2 clean). `/verification-incident` is the
   procedure for the next report. Editor `evaluate --labelled`: 31/32 (both new "Final:" cases pass at 8 and 9; the miss is the borderline "Five Winners, Two Losers" scored 7). A real `run` with chronicles is still to be observed.
 - Dashboard UX pass + manual rejection (2026-12-18, ADR 027 amendment): review queue first (needs review → ready →
@@ -29,7 +29,7 @@ found no DNS and stored 0 articles.
   have merged them); the digest is idempotent per draft, late approvals go out as an update (timer also at 11:30).
   Existing duplicate 530 (or 518) of 2026-12-18 still has to be rejected by hand in the dashboard. 162 tests green.
 - Daily digest email (2026-12-18, ADR 028): `newsroom deliver` + `newsroom-deliver.timer` (08:30), sections per
-  writer, Resend/file transport, idempotent per day, dashboard preview/send. **Disabled**: to go live set
+  writer, Resend/file transport, idempotent per day, dashboard preview/send. **Live since 2026-12-19** (`enabled = true`, Resend; first mails on the 19th and 20th). To change it set
   `[delivery]` (`enabled`, `from`, `to`) in `config/global.toml`, `RESEND_API_KEY` in `env.local` (verified sender
   domain), `cargo build --release`, then "Install timer" + "Enable" in the dashboard. 159 tests green.
 - Verifier and manual-approval fixes from the morning review (2026-12-18): A accepts quotes found in the sheet headline;

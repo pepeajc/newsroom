@@ -39,3 +39,7 @@ Status: accepted (2026-12-10). Implements PLAN §6 "Verification A".
   punctuation. Copying the sheet can only make the draft more faithful, and it saves a writer retry that often fails
   (story 367: "máximo anotador de los tiempos" for "de todos los tiempos", two retries did not fix it). Anything further
   off is left to the check and the retry. `--no-llm` stores nothing, so it does not repair.
+- **Amendment 2026-12-20 — team check.** `Check::Team`: a sentence opening "Por <team>, …" must name the team the sheet
+  gives to the sheet subjects in it, and (second check, `check_teams_kb`, with the area KB) a `plays_for` team of the KB
+  players in it on the event date. Only the opening form is judged (mid-sentence "por X" is ambiguous: "traspaso por
+  Zubac"). Story 568 incident, `docs/notes/verification-incidents.md`. `verify_text` takes the KB `Tagger` for this.

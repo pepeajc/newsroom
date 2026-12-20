@@ -34,5 +34,10 @@ Prefer deterministic fixes (A, facts drops) over prompt wording: prompts lower t
   rules 10–11 in `faithfulness_rules.md`, team test + ratio meaning in `verifier.md`, `facts.md` rule.
 - Regression: trap `por_team_swap` (battery now 10 traps + 2 clean), unit tests `por_team_must_be_the_players_team_in_the_sheet`
   and `shooting_splits_are_dropped`.
-- Not fixed (open): B alone does not reliably compare teams; the roster in the KB (`plays_for`) is not used by A.
-  If it recurs with a team that is not in the sheet, add a KB-based check (player card team on the event date).
+- Second net (same day): A also asks the KB (`check_teams_kb`): the team after an opening "Por …," must be a
+  `plays_for` team of every KB player named in the sentence on the event date (players without that relation are
+  skipped). Running it on the real draft showed the sheet check alone had **missed** the incident: the game fact's
+  subject was "Miami Heat vs LA Clippers", so "Clippers" looked like a person's name; a phrase that names one of the
+  sheet's teams is now never taken for a person. Both checks flag story 568 (`verify --story 568 --all --no-llm`).
+- Still open: the KB check needs the player's `plays_for` card to be current (weekly roster check, ADR 012), and
+  only covers the opening "Por X," form; other ways to misplace a player ("X, de los Clippers") rely on B.
