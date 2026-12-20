@@ -98,7 +98,7 @@ ssh -L 8787:127.0.0.1:8787 user@host     # then open http://127.0.0.1:8787 local
 
 ## Scheduling
 
-A systemd user timer runs the pipeline every morning at 07:30 (Europe/Madrid, `Persistent=true`). The units
+A systemd user timer runs the pipeline every morning at 06:30 (Europe/Madrid, `Persistent=true`). The units
 live in `deploy/systemd/`; the dashboard writes them with this repo's path, or copy them by hand:
 
 ```bash

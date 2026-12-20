@@ -21,7 +21,7 @@ Status: accepted (2026-12-11). Implements PLAN §10 Phase 8.
   `needs_review` drafts are never in `ready/`. Idempotent; runs at the end of every `run`.
 - `kb proposals [--area]` lists the reports in `kb/_proposals/<area>/` newest first (reports themselves are written by
   `kb import` / `kb check-rosters`; nothing edits cards automatically).
-- Scheduling: user units `deploy/systemd/newsroom.{service,timer}`, `OnCalendar=*-*-* 07:30:00 Europe/Madrid`,
+- Scheduling: user units `deploy/systemd/newsroom.{service,timer}`, `OnCalendar=*-*-* 06:30:00 Europe/Madrid` (was 07:30 until 2026-12-20),
   `Persistent=true`, `TimeoutStartSec=6h`. Guide in `docs/notes/scheduling.md`.
 
 ## Consequences

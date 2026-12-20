@@ -1,5 +1,5 @@
 [Unit]
-Description=Send the newsroom digest every Spanish morning, after the 07:30 run and the human review window
+Description=Send the newsroom digest every Spanish morning, after the 06:30 run and the human review window
 
 [Timer]
 OnCalendar=*-*-* 08:30:00 Europe/Madrid
