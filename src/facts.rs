@@ -520,6 +520,59 @@ pub fn build_sheet(answer: &Value, input: &Input) -> Result<Built> {
 
 /// The model's `event_date` if it is a real date close to the publication date, else `None`
 /// (a wrong date is an invention; a missing one only costs a "recently").
+/// Compares the `team` the facts model gave each fact with the KB: when the subject is a KB player with `plays_for`
+/// relations on `day` and the named team is a KB team that is none of them, the model got the team wrong (story 514:
+/// Cooper Flagg filed under the 76ers). One KB team: the field is corrected. Several: the fact is dropped, since
+/// nothing says which one is meant. Subjects or teams the KB does not know are left alone. Returns what was fixed.
+pub fn reconcile_teams(built: &mut Built, tagger: &Tagger, day: Date) -> Vec<String> {
+    use crate::kb::Kind;
+    let kb = &tagger.kb;
+    let cards_of = |text: &str, kind: Kind| -> Vec<usize> {
+        tagger
+            .index
+            .scan(kb, text, day)
+            .mentions
+            .iter()
+            .map(|m| m.card)
+            .filter(|&c| kb.cards[c].kind == kind)
+            .collect()
+    };
+    let mut fixed = Vec::new();
+    let mut kept = Vec::new();
+    for mut f in std::mem::take(&mut built.sheet.facts) {
+        let players = cards_of(&f.subject, Kind::Player);
+        let named = cards_of(&f.team, Kind::Team);
+        if let ([player], false) = (players.as_slice(), named.is_empty()) {
+            let own: Vec<usize> = kb
+                .own_relations_on(*player, day)
+                .into_iter()
+                .filter(|(r, _)| r.kind == "plays_for")
+                .filter_map(|(r, _)| kb.index_of(&r.target))
+                .collect();
+            if !own.is_empty() && !own.iter().any(|t| named.contains(t)) {
+                let who = &kb.cards[*player].name;
+                if let [only] = own.as_slice() {
+                    let team = kb.cards[*only].name.clone();
+                    fixed.push(format!("{who}: team «{}» -> {team} (KB)", f.team));
+                    f.team = team;
+                } else {
+                    built.dropped.push(Dropped {
+                        what: snippet(&f.text),
+                        reason: format!("team «{}» contradicts the KB for {who}", f.team),
+                    });
+                    continue;
+                }
+            }
+        }
+        kept.push(f);
+    }
+    for (i, f) in kept.iter_mut().enumerate() {
+        f.id = format!("f{}", i + 1);
+    }
+    built.sheet.facts = kept;
+    fixed
+}
+
 fn plausible_date(s: &str, published: Timestamp) -> Option<String> {
     let date: Date = s.trim().parse().ok()?;
     let at = date.at(12, 0, 0, 0).in_tz("UTC").ok()?.timestamp();
@@ -667,6 +720,14 @@ async fn one(
         .as_deref()
         .and_then(|d| d.parse().ok())
         .unwrap_or_else(|| utc_date(a.when));
+    if let Some(t) = tagger {
+        for note in reconcile_teams(&mut built, t, day) {
+            println!("       team fixed: {note}");
+        }
+        if built.sheet.facts.is_empty() {
+            bail!("no fact survived the team check");
+        }
+    }
     let k = tagger
         .map(|t| {
             let ctx = format!("{}\n{text}", a.title);
@@ -937,5 +998,61 @@ mod tests {
         let kept: Vec<&str> = built.sheet.facts.iter().map(|f| f.text.as_str()).collect();
         assert_eq!(kept, ["Klay Thompson encestó 4 de sus 8 triples."]);
         assert!(built.dropped[0].reason.contains("splits"));
+    }
+
+    #[test]
+    fn team_of_a_player_follows_the_kb() {
+        use crate::kb::{Kb, RelationKind, parse_card};
+        use std::collections::BTreeMap;
+        use std::path::Path;
+        let card = |id: &str, kind: &str, name: &str, extra: &str| {
+            parse_card(
+                &format!("+++\nid = \"{id}\"\nkind = \"{kind}\"\nname = \"{name}\"\nupdated = 2026-12-08\n{extra}+++\n"),
+                Path::new("c.md"),
+            )
+            .unwrap()
+        };
+        let plays = |t: &str| format!("[[relations]]\nkind = \"plays_for\"\ntarget = \"{t}\"\n");
+        let cards = vec![
+            card("dallas-mavericks", "team", "Dallas Mavericks", "nicknames = [\"Mavericks\"]\n"),
+            card("philadelphia-76ers", "team", "Philadelphia 76ers", "nicknames = [\"76ers\"]\n"),
+            card("miami-heat", "team", "Miami Heat", "nicknames = [\"Heat\"]\n"),
+            card("cooper-flagg", "player", "Cooper Flagg", &plays("dallas-mavericks")),
+            card(
+                "two-way",
+                "player",
+                "Two Way",
+                &format!("{}{}", plays("dallas-mavericks"), plays("miami-heat")),
+            ),
+        ];
+        let kinds = BTreeMap::from([("plays_for".to_string(), RelationKind::default())]);
+        let tagger = Tagger::new(Kb::from_cards(cards, kinds)).unwrap();
+        let text = "Cooper Flagg scored 20 points. Two Way added 8 points. Mystery Guy had 5 points.";
+        let fact = |t: &str, subject: &str, team: &str| {
+            json!({"kind": "datum", "text": t, "subject": subject, "team": team, "scope": "game",
+                   "evidence": t})
+        };
+        let mut built = build_sheet(
+            &sheet(
+                vec![
+                    fact("Cooper Flagg scored 20 points", "Cooper Flagg", "76ers"),
+                    fact("Two Way added 8 points", "Two Way", "76ers"),
+                    fact("Mystery Guy had 5 points", "Mystery Guy", "76ers"),
+                ],
+                vec![],
+                "2026-12-18",
+            ),
+            &input(text),
+        )
+        .unwrap();
+        let fixed = reconcile_teams(&mut built, &tagger, "2026-12-18".parse().unwrap());
+        assert_eq!(fixed.len(), 1, "{fixed:?}");
+        let facts = &built.sheet.facts;
+        assert_eq!(facts.len(), 2, "{facts:?}");
+        assert_eq!(facts[0].team, "Dallas Mavericks");
+        assert_eq!(facts[1].subject, "Mystery Guy");
+        assert_eq!(facts[1].team, "76ers");
+        assert_eq!(facts[1].id, "f2");
+        assert!(built.dropped[0].reason.contains("contradicts the KB"));
     }
 }

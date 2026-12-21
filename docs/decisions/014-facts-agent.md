@@ -41,3 +41,12 @@ ADR 005 chose the facts model (gemma4-26b-a4b) and its rules after the Phase 0 b
 - The sheet is S-only until step 2 adds K facts (`origin: "K"`).
 - `fact_sheets.dropped_facts` records how much the model invented; watch it per model.
 - Evidence matching is normalised substring, so a literal span with a different dash or quote style still passes.
+
+## Amendment 2026-12-21 — team of a fact checked against the KB
+The facts model sometimes files a player under the wrong team (story 514: Cooper Flagg under the 76ers; the writer
+happened to write the right team). After the sheet is built, `facts::reconcile_teams` compares each S fact's `team`
+with the `plays_for` relations of its subject on the event date: only when the subject is exactly one KB player with
+such relations and `team` is a KB team that is none of them. One KB team: the field is corrected (printed as
+`team fixed`). Several: the fact is dropped (nothing says which is meant), reason recorded in `dropped`. Subjects or
+teams the KB does not know are left alone. Verification A's team checks (ADR 017) stay as the second layer.
+

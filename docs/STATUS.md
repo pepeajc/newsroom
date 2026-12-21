@@ -11,6 +11,7 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Facts-stage team check (2026-12-21, ADR 014 amendment): `reconcile_teams` fixes or drops a fact whose `team` contradicts the KB `plays_for` of its subject (found by the audit, story 514).
 - Game chronicles + Klay Thompson incident (2026-12-20, ADR 031, `docs/notes/verification-incidents.md`): a new source
   `ESPN Box Scores` (`kind = "results"`) turns every game finished in the last 36 h into a box-score item (`Final: …`),
   routed to `recap`, quota `games = 8` on top of 5 + 5 previews; 07:30 sees the night's games. Verification gets a

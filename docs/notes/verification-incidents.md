@@ -51,5 +51,4 @@ No second Klay-type error found. 6 flagged, none a new draft error: 367 (known q
 (sentences backed by K/S facts, judge false alarms); 498 (`P.J.` split the sentence: splitter artefact); 549
 (a conditional "if Flagg scores 30…" judged "supported" but flagged); **514 is a sheet error, not a draft error**: the
 facts model gave Cooper Flagg `team: 76ers` (he plays for Dallas; the writer wrote Mavericks, the judge flagged the
-disagreement with the sheet). Idea not done: at the facts stage, compare each fact's `team` with the KB `plays_for`
-of its subject on the event date and fix or drop the mismatch.
+disagreement with the sheet). Fixed the same day: see ADR 014 amendment (`facts::reconcile_teams`).
