@@ -88,3 +88,21 @@ relation = "coaches"
 pointer = "/props/pageProps/team/coaches"
 name_field = "COACH_NAME"
 filter = { COACH_TYPE = ["Head Coach", "Interim Head Coach"] }
+
+# JSON export typing for the consumer app (feed schema v2, ADR 028 amendment). The writer decides nothing by itself:
+# writer override > category (only if the story holds an article of `requires_source`) > default.
+[export]
+piece_types = ["cronica", "pronostico", "noticia"]
+# rumour_subtype: used instead of subtype when the editor labelled the story a rumour (attributed/unattributed);
+# rules without it keep their subtype (an attributed injury report is still "lesiones").
+default = { piece_type = "noticia", subtype = "general", rumour_subtype = "rumores" }
+image_optional = ["pronostico"]      # consumer can make the cover later; every other piece needs an image
+
+[export.categories]
+games    = { piece_type = "cronica", subtype = "partido", requires_source = "results" }   # chronicle = has a box score
+previews = { piece_type = "pronostico", subtype = "previa", requires_source = "schedule" }
+trades   = { piece_type = "noticia", subtype = "mercado", rumour_subtype = "rumores" }
+injuries = { piece_type = "noticia", subtype = "lesiones" }
+
+[export.writers]
+explainer = { piece_type = "noticia", subtype = "explicativo" }

@@ -202,6 +202,9 @@ pub struct AreaSettings {
     /// KB tools for this area (optional).
     #[serde(default)]
     pub kb: AreaKb,
+    /// Piece typing for the JSON export (optional).
+    #[serde(default)]
+    pub export: ExportSettings,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -297,7 +300,7 @@ struct SourcesFile {
     sources: Vec<Source>,
 }
 
-#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq, Hash)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceKind {
     Rss,
@@ -371,6 +374,45 @@ pub struct WriterProfile {
     /// Title of the digest section this writer's drafts go in (ADR 028). Default "News".
     #[serde(default)]
     pub section: Option<String>,
+    /// The writer only runs for stories that hold an article from a source of this kind (e.g. a preview
+    /// writer needs a `schedule` item). Without one the pair is skipped at `write`, never guessed.
+    #[serde(default)]
+    pub requires_source: Option<SourceKind>,
+}
+
+// ---------------------------------------------------------------- export (schema v2 typing)
+
+/// How the JSON export types each piece for the consumer app (ADR 028 amendment, feed schema v2).
+/// Order: writer override, then the category entry (if its `requires_source` is met), then `default`.
+#[derive(Debug, Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+pub struct ExportSettings {
+    /// Allowed `piece_type` values (the consumer's vocabulary). Empty = no typing in the export.
+    #[serde(default)]
+    pub piece_types: Vec<String>,
+    pub default: Option<PieceRule>,
+    /// Piece types the consumer accepts without a cover image (others are skipped and listed without one).
+    #[serde(default)]
+    pub image_optional: Vec<String>,
+    /// editor category -> piece
+    #[serde(default)]
+    pub categories: BTreeMap<String, PieceRule>,
+    /// writer id -> piece (wins over the category)
+    #[serde(default)]
+    pub writers: BTreeMap<String, PieceRule>,
+}
+
+#[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PieceRule {
+    pub piece_type: String,
+    pub subtype: String,
+    /// The rule applies only if the story holds an article from a source of this kind.
+    #[serde(default)]
+    pub requires_source: Option<SourceKind>,
+    /// Subtype instead of `subtype` when the editor labelled the story a rumour (`attributed` / `unattributed`).
+    #[serde(default)]
+    pub rumour_subtype: Option<String>,
 }
 
 // ---------------------------------------------------------------- aggregate
@@ -830,7 +872,128 @@ impl Area {
                 }
             }
         }
+
+        // Writers that need a source kind, and export typing
+        let kinds: HashSet<SourceKind> = self.sources.iter().map(|s| s.kind).collect();
+        for w in &self.writers {
+            if let Some(k) = w.requires_source
+                && !kinds.contains(&k)
+            {
+                err(format!(
+                    "writer '{}': requires_source {k:?} but no source has that kind",
+                    w.id
+                ));
+            }
+        }
+        let ex = &s.export;
+        let typed = !ex.piece_types.is_empty();
+        let has_rules = ex.default.is_some() || !ex.categories.is_empty() || !ex.writers.is_empty();
+        if has_rules && !typed {
+            err("export: rules need export.piece_types".into());
+        }
+        if typed && ex.default.is_none() {
+            err("export: piece_types needs export.default".into());
+        }
+        for t in &ex.image_optional {
+            if !ex.piece_types.contains(t) {
+                err(format!(
+                    "export.image_optional: '{t}' is not in export.piece_types"
+                ));
+            }
+        }
+        let rules = ex
+            .default
+            .iter()
+            .map(|r| ("default".to_string(), r))
+            .chain(
+                ex.categories
+                    .iter()
+                    .map(|(c, r)| (format!("categories.{c}"), r)),
+            )
+            .chain(ex.writers.iter().map(|(w, r)| (format!("writers.{w}"), r)));
+        for (key, r) in rules {
+            if !ex.piece_types.contains(&r.piece_type) {
+                err(format!(
+                    "export.{key}: piece_type '{}' is not in export.piece_types",
+                    r.piece_type
+                ));
+            }
+            if r.subtype.trim().is_empty()
+                || r.rumour_subtype
+                    .as_deref()
+                    .is_some_and(|s| s.trim().is_empty())
+            {
+                err(format!(
+                    "export.{key}: subtype / rumour_subtype must not be empty"
+                ));
+            }
+            if let Some(k) = r.requires_source
+                && !kinds.contains(&k)
+            {
+                err(format!(
+                    "export.{key}: requires_source {k:?} but no source has that kind"
+                ));
+            }
+        }
+        if ex
+            .default
+            .as_ref()
+            .is_some_and(|d| d.requires_source.is_some())
+        {
+            err("export.default must not have requires_source".into());
+        }
+        for c in ex.categories.keys() {
+            if c == DISCARD || !unique.contains(c.as_str()) {
+                err(format!(
+                    "export.categories: '{c}' must be a routable category"
+                ));
+            }
+        }
+        for w in ex.writers.keys() {
+            if !writer_ids.contains(w.as_str()) {
+                err(format!("export.writers: unknown writer '{w}'"));
+            }
+        }
         errors
+    }
+
+    /// Source kinds of the named sources of this area (names not configured are ignored).
+    pub fn source_kinds<'a>(
+        &self,
+        names: impl IntoIterator<Item = &'a str>,
+    ) -> HashSet<SourceKind> {
+        names
+            .into_iter()
+            .filter_map(|n| self.sources.iter().find(|s| s.name == n).map(|s| s.kind))
+            .collect()
+    }
+
+    /// `(piece_type, subtype)` of a draft for the export, or `None` when the area has no export typing.
+    pub fn piece_of(
+        &self,
+        writer: &str,
+        category: Option<&str>,
+        rumour: bool,
+        kinds: &HashSet<SourceKind>,
+    ) -> Option<(String, String)> {
+        let ex = &self.settings.export;
+        let default = ex.default.as_ref()?;
+        let met = |r: &PieceRule| r.requires_source.is_none_or(|k| kinds.contains(&k));
+        let rule = ex
+            .writers
+            .get(writer)
+            .filter(|r| met(r))
+            .or_else(|| {
+                category
+                    .and_then(|c| ex.categories.get(c))
+                    .filter(|r| met(r))
+            })
+            .unwrap_or(default);
+        let subtype = match &rule.rumour_subtype {
+            Some(s) if rumour => s,
+            _ => &rule.subtype,
+        };
+        Some((rule.piece_type.clone(), subtype.clone()))
     }
 }
 
@@ -874,6 +1037,96 @@ mod tests {
         assert!(fits("recap", 128));
         assert!(fits("recap", 136));
         assert!(fits("market", 144));
+    }
+
+    #[test]
+    fn export_piece_follows_writer_then_category_with_its_source_then_default() {
+        let cfg = Config::load(&repo_root()).unwrap();
+        let nba = cfg.area("nba").unwrap();
+        let kinds = |k: &[SourceKind]| k.iter().copied().collect::<HashSet<_>>();
+        let p = |w: &str, c: Option<&str>, r: bool, k: &[SourceKind]| {
+            nba.piece_of(w, c, r, &kinds(k))
+                .map(|(a, b)| format!("{a}/{b}"))
+        };
+        let box_score = [SourceKind::Rss, SourceKind::Results];
+        assert_eq!(
+            p("recap", Some("games"), false, &box_score).unwrap(),
+            "cronica/partido"
+        );
+        // A game story without a box score is not a chronicle (story 635 came from an article).
+        assert_eq!(
+            p("recap", Some("games"), false, &[SourceKind::Rss]).unwrap(),
+            "noticia/general"
+        );
+        // Injury news written by the recap writer (632, 633, 650).
+        assert_eq!(
+            p("recap", Some("injuries"), false, &[SourceKind::Rss]).unwrap(),
+            "noticia/lesiones"
+        );
+        // An attributed injury report stays an injury piece (650); a rumour without its own rule is "rumores".
+        assert_eq!(
+            p("recap", Some("injuries"), true, &[SourceKind::Rss]).unwrap(),
+            "noticia/lesiones"
+        );
+        assert_eq!(
+            p("analyst", Some("analysis"), true, &[SourceKind::Rss]).unwrap(),
+            "noticia/rumores"
+        );
+        assert_eq!(
+            p("explainer", Some("games"), true, &box_score).unwrap(),
+            "noticia/explicativo"
+        );
+        assert_eq!(
+            p("market", Some("trades"), true, &[SourceKind::Rss]).unwrap(),
+            "noticia/rumores"
+        );
+        assert_eq!(
+            p("preview", Some("previews"), false, &[SourceKind::Schedule]).unwrap(),
+            "pronostico/previa"
+        );
+        assert_eq!(
+            p("preview", Some("previews"), false, &[SourceKind::Rss]).unwrap(),
+            "noticia/general"
+        );
+        assert_eq!(
+            nba.writer("preview").unwrap().requires_source,
+            Some(SourceKind::Schedule)
+        );
+    }
+
+    #[test]
+    fn export_rules_are_checked_against_types_categories_and_sources() {
+        let root = repo_root();
+        let mut area = Area::load(&root.join("config/areas/nba")).unwrap();
+        area.settings.export.categories.insert(
+            "nonsense".into(),
+            PieceRule {
+                piece_type: "podcast".into(),
+                subtype: "x".into(),
+                requires_source: None,
+                rumour_subtype: None,
+            },
+        );
+        area.settings.export.image_optional.push("video".into());
+        area.sources.retain(|s| s.kind != SourceKind::Schedule);
+        let errors = area.validate(&root.join("config/skills")).join("\n");
+        assert!(
+            errors.contains("'podcast' is not in export.piece_types"),
+            "{errors}"
+        );
+        assert!(
+            errors.contains("'nonsense' must be a routable category"),
+            "{errors}"
+        );
+        assert!(errors.contains("image_optional: 'video'"), "{errors}");
+        assert!(
+            errors.contains("writer 'preview': requires_source Schedule"),
+            "{errors}"
+        );
+        assert!(
+            errors.contains("export.categories.previews: requires_source Schedule"),
+            "{errors}"
+        );
     }
 
     #[test]

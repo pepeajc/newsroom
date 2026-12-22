@@ -81,7 +81,13 @@ pub fn collect(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<Vec<Item
             .unwrap_or_default()
             .into_iter()
             .map(|m| (m.kind, m.url))
-            .collect();
+            .fold(Vec::new(), |mut seen: Vec<(String, String)>, m| {
+                // The same link twice in a source article (a quoted tweet, a repeated embed) goes out once.
+                if !seen.iter().any(|(_, u)| *u == m.1) {
+                    seen.push(m);
+                }
+                seen
+            });
         let image = media
             .iter()
             .find(|(k, _)| k == "image")
@@ -105,20 +111,39 @@ pub fn collect(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<Vec<Item
 
 /// Machine-readable export of the day's publishable drafts, for another app to ingest (separate from the email).
 /// Same selection as the digest (`verified` + `approved_manual`), whole day, no delivery state involved.
+/// Feed schema v1 plus the additive v2 fields that are ready (`piece_type`, `subtype`, embed `id`/`kind`, media
+/// `role`); `schema_version` moves to 2 once `teams` and `game` are exported too (ADR 028 amendment).
 pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serde_json::Value> {
     let mut items = collect(cfg, area, db, day)?;
     items.sort_by_key(|it| (it.story_id, it.writer_id.clone())); // stable order for the consumer
-    // An image is mandatory for the consumer app: drafts without one are left out and listed, never given a made-up one.
-    let (items, no_image): (Vec<Item>, Vec<Item>) =
-        items.into_iter().partition(|it| it.image.is_some());
+    let mut typed = Vec::new();
+    for it in items {
+        let names = db.story_sources(it.story_id)?;
+        let kinds = area.source_kinds(names.iter().map(String::as_str));
+        let label = db.story_label(it.story_id)?;
+        let rumour = label.as_ref().is_some_and(|(_, r)| r != "none");
+        let piece = area.piece_of(
+            &it.writer_id,
+            label.as_ref().map(|(c, _)| c.as_str()),
+            rumour,
+            &kinds,
+        );
+        typed.push((it, piece));
+    }
+    // An image is mandatory for the consumer app, except for the piece types the area lists as `image_optional`:
+    // drafts without one are left out and listed, never given a made-up one.
+    let optional = &area.settings.export.image_optional;
+    let (items, no_image): (Vec<_>, Vec<_>) = typed.into_iter().partition(|(it, piece)| {
+        it.image.is_some() || piece.as_ref().is_some_and(|(t, _)| optional.contains(t))
+    });
     let skipped: Vec<serde_json::Value> = no_image
         .iter()
-        .map(|it| serde_json::json!({ "story_id": it.story_id, "writer": it.writer_id, "title": it.title, "reason": "no image" }))
+        .map(|(it, _)| serde_json::json!({ "story_id": it.story_id, "writer": it.writer_id, "title": it.title, "reason": "no image" }))
         .collect();
     let items: Vec<serde_json::Value> = items
         .into_iter()
-        .map(|it| {
-            serde_json::json!({
+        .map(|(it, piece)| {
+            let mut v = serde_json::json!({
                 "id": format!("{}-{}-{}-{}", area.id(), day, it.story_id, it.writer_id),
                 "story_id": it.story_id,
                 "writer": it.writer_id,
@@ -131,7 +156,7 @@ pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serd
                 "reading_time_min": reading_minutes(&it.body_md),
                 "image": it.image,
                 "embeds": embeds_json(&it.media),
-                "media": media_json(&it.media),
+                "media": media_json(&it.media, it.image.as_deref()),
                 "has": {
                     "image": it.media.iter().any(|(k, _)| k == "image"),
                     "tweet": it.media.iter().any(|(k, _)| k == "tweet"),
@@ -140,7 +165,12 @@ pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serd
                 "sources": it.sources.iter()
                     .map(|(name, url)| serde_json::json!({ "name": name, "url": url }))
                     .collect::<Vec<_>>(),
-            })
+            });
+            if let Some((piece_type, subtype)) = piece {
+                v["piece_type"] = piece_type.into();
+                v["subtype"] = subtype.into();
+            }
+            v
         })
         .collect();
     let count = |kind: &str| {
@@ -212,7 +242,8 @@ fn reading_minutes(md: &str) -> usize {
     words(md).div_ceil(200).clamp(1, 60)
 }
 
-/// Tweets and YouTube videos with the `embedType` names the website's `embedItem` uses.
+/// Tweets and YouTube videos with the `embedType` names the website's `embedItem` uses; `id` is `e1`, `e2`… in
+/// order. Links are already unique per draft ([`collect`]).
 fn embeds_json(media: &[(String, String)]) -> Vec<serde_json::Value> {
     media
         .iter()
@@ -222,15 +253,28 @@ fn embeds_json(media: &[(String, String)]) -> Vec<serde_json::Value> {
                 "youtube" => "youtube",
                 _ => return None,
             };
-            Some(serde_json::json!({ "embed_type": ty, "url": url }))
+            Some((kind, ty, url))
+        })
+        .enumerate()
+        .map(|(i, (kind, ty, url))| {
+            serde_json::json!({ "id": format!("e{}", i + 1), "kind": kind, "embed_type": ty, "url": url })
         })
         .collect()
 }
 
-fn media_json(media: &[(String, String)]) -> Vec<serde_json::Value> {
+/// Images only (tweets and videos go in `embeds`): the cover (`image`) has `role: "cover"`, any other `"body"`.
+fn media_json(media: &[(String, String)], cover: Option<&str>) -> Vec<serde_json::Value> {
     media
         .iter()
-        .map(|(kind, url)| serde_json::json!({ "kind": kind, "url": url }))
+        .filter(|(kind, _)| kind == "image")
+        .map(|(kind, url)| {
+            let role = if Some(url.as_str()) == cover {
+                "cover"
+            } else {
+                "body"
+            };
+            serde_json::json!({ "kind": kind, "url": url, "role": role })
+        })
         .collect()
 }
 
@@ -779,7 +823,7 @@ mod tests {
         ] {
             let rel = format!("output/nba/2026-12-11/{id}-x--{writer}.md");
             let extra = if id == 1 {
-                "  - kind: \"youtube\"\n    url: \"https://www.youtube.com/watch?v=abc\"\n  - kind: \"tweet\"\n    url: \"https://x.com/a/status/1\"\n"
+                "  - kind: \"youtube\"\n    url: \"https://www.youtube.com/watch?v=abc\"\n  - kind: \"tweet\"\n    url: \"https://x.com/a/status/1\"\n  - kind: \"tweet\"\n    url: \"https://x.com/a/status/1\"\n"
             } else {
                 ""
             };
@@ -833,7 +877,16 @@ mod tests {
             slugify("¡Kawhi Leonard, baja 2 meses: cirugía!"),
             "kawhi-leonard-baja-2-meses-cirugia"
         );
-        assert_eq!(v["items"][0]["media"].as_array().unwrap().len(), 3);
+        // Images only, the cover marked; the tweet repeated in the source goes out once, embeds numbered.
+        assert_eq!(v["items"][0]["media"].as_array().unwrap().len(), 1);
+        assert_eq!(v["items"][0]["media"][0]["role"], "cover");
+        let embeds = v["items"][0]["embeds"].as_array().unwrap();
+        assert_eq!(embeds.len(), 2);
+        assert_eq!(embeds[1]["id"], "e2");
+        assert_eq!(embeds[1]["kind"], "tweet");
+        // No editor label in this setup: the area default.
+        assert_eq!(v["items"][0]["piece_type"], "noticia");
+        assert_eq!(v["items"][0]["subtype"], "general");
         assert_eq!(v["items"][0]["has"]["tweet"], true);
         assert_eq!(v["items"][1]["has"]["youtube"], false);
         assert_eq!(v["coverage"]["items_with_image"], 2);
@@ -845,6 +898,47 @@ mod tests {
                 .unwrap()
                 .contains("**claro**")
         );
+    }
+
+    #[test]
+    fn export_types_pieces_by_category_source_and_rumour() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (cfg, db) = setup(tmp.path());
+        db.test_label(1, "ESPN Box Scores", "games", "none")
+            .unwrap();
+        db.test_label(3, "ESPN NBA", "trades", "attributed")
+            .unwrap();
+        let v = export_json(&cfg, cfg.area("nba").unwrap(), &db, "2026-12-11").unwrap();
+        assert_eq!(v["items"][0]["piece_type"], "cronica");
+        assert_eq!(v["items"][0]["subtype"], "partido");
+        assert_eq!(v["items"][1]["piece_type"], "noticia");
+        assert_eq!(v["items"][1]["subtype"], "rumores");
+    }
+
+    #[test]
+    fn export_keeps_an_imageless_piece_only_if_its_type_allows_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (cfg, db) = setup(tmp.path());
+        for id in [1, 3] {
+            let rel = if id == 1 {
+                "output/nba/2026-12-11/1-x--recap.md"
+            } else {
+                "output/nba/2026-12-11/3-x--market.md"
+            };
+            let text = std::fs::read_to_string(tmp.path().join(rel)).unwrap();
+            std::fs::write(
+                tmp.path().join(rel),
+                text.replace("kind: \"image\"", "kind: \"video\""),
+            )
+            .unwrap();
+        }
+        db.test_label(1, "ESPN Scoreboard", "previews", "none")
+            .unwrap();
+        let v = export_json(&cfg, cfg.area("nba").unwrap(), &db, "2026-12-11").unwrap();
+        assert_eq!(v["count"], 1);
+        assert_eq!(v["items"][0]["piece_type"], "pronostico");
+        assert_eq!(v["items"][0]["image"], serde_json::Value::Null);
+        assert_eq!(v["skipped_no_image"][0]["story_id"], 3);
     }
 
     #[test]

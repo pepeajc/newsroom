@@ -36,3 +36,13 @@ editor_instructions = ""
 # pointer = "/props/pageProps/team/roster" # JSON Pointer to the array
 # name_field = "PLAYER"
 # filter = { STATUS = ["active"] }         # optional: keep entries whose field is one of the values
+
+# Optional: type each piece in the JSON export for the consumer app (ADR 028, feed v2). First match wins:
+# writer rule, then category rule, then default; a rule with requires_source applies only if the story holds an
+# item from a source of that kind; rumour_subtype replaces subtype for stories the editor labelled a rumour.
+# [export]
+# piece_types = ["news"]
+# default = { piece_type = "news", subtype = "general", rumour_subtype = "rumours" }
+# image_optional = []                      # piece types exported without a cover image
+# [export.categories]
+# [export.writers]

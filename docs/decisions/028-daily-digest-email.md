@@ -58,3 +58,23 @@ document (`GET /api/export/<area>?day=`, "Download JSON" in the edition strip). 
   (`newsroom-<area>-<day>.json`, whole day, same document as above, base64 in the Resend `attachments` field) and
   it is also written to `output/<area>/<day>/export.json`. An update therefore attaches the whole day again;
   consumers should key on each item's `id`.
+
+## Amendment: feed v2, phase 1 — piece typing, clean media and embeds (2026-12-22)
+The consumer app (ContentCreator → Contentful) asked for a richer feed ("schema_version 2": piece type, teams, game,
+embeds with text and anchor, image metadata). Phase 1 ships what we can fill from data we already hold; nothing is
+guessed, so fields we cannot fill are left out rather than defaulted.
+- **`piece_type` / `subtype` per item**, from area config `[export]` (no area words in code): writer rule, then
+  category rule, then `default`. A rule may need a source kind (`requires_source`): NBA `games` is a `cronica` only
+  if the story holds an ESPN box score (`results`), `previews` a `pronostico` only with a scoreboard item
+  (`schedule`); otherwise `default` (`noticia/general`). `rumour_subtype` is per rule, so an attributed injury
+  report stays `lesiones` while a market rumour becomes `rumores`. Validated in `config.rs`.
+- **`requires_source` on writer profiles**: `write` skips a writer whose story has no item of that kind. The NBA
+  `preview` writer needs `schedule` (story 673, a Josh Hart trade quote, was routed to it).
+- **`image_optional`**: piece types exported without a cover (`pronostico`); others are still skipped and listed.
+- **`media` carries images only**, deduplicated, each with `role` (`cover` = the item's `image`, else `body`);
+  tweets/videos go only in `embeds`, which are deduplicated (683 had the same tweet twice) and carry `id` (`e1`…)
+  and `kind`.
+- **`schema_version` stays 1** until `teams` and `game` exist (phase 2: structured game data from the ESPN box
+  score/scoreboard, team `abbr`/official name on KB cards, the pronóstico slug). Phase 3: embed text/author and a
+  literal `anchor`, image credit/size when the source gives them, `featured_player` by an objective rule.
+

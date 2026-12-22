@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-20_
+_Last updated: 2026-12-22_
 
 ## Current phase
 **Phases 0–8: DONE** (the per-phase log moved to `docs/notes/history.md`). Phase 8's two optional items are
@@ -11,6 +11,7 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Feed v2 phase 1 for the consumer app (2026-12-22, ADR 028 amendment; spec from the app team): export items carry `piece_type`/`subtype` from area `[export]` rules (chronicle only with a box score, pronóstico only with a scoreboard item, per-rule rumour subtype), `media` = images with `role`, deduplicated `embeds` with `id`/`kind`, pronósticos may ship without an image; writer `requires_source` (preview needs `schedule`). `schema_version` stays 1. Next: phase 2 (`game`, `teams` with abbr, pronóstico slug → v2), then phase 3 (embed text/anchor, image metadata, `featured_player`).
 - Idea parked (2026-12-22): correction notices for delivered digests, tied to what was sent — `docs/notes/corrections-design.md`. Decision for now: no correction emails; the app learns from the error. First missing piece: `deliveries` stores only a count, not which drafts were sent.
 - B sentence split (2026-12-22, ADR 018 amendment): table rows judged with their column labels, "P.J." no longer splits. Audit then found a real error in 628 (facts model: "Sixers beat the Bulls", it was Dallas); Both 628 drafts rejected; the explainer had gone out in the 2026-12-21 digest. `facts::drop_foreign_results` (ADR 014) now drops a result between teams that are not the story's players' teams.
 - Facts-stage team check (2026-12-21, ADR 014 amendment): `reconcile_teams` fixes or drops a fact whose `team` contradicts the KB `plays_for` of its subject (found by the audit, story 514).
@@ -88,6 +89,10 @@ found no DNS and stored 0 articles.
   phases 0–8 log in `docs/notes/history.md`.
 
 ## Next step
+0. **Feed v2 phase 2** for the consumer app (ADR 028 amendment 2026-12-22): store the ESPN game fields structured
+   (event id, US date, start UTC, arena, city, status, scores, home/away), add `abbr` + official name to KB team
+   cards, export `teams`/`game`, the pronóstico slug, and bump `schema_version` to 2. Confirm with the app team: the
+   deterministic embed title and the `featured_player` rule (phase 3).
 1. **Observation window closed** (3 mornings, `docs/notes/morning-runs-review.md`). Done 2026-12-18: A accepts
    headline quotes, deterministic quote repair (ADR 017 amendment), ADR 027 gaps closed (amendment). Still open from
    the review: B multi-fact false alarms (code rule or verifier prompt) and recap writers too short with enough facts

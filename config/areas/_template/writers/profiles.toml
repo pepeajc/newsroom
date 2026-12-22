@@ -6,3 +6,4 @@ temperature = 0.4
 persona = "prompts/generalist.md"
 skills = ["@common/rigorous_tone.md", "@common/absolute_dates.md"]
 word_range = [300, 600]
+# requires_source = "schedule"   # optional: write only stories holding an item from a source of this kind

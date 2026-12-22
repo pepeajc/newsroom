@@ -679,6 +679,32 @@ impl Db {
         .collect()
     }
 
+    /// Distinct source names of the story's articles.
+    pub fn story_sources(&self, story_id: i64) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT source FROM articles WHERE story_id = ?1 ORDER BY source")?;
+        let rows = stmt.query_map([story_id], |r| r.get(0))?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
+    }
+
+    /// The editor's `(category, rumour)` for the story: the evaluation that won a daily slot, else the best one.
+    pub fn story_label(&self, story_id: i64) -> Result<Option<(String, String)>> {
+        self.conn
+            .query_row(
+                "SELECT e.category, COALESCE(e.rumour, 'none')
+                 FROM evaluations e JOIN articles a ON a.id = e.article_id
+                 WHERE a.story_id = ?1 AND e.category IS NOT NULL
+                 ORDER BY e.approved_at IS NULL, e.score DESC, a.id
+                 LIMIT 1",
+                [story_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
     fn draft_writers(&self, story_id: i64) -> Result<Vec<String>> {
         let mut stmt = self
             .conn
@@ -871,6 +897,27 @@ impl Db {
         stmt.query_map([area], |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as usize)))?
             .collect::<rusqlite::Result<_>>()
             .map_err(Into::into)
+    }
+
+    /// Test helper: the story's article comes from `source` and the editor gave it `category` / `rumour`.
+    #[cfg(test)]
+    pub fn test_label(
+        &self,
+        story_id: i64,
+        source: &str,
+        category: &str,
+        rumour: &str,
+    ) -> Result<()> {
+        self.conn.execute(
+            "UPDATE articles SET source = ?2 WHERE story_id = ?1",
+            params![story_id, source],
+        )?;
+        self.conn.execute(
+            "INSERT INTO evaluations (article_id, model, score, category, writers, rumour, approved_at)
+             SELECT id, 'm', 8, ?2, '[]', ?3, '2026-12-11T06:00:00Z' FROM articles WHERE story_id = ?1",
+            params![story_id, category, rumour],
+        )?;
+        Ok(())
     }
 
     /// Test helper: a story with one article, a fact sheet and a draft in the given status.

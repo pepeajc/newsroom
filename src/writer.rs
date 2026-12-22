@@ -216,7 +216,22 @@ pub async fn run(
                 continue;
             }
             match area.writer(w) {
-                Ok(profile) => jobs.push((profile, story.clone())),
+                Ok(profile) => {
+                    if let Some(kind) = profile.requires_source {
+                        let names = db.story_sources(story.story_id)?;
+                        if !area
+                            .source_kinds(names.iter().map(String::as_str))
+                            .contains(&kind)
+                        {
+                            println!(
+                                "  [skip] {} / {w} — the story has no {kind:?} item (requires_source)",
+                                story.title.trim()
+                            );
+                            continue;
+                        }
+                    }
+                    jobs.push((profile, story.clone()))
+                }
                 Err(e) => println!("  [skip] {} — {e:#}", story.title.trim()),
             }
         }

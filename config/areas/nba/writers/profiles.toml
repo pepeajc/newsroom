@@ -50,3 +50,4 @@ persona = "prompts/preview.md"
 skills = ["skills/game_preview.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
 word_range = [120, 450]
 section = "Previas"                  # digest section (ADR 028)
+requires_source = "schedule"          # only stories with an ESPN calendar item (a market story routed here is skipped)
