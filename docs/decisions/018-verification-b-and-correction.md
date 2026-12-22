@@ -46,3 +46,10 @@ Status: accepted (2026-12-10). Implements PLAN §6 "Verification B" and "Correct
 - A 4B verifier is literal and sometimes flags editorial connective sentences; with `max_unsupported_claims = 0`
   that means retries and `needs_review` (accepted in ADR 005). Revisit the ensemble in Phase 8 if too noisy.
 - `verify` re-checks only `pending` drafts unless `--all`; every run with the LLM overwrites the stored report.
+
+## Amendment 2026-12-22 — table rows and initials
+A table row reached B as "Cooper Flagg · 48 · 7 · 8", with no column names, so the judge flagged it ("format is
+non-standard") although the numbers matched the sheet. Rows are now expanded with their header ("Cooper Flagg ·
+Puntos: 48 · Rebotes: 7 · Asistencias: 8"): a checkable sentence instead of a skipped one, so table numbers still get a
+verdict. Initials such as "P.J." or "A.J." no longer end a sentence.
+

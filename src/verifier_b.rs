@@ -28,7 +28,12 @@ const ABBREVIATIONS: &[&str] = &[
 pub fn split_sentences(body: &str) -> Vec<String> {
     let mut out = Vec::new();
     let lines: Vec<&str> = body.lines().map(str::trim).collect();
+    // Column labels of the table being read: a row means nothing without them ("Cooper Flagg · 48 · 7 · 8").
+    let mut header: Vec<String> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
+        if !line.starts_with('|') {
+            header.clear();
+        }
         if line.is_empty() || line.chars().all(|c| matches!(c, '|' | '-' | ':' | ' ')) {
             continue;
         }
@@ -36,11 +41,27 @@ pub fn split_sentences(body: &str) -> Vec<String> {
         // was flagged as an unsupported sentence). Its numbers and names are still checked by Verification A
         // on the whole body; only the verdict request to B skips it.
         if is_table_header(&lines, i) {
+            header = cells(line);
             continue;
         }
         // Sub-headings (`## …`) are labels that assert nothing; the `# ` headline is checked.
         if line.starts_with("##") {
             continue;
+        }
+        if line.starts_with('|') && header.len() > 1 {
+            let row = cells(line);
+            if row.len() == header.len() {
+                // First column names the row; the others are "Label: value".
+                let mut parts = vec![row[0].clone()];
+                parts.extend(
+                    header[1..]
+                        .iter()
+                        .zip(&row[1..])
+                        .map(|(h, c)| format!("{h}: {c}")),
+                );
+                split_line(&parts.join(" · "), &mut out);
+                continue;
+            }
         }
         let line = line
             .trim_start_matches('#')
@@ -52,6 +73,14 @@ pub fn split_sentences(body: &str) -> Vec<String> {
         split_line(&line, &mut out);
     }
     out
+}
+
+/// The trimmed cells of a Markdown table row.
+fn cells(line: &str) -> Vec<String> {
+    line.trim_matches('|')
+        .split('|')
+        .map(|c| c.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect()
 }
 
 /// A Markdown table header (`| Stat | … |` immediately above a `| :--- |` separator row) is a label row.
@@ -109,8 +138,11 @@ fn is_abbreviation(before: &[char]) -> bool {
         .rev()
         .collect();
     let w = word.to_lowercase();
-    (word.chars().count() == 1 && word.chars().all(char::is_uppercase))
-        || ABBREVIATIONS.contains(&w.as_str())
+    // "P.J." / "T.J.": every dot-separated part is one capital.
+    let initials = word
+        .split('.')
+        .all(|p| p.chars().count() == 1 && p.chars().all(char::is_uppercase));
+    initials || ABBREVIATIONS.contains(&w.as_str())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -367,7 +399,7 @@ mod tests {
                 "Kerr dijo: \"Jugamos bien.\"",
                 "Luego T. J. McConnell y Jimmy Butler Jr. jugaron.",
                 "Primer punto",
-                "Curry · 28",
+                "Curry · Puntos: 28",
             ]
         );
     }
@@ -456,5 +488,19 @@ mod tests {
         assert!(!r[0].flagged);
         let r = build_results(&answer, &["Curry anotó 28.".into()], &sheet()).unwrap();
         assert!(r[0].flagged);
+    }
+
+    /// A table row is judged with its column labels, and "P.J." is an initial, not a sentence end.
+    #[test]
+    fn table_rows_carry_their_labels_and_initials_do_not_split() {
+        let body = "| Jugador | Puntos | Rebotes |\n| :--- | :---: | :---: |\n| Cooper Flagg | 48 | 7 |\n\nPor Dallas, Kyrie Irving y P.J. Washington fueron baja. Siguió A.J. Green.";
+        assert_eq!(
+            split_sentences(body),
+            vec![
+                "Cooper Flagg · Puntos: 48 · Rebotes: 7",
+                "Por Dallas, Kyrie Irving y P.J. Washington fueron baja.",
+                "Siguió A.J. Green.",
+            ]
+        );
     }
 }

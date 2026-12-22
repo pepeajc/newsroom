@@ -52,3 +52,12 @@ No second Klay-type error found. 6 flagged, none a new draft error: 367 (known q
 (a conditional "if Flagg scores 30…" judged "supported" but flagged); **514 is a sheet error, not a draft error**: the
 facts model gave Cooper Flagg `team: 76ers` (he plays for Dallas; the writer wrote Mavericks, the judge flagged the
 disagreement with the sheet). Fixed the same day: see ADR 014 amendment (`facts::reconcile_teams`).
+
+### 2026-12-22 — story 628 (analyst, 2026-12-21): "Los Sixers vencieron a los Bulls por 128-107"
+Found when the table-row fix made B's real verdicts visible (the earlier flags were table false alarms that hid it). The
+article (Marca) says Flagg's 48 points came "en la victoria sobre los Bulls por 128-107", i.e. Dallas; the facts model
+wrote fact f1 with subject Sixers, picking the team of a nearby sentence about a rebound edge. Not published: it was
+`needs_review`. Failing layer: facts (team subject of a game result). The player-team reconcile (ADR 014) does not
+cover team subjects. Idea not done: when a `Final:` box-score item exists for the same game, check the winner of a
+game-result fact against it.
+
