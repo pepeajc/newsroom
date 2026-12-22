@@ -573,6 +573,81 @@ pub fn reconcile_teams(built: &mut Built, tagger: &Tagger, day: Date) -> Vec<Str
     fixed
 }
 
+/// Words that make a fact "X beat Y": with a score they turn it into a game result.
+const RESULT_VERBS: [&str; 18] = [
+    "venci", "gan", "derrot", "super", "impus", "cayer", "perdi", "beat", "defeat", "won ", "downed", "topped",
+    "edged", "routed", "outlasted", "overcame", "lost", "fell ",
+];
+
+fn is_game_result(text: &str) -> bool {
+    let t = text.to_lowercase();
+    let score = t
+        .as_bytes()
+        .windows(3)
+        .any(|w| w[0].is_ascii_digit() && w[1] == b'-' && w[2].is_ascii_digit())
+        || t.contains('–');
+    score && RESULT_VERBS.iter().any(|v| t.contains(v))
+}
+
+/// Drops a game-result fact between two KB teams when neither is the team of the players the sheet is about. The
+/// facts model sometimes names as winner the team of a nearby sentence (story 628: "Los Sixers vencieron a los Bulls
+/// por 128-107" in a story about Cooper Flagg, a Maverick). Evidence cannot tell these apart (the correct
+/// "128-107 win" has the same shape), so the KB decides. Nothing is judged unless the sheet has KB players with a team on
+/// `day`. Returns how many facts were dropped.
+pub fn drop_foreign_results(built: &mut Built, tagger: &Tagger, day: Date) -> usize {
+    use crate::kb::Kind;
+    let kb = &tagger.kb;
+    let scan = |text: &str, kind: Kind| -> Vec<usize> {
+        let mut v: Vec<usize> = tagger
+            .index
+            .scan(kb, text, day)
+            .mentions
+            .iter()
+            .map(|m| m.card)
+            .filter(|&c| kb.cards[c].kind == kind)
+            .collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    };
+    let mut story_teams: Vec<usize> = Vec::new();
+    for f in built.sheet.facts.iter().filter(|f| f.origin == "S") {
+        if let [player] = scan(&f.subject, Kind::Player).as_slice() {
+            story_teams.extend(
+                kb.own_relations_on(*player, day)
+                    .into_iter()
+                    .filter(|(r, _)| r.kind == "plays_for")
+                    .filter_map(|(r, _)| kb.index_of(&r.target)),
+            );
+        }
+    }
+    if story_teams.is_empty() {
+        return 0;
+    }
+    let before = built.sheet.facts.len();
+    let mut kept = Vec::new();
+    for f in std::mem::take(&mut built.sheet.facts) {
+        let teams = if f.origin == "S" && is_game_result(&f.text) {
+            scan(&f.text, Kind::Team)
+        } else {
+            Vec::new()
+        };
+        if teams.len() >= 2 && !teams.iter().any(|t| story_teams.contains(t)) {
+            built.dropped.push(Dropped {
+                what: snippet(&f.text),
+                reason: "game result between teams that are not those of the story's players".into(),
+            });
+            continue;
+        }
+        kept.push(f);
+    }
+    for (i, f) in kept.iter_mut().enumerate() {
+        f.id = format!("f{}", i + 1);
+    }
+    built.sheet.facts = kept;
+    before - built.sheet.facts.len()
+}
+
 fn plausible_date(s: &str, published: Timestamp) -> Option<String> {
     let date: Date = s.trim().parse().ok()?;
     let at = date.at(12, 0, 0, 0).in_tz("UTC").ok()?.timestamp();
@@ -723,6 +798,10 @@ async fn one(
     if let Some(t) = tagger {
         for note in reconcile_teams(&mut built, t, day) {
             println!("       team fixed: {note}");
+        }
+        let n = drop_foreign_results(&mut built, t, day);
+        if n > 0 {
+            println!("       {n} game result(s) dropped: teams are not the story's");
         }
         if built.sheet.facts.is_empty() {
             bail!("no fact survived the team check");
@@ -1054,5 +1133,53 @@ mod tests {
         assert_eq!(facts[1].team, "76ers");
         assert_eq!(facts[1].id, "f2");
         assert!(built.dropped[0].reason.contains("contradicts the KB"));
+    }
+
+    #[test]
+    fn a_result_between_foreign_teams_is_dropped() {
+        use crate::kb::{Kb, RelationKind, parse_card};
+        use std::collections::BTreeMap;
+        use std::path::Path;
+        let card = |id: &str, kind: &str, name: &str, extra: &str| {
+            parse_card(
+                &format!("+++\nid = \"{id}\"\nkind = \"{kind}\"\nname = \"{name}\"\nupdated = 2026-12-08\n{extra}+++\n"),
+                Path::new("c.md"),
+            )
+            .unwrap()
+        };
+        let nick = |n: &str| format!("nicknames = [\"{n}\"]\n");
+        let cards = vec![
+            card("dallas-mavericks", "team", "Dallas Mavericks", &nick("Mavericks")),
+            card("philadelphia-76ers", "team", "Philadelphia 76ers", &nick("Sixers")),
+            card("chicago-bulls", "team", "Chicago Bulls", &nick("Bulls")),
+            card(
+                "cooper-flagg",
+                "player",
+                "Cooper Flagg",
+                "[[relations]]\nkind = \"plays_for\"\ntarget = \"dallas-mavericks\"\n",
+            ),
+        ];
+        let kinds = BTreeMap::from([("plays_for".to_string(), RelationKind::default())]);
+        let tagger = Tagger::new(Kb::from_cards(cards, kinds)).unwrap();
+        let text = "Cooper Flagg scored 48 points. Los Sixers vencieron a los Bulls por 128-107. Los Mavericks vencieron a los Bulls 128-107.";
+        let fact = |t: &str, subject: &str| {
+            json!({"kind": "datum", "text": t, "subject": subject, "team": "", "scope": "game", "evidence": t})
+        };
+        let day: Date = "2026-12-21".parse().unwrap();
+        let facts = |list: Vec<Value>| {
+            build_sheet(&sheet(list, vec![], "2026-12-21"), &input(text)).unwrap()
+        };
+        let mut built = facts(vec![
+            fact("Cooper Flagg scored 48 points", "Cooper Flagg"),
+            fact("Los Sixers vencieron a los Bulls por 128-107", "Sixers"),
+            fact("Los Mavericks vencieron a los Bulls 128-107", "Mavericks"),
+        ]);
+        assert_eq!(drop_foreign_results(&mut built, &tagger, day), 1);
+        let kept: Vec<&str> = built.sheet.facts.iter().map(|f| f.subject.as_str()).collect();
+        assert_eq!(kept, ["Cooper Flagg", "Mavericks"]);
+        assert_eq!(built.sheet.facts[1].id, "f2");
+        // Without a KB player on the sheet nothing can be judged.
+        let mut built = facts(vec![fact("Los Sixers vencieron a los Bulls por 128-107", "Sixers")]);
+        assert_eq!(drop_foreign_results(&mut built, &tagger, day), 0);
     }
 }

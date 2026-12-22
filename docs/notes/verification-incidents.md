@@ -58,6 +58,7 @@ Found when the table-row fix made B's real verdicts visible (the earlier flags w
 article (Marca) says Flagg's 48 points came "en la victoria sobre los Bulls por 128-107", i.e. Dallas; the facts model
 wrote fact f1 with subject Sixers, picking the team of a nearby sentence about a rebound edge. Not published: it was
 `needs_review`. Failing layer: facts (team subject of a game result). The player-team reconcile (ADR 014) does not
-cover team subjects. Idea not done: when a `Final:` box-score item exists for the same game, check the winner of a
-game-result fact against it.
+cover team subjects. Fixed: `facts::drop_foreign_results` (ADR 014 amendment). Not caught still: a wrong winner when one of the two teams is the story's own.
+Not published by luck: the analyst draft was `needs_review`, but the explainer of the same story passed and went out in
+the 2026-12-21 digest (the B judge accepted the sentence). Both drafts rejected by hand 2026-12-22.
 

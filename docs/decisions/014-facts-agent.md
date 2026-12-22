@@ -50,3 +50,13 @@ such relations and `team` is a KB team that is none of them. One KB team: the fi
 `team fixed`). Several: the fact is dropped (nothing says which is meant), reason recorded in `dropped`. Subjects or
 teams the KB does not know are left alone. Verification A's team checks (ADR 017) stay as the second layer.
 
+## Amendment 2026-12-22 — game results between foreign teams
+Story 628: the facts model wrote "Los Sixers vencieron a los Bulls por 128-107" in a story about Cooper Flagg (the
+article said "en la victoria sobre los Bulls"; the winner was Dallas). A rule on the evidence was tried and dropped:
+over 39 stored result facts it would have discarded 11, mostly correct ones (the correct 595, "128-107 win", has the same
+shape as the wrong one). `facts::drop_foreign_results` uses the KB instead: a game-result fact (score + victory verb)
+naming two KB teams is dropped when neither is a `plays_for` team of the KB players the sheet's S facts are about on the
+event date. Nothing is judged when the sheet has no such player. Over every stored sheet it drops exactly one fact, the
+628 one. Limit: it does not catch a wrong winner when the story's team is one of the two (Dallas–Bulls written as
+Bulls beat Dallas); the box score of the same game would be needed for that.
+
