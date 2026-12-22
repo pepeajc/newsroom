@@ -11,6 +11,7 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Idea parked (2026-12-22): correction notices for delivered digests, tied to what was sent — `docs/notes/corrections-design.md`. Decision for now: no correction emails; the app learns from the error. First missing piece: `deliveries` stores only a count, not which drafts were sent.
 - B sentence split (2026-12-22, ADR 018 amendment): table rows judged with their column labels, "P.J." no longer splits. Audit then found a real error in 628 (facts model: "Sixers beat the Bulls", it was Dallas); Both 628 drafts rejected; the explainer had gone out in the 2026-12-21 digest. `facts::drop_foreign_results` (ADR 014) now drops a result between teams that are not the story's players' teams.
 - Facts-stage team check (2026-12-21, ADR 014 amendment): `reconcile_teams` fixes or drops a fact whose `team` contradicts the KB `plays_for` of its subject (found by the audit, story 514).
 - Game chronicles + Klay Thompson incident (2026-12-20, ADR 031, `docs/notes/verification-incidents.md`): a new source

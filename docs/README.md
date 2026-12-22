@@ -79,6 +79,7 @@ plans of finished phases (kept for history).
 | [sources-tennis.md](notes/sources-tennis.md) | Tennis source candidates (inactive) and activation checklist |
 | [verifier-headlines.md](notes/verifier-headlines.md) | Headline false positive: cause, fix and measurements |
 | [verifier-followups.md](notes/verifier-followups.md) | Verifier false alarms: KB names, table headers, length gate (2026-12-14) |
+| [corrections-design.md](notes/corrections-design.md) | Idea: correction notices tied to the delivered digest (not built, 2026-12-22) |
 | [verification-incidents.md](notes/verification-incidents.md) | Procedure + log for errors that reach a draft (`/verification-incident`); first: Klay Thompson, story 568 |
 
 ## Archive
