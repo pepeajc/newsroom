@@ -47,6 +47,7 @@ S + K) and the 4B verifier marks it `unsupported` while its own reason names the
    verifier that a sentence may combine several facts. This is the "better verifier prompt" item.
 3. **Writer length:** 362/379 are short with 12–18 facts, so the cause is the writer, not the sheet. Options: stronger
    minimum in the recap prompt, or one retry with a "too short, use more facts" hint before `needs_review`.
+   **Done 2026-12-23**: one retry in `write` when the sheet has ≥ 10 facts (ADR 016 amendment).
 4. **Quote fidelity:** when A finds a quote close to a sheet translation (edit distance small), replace it with the
    sheet text deterministically instead of asking the model again. **Done 2026-12-18** (`repair_quotes`, ADR 017
    amendment).

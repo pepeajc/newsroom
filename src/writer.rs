@@ -196,6 +196,35 @@ fn render(
     )
 }
 
+const WRITE_NOW: &str = "Write the article now. First line: the headline as \"# Headline\". Then the body.";
+
+/// A sheet this rich can carry a draft of the writer's minimum length (every draft that reached its range
+/// had at least 6–8 facts, median 14–26; the short ones with 12–19 facts were the writer's, ADR 016 amendment).
+/// Below it a short draft is the sheet's fault and faithfulness rule 6 forbids padding, so no retry.
+const RETRY_MIN_FACTS: usize = 10;
+
+/// One more try for a draft below its range when the sheet has enough facts to reach it.
+fn retry_short(words: usize, min: u32, facts: usize) -> bool {
+    (words as u32) < min && facts >= RETRY_MIN_FACTS
+}
+
+/// The retry replaces the first draft only if it is longer and not above the range.
+fn keep_retry(first: usize, second: usize, max: u32) -> bool {
+    second > first && (second as u32) <= max
+}
+
+/// The retry request: the short draft back, and what to do — more of the sheet's facts, nothing else.
+fn short_hint(draft: &str, words: usize, min: u32, max: u32, facts: usize) -> String {
+    format!(
+        "Your draft below has {words} words; the article must have {min}–{max}. The fact sheet has {facts} facts \
+         and the draft uses only part of them. Rewrite the article using more facts from the sheet, each told as \
+         the sheet states it. Do not add anything that is not in the sheet, do not repeat facts and do not pad \
+         with general remarks: if the sheet cannot fill the range, a shorter article is correct.\n\n\
+         First line: the headline as \"# Headline\". Then the body.\n\n# YOUR DRAFT\n\n{}",
+        draft.trim()
+    )
+}
+
 /// Writes every pending (story, writer) pair of the area. Jobs are grouped by model so the backend does
 /// not reload weights between drafts.
 pub async fn run(
@@ -285,19 +314,44 @@ async fn one(
         serde_json::from_str(&job.sheet).context("stored fact sheet is invalid")?;
     let system = assemble_prompt(cfg, area, writer, Some(&writer_view(&sheet)))?;
     let max_tokens = (writer.word_range[1] * 2 + 300).min(3000);
-    let (text, timings) = ollama
-        .chat_text(&ChatRequest {
-            model: &writer.model,
-            system: &system,
-            user: "Write the article now. First line: the headline as \"# Headline\". Then the body.",
-            schema: &serde_json::Value::Null,
-            temperature: writer.temperature,
-            max_tokens,
-        })
-        .await?;
-    let (title, body) = split_draft(&text);
+    let ask = |user: String| {
+        let system = &system;
+        async move {
+            ollama
+                .chat_text(&ChatRequest {
+                    model: &writer.model,
+                    system,
+                    user: &user,
+                    schema: &serde_json::Value::Null,
+                    temperature: writer.temperature,
+                    max_tokens,
+                })
+                .await
+        }
+    };
+    let (text, mut timings) = ask(WRITE_NOW.to_string()).await?;
+    let (mut title, mut body) = split_draft(&text);
     if body.is_empty() {
         bail!("{} returned an empty draft", writer.model);
+    }
+    let [min, max] = writer.word_range;
+    let first = word_count(&body);
+    if retry_short(first, min, sheet.facts.len()) {
+        let (again, t2) = ask(short_hint(&text, first, min, max, sheet.facts.len())).await?;
+        timings.total_duration += t2.total_duration;
+        let (t, b) = split_draft(&again);
+        let second = word_count(&b);
+        let kept = keep_retry(first, second, max);
+        println!(
+            "  [short] {} / {} — {first} words with {} facts, retried: {second} words ({})",
+            job.title.trim(),
+            writer.id,
+            sheet.facts.len(),
+            if kept { "kept" } else { "first draft kept" }
+        );
+        if kept {
+            (title, body) = (t, b);
+        }
     }
     let title = title.unwrap_or_else(|| sheet.factual_headline.clone());
     let words = word_count(&body);
@@ -336,7 +390,6 @@ async fn one(
         &path.to_string_lossy(),
         timings.seconds(),
     )?;
-    let [min, max] = writer.word_range;
     let range = if (words as u32) < min {
         " (BELOW range)"
     } else if (words as u32) > max {
@@ -433,6 +486,20 @@ fn read(path: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_short_draft_is_retried_only_with_a_rich_sheet_and_kept_only_if_better() {
+        // 362: recap 110 words (range 120–500) with 18 facts → retried; 327: 84 words with 5 facts → not.
+        assert!(retry_short(110, 120, 18));
+        assert!(!retry_short(84, 120, 5));
+        assert!(!retry_short(120, 120, 18), "the minimum is inside the range");
+        assert!(keep_retry(110, 180, 500));
+        assert!(!keep_retry(110, 100, 500), "a shorter retry is dropped");
+        assert!(!keep_retry(110, 520, 500), "a retry above the range is dropped");
+        let hint = short_hint("# T\n\nuno dos", 110, 120, 500, 18);
+        assert!(hint.contains("110 words") && hint.contains("120–500") && hint.contains("18 facts"));
+        assert!(hint.contains("do not pad") && hint.ends_with("# T\n\nuno dos"));
+    }
     use std::path::PathBuf;
 
     #[test]
