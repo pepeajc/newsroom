@@ -275,11 +275,9 @@ pub fn decide(area: &Area, v: &Verdict) -> std::result::Result<(), String> {
         }
         _ => {}
     }
-    if v.score < s.general.relevance_threshold {
-        return Err(format!(
-            "relevance {} < threshold {}",
-            v.score, s.general.relevance_threshold
-        ));
+    let threshold = s.general.threshold_for(&v.category);
+    if v.score < threshold {
+        return Err(format!("relevance {} < threshold {threshold}", v.score));
     }
     Ok(())
 }
@@ -772,6 +770,9 @@ mod tests {
         assert!(decide(area, &v("trades", 9, "unattributed")).is_err());
         assert!(decide(area, &v("games", 6, "none")).is_err());
         assert!(decide(area, &v(DISCARD, 10, "none")).is_err());
+        // Previews have their own threshold (5 in the NBA area): a routine preview scored 6 passes.
+        assert!(decide(area, &v("previews", 6, "none")).is_ok());
+        assert!(decide(area, &v("previews", 4, "none")).is_err());
     }
 
     #[test]

@@ -11,6 +11,7 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Previews unblocked (2026-12-23, ADR 030 amendment): scoreboard previews get their own story (like box scores) and a per-category threshold `category_threshold = { previews = 5 }` (they scored 4–6 under 7; one preview in five days). Release binary rebuilt; to observe in the 24-dic morning run. Next: plan phases 2 (one digest per content type: run 07:00 + 15:00 previews-only, mails 09:00/11:30/17:00) and 3 (noticias need image + X/YouTube; YouTube channel RSS + Data API fallback, `YOUTUBE_API_KEY` in `env.local`).
 - Dashboard warns when the release binary is older than the code (2026-12-23, ADR 021 amendment): "Release binary" card + status-bar item.
 - B false alarms (2026-12-23, ADR 018 amendment): each flagged sentence (not the title) gets a second look on its own and the flag stands only if confirmed; prompt says a sentence may join facts. Batteries: 10/10 + 1/1 + new `verifier_multifact.toml` 2/2, no false alarms.
 - Short drafts (2026-12-23, ADR 016 amendment): `write` retries once a draft below its `word_range` when the sheet has ≥ 10 facts (6 of the 9 short drafts so far), keeping the retry only if longer and within range. To observe in the next runs: `[short]` lines in the run log.

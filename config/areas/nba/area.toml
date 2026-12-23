@@ -12,6 +12,8 @@ max_age_hours = 36
 # Previews and game chronicles are extra: up to 5 previews (ADR 030) and 8 game stories (ADR 031) a day on top of the
 # 5 general stories. 8 keeps the morning run within ~3 h on the local model; raise it on a light-schedule day.
 extra_daily_quota = { previews = 5, games = 8 }
+# A routine preview of a scheduled game scores 4–6 with the editor; with its own quota it only needs 5 (ADR 030 amendment).
+category_threshold = { previews = 5 }
 
 [prefilter]
 include_words = []

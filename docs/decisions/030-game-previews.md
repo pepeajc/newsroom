@@ -34,3 +34,13 @@ The daily digest should carry three formats: news, game recaps and game previews
 - Editor and writer quality for previews is unmeasured: add labelled cases to `tests/eval/nba/editor.toml` and run
   `evaluate --labelled` (needs Ollama) before trusting it.
 - The ADRs of the unmerged `semantic-dedup` and `box-scores` branches must be renumbered when merged (031 is game chronicles).
+
+## Amendment (2026-12-23): previews actually reach the selection
+- Observed 2026-12-19..23: one preview delivered in five days. Two causes in `data/news.db`: (1) the editor scored
+  every scoreboard preview 4–6, under the area's `relevance_threshold = 7`; (2) each new scoreboard item joined an
+  older story of the same teams (story 572 held 15 articles, e.g. 76ers–Hornets with Blazers–Nets) that had already
+  been evaluated, so the new preview was never judged.
+- Fix (1): `[general] category_threshold = { previews = 5 }` replaces `relevance_threshold` for that category
+  (`AreaGeneral::threshold_for`, validated: routable category, 1..=10). The quota of 5 still caps the volume.
+- Fix (2): items of a `kind = "schedule"` source create their own story, like `results` (ADR 032): the source kind
+  decides in `main.rs`, `db::store_item_as(own_story)`.

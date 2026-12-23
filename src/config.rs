@@ -251,6 +251,20 @@ pub struct AreaGeneral {
     /// e.g. `{ previews = 3 }` = up to 3 of those on top of the general cap. They do not use general slots.
     #[serde(default)]
     pub extra_daily_quota: BTreeMap<String, usize>,
+    /// Per-category relevance threshold that replaces `relevance_threshold` for that category (ADR 030 amendment):
+    /// e.g. `{ previews = 5 }`, because a routine game preview rarely scores 7 yet has its own quota.
+    #[serde(default)]
+    pub category_threshold: BTreeMap<String, u8>,
+}
+
+impl AreaGeneral {
+    /// The relevance threshold that applies to `category`.
+    pub fn threshold_for(&self, category: &str) -> u8 {
+        self.category_threshold
+            .get(category)
+            .copied()
+            .unwrap_or(self.relevance_threshold)
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -754,6 +768,18 @@ impl Area {
                 "classification.categories must include '{DISCARD}'"
             ));
         }
+        for (cat, n) in &s.general.category_threshold {
+            if cat == DISCARD || !unique.contains(cat.as_str()) {
+                err(format!(
+                    "general.category_threshold: '{cat}' must be a routable category"
+                ));
+            }
+            if !(1..=10).contains(n) {
+                err(format!(
+                    "general.category_threshold: '{cat}' must be 1..=10, got {n}"
+                ));
+            }
+        }
         for (cat, n) in &s.general.extra_daily_quota {
             if cat == DISCARD || !unique.contains(cat.as_str()) {
                 err(format!(
@@ -957,7 +983,9 @@ impl Area {
         }
         for (kind, tpls) in &ex.embed_titles {
             if !["tweet", "youtube"].contains(&kind.as_str()) {
-                err(format!("export.embed_titles: unknown embed kind '{kind}' (tweet, youtube)"));
+                err(format!(
+                    "export.embed_titles: unknown embed kind '{kind}' (tweet, youtube)"
+                ));
             }
             for tpl in tpls {
                 match placeholders(tpl) {
@@ -973,7 +1001,10 @@ impl Area {
                     Err(e) => err(format!("export.embed_titles.{kind}: {e}")),
                 }
             }
-            if !tpls.last().is_some_and(|t| !t.contains('{') && !t.trim().is_empty()) {
+            if !tpls
+                .last()
+                .is_some_and(|t| !t.contains('{') && !t.trim().is_empty())
+            {
                 err(format!(
                     "export.embed_titles.{kind}: the last title must be plain text (no placeholders)"
                 ));
@@ -1395,6 +1426,20 @@ mod tests {
         assert!(load_err(tmp.path()).contains("extra_daily_quota"));
         edit(&area, "ghost = 2", "previews = 0");
         assert!(load_err(tmp.path()).contains("must be > 0"));
+    }
+
+    #[test]
+    fn category_threshold_needs_a_routable_category_and_range() {
+        let tmp = temp_repo();
+        let area = tmp.path().join("config/areas/nba/area.toml");
+        edit(
+            &area,
+            "category_threshold = { previews = 5 }",
+            "category_threshold = { ghost = 5 }",
+        );
+        assert!(load_err(tmp.path()).contains("category_threshold: 'ghost'"));
+        edit(&area, "ghost = 5", "previews = 11");
+        assert!(load_err(tmp.path()).contains("must be 1..=10"));
     }
 
     #[test]
