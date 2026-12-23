@@ -124,9 +124,18 @@ pub async fn fetch_body(http: &Http, item: &Item) -> Result<Extracted> {
             "https://www.youtube.com/oembed?format=json&url={}",
             url::form_urlencoded::byte_serialize(m.url.as_bytes()).collect::<String>()
         );
-        match http.get_text(&url).await.and_then(|t| Ok(serde_json::from_str::<serde_json::Value>(&t)?)) {
+        match http
+            .get_text(&url)
+            .await
+            .and_then(|t| Ok(serde_json::from_str::<serde_json::Value>(&t)?))
+        {
             Ok(v) => {
-                let field = |k: &str| v[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+                let field = |k: &str| {
+                    v[k].as_str()
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                };
                 m.title = field("title");
                 m.author = field("author_name");
             }

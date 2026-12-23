@@ -196,7 +196,8 @@ fn render(
     )
 }
 
-const WRITE_NOW: &str = "Write the article now. First line: the headline as \"# Headline\". Then the body.";
+const WRITE_NOW: &str =
+    "Write the article now. First line: the headline as \"# Headline\". Then the body.";
 
 /// A sheet this rich can carry a draft of the writer's minimum length (every draft that reached its range
 /// had at least 6–8 facts, median 14–26; the short ones with 12–19 facts were the writer's, ADR 016 amendment).
@@ -492,12 +493,20 @@ mod tests {
         // 362: recap 110 words (range 120–500) with 18 facts → retried; 327: 84 words with 5 facts → not.
         assert!(retry_short(110, 120, 18));
         assert!(!retry_short(84, 120, 5));
-        assert!(!retry_short(120, 120, 18), "the minimum is inside the range");
+        assert!(
+            !retry_short(120, 120, 18),
+            "the minimum is inside the range"
+        );
         assert!(keep_retry(110, 180, 500));
         assert!(!keep_retry(110, 100, 500), "a shorter retry is dropped");
-        assert!(!keep_retry(110, 520, 500), "a retry above the range is dropped");
+        assert!(
+            !keep_retry(110, 520, 500),
+            "a retry above the range is dropped"
+        );
         let hint = short_hint("# T\n\nuno dos", 110, 120, 500, 18);
-        assert!(hint.contains("110 words") && hint.contains("120–500") && hint.contains("18 facts"));
+        assert!(
+            hint.contains("110 words") && hint.contains("120–500") && hint.contains("18 facts")
+        );
         assert!(hint.contains("do not pad") && hint.ends_with("# T\n\nuno dos"));
     }
     use std::path::PathBuf;

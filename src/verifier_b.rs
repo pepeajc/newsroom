@@ -477,11 +477,19 @@ mod tests {
         };
         let mut first = flag(Verdict::Unsupported, &["k16"], true);
         apply_recheck(&mut first, &flag(Verdict::Unsupported, &[], true));
-        assert!(first.flagged && first.verdict == Verdict::Unsupported, "a confirmed flag stands");
-        apply_recheck(&mut first, &flag(Verdict::Supported, &["f11", "k16"], false));
+        assert!(
+            first.flagged && first.verdict == Verdict::Unsupported,
+            "a confirmed flag stands"
+        );
+        apply_recheck(
+            &mut first,
+            &flag(Verdict::Supported, &["f11", "k16"], false),
+        );
         assert!(!first.flagged && first.verdict == Verdict::Supported);
         assert_eq!(first.fact_ids, ["f11", "k16"]);
-        assert!(first.reason.starts_with("cleared on recheck") && first.reason.contains("Unsupported"));
+        assert!(
+            first.reason.starts_with("cleared on recheck") && first.reason.contains("Unsupported")
+        );
     }
 
     #[test]

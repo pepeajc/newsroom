@@ -575,8 +575,24 @@ pub fn reconcile_teams(built: &mut Built, tagger: &Tagger, day: Date) -> Vec<Str
 
 /// Words that make a fact "X beat Y": with a score they turn it into a game result.
 const RESULT_VERBS: [&str; 18] = [
-    "venci", "gan", "derrot", "super", "impus", "cayer", "perdi", "beat", "defeat", "won ", "downed", "topped",
-    "edged", "routed", "outlasted", "overcame", "lost", "fell ",
+    "venci",
+    "gan",
+    "derrot",
+    "super",
+    "impus",
+    "cayer",
+    "perdi",
+    "beat",
+    "defeat",
+    "won ",
+    "downed",
+    "topped",
+    "edged",
+    "routed",
+    "outlasted",
+    "overcame",
+    "lost",
+    "fell ",
 ];
 
 fn is_game_result(text: &str) -> bool {
@@ -635,7 +651,8 @@ pub fn drop_foreign_results(built: &mut Built, tagger: &Tagger, day: Date) -> us
         if teams.len() >= 2 && !teams.iter().any(|t| story_teams.contains(t)) {
             built.dropped.push(Dropped {
                 what: snippet(&f.text),
-                reason: "game result between teams that are not those of the story's players".into(),
+                reason: "game result between teams that are not those of the story's players"
+                    .into(),
             });
             continue;
         }
@@ -743,8 +760,7 @@ async fn one(
                 game: None,
             };
             let ex = fetcher::fetch_body(http, &item).await?;
-            let media_json =
-                serde_json::to_string(&ex.media).unwrap_or_else(|_| "[]".to_string());
+            let media_json = serde_json::to_string(&ex.media).unwrap_or_else(|_| "[]".to_string());
             db.save_body(a.id, &ex.text, &media_json)?;
             ex.text
         }
@@ -1083,10 +1099,30 @@ mod tests {
         };
         let plays = |t: &str| format!("[[relations]]\nkind = \"plays_for\"\ntarget = \"{t}\"\n");
         let cards = vec![
-            card("dallas-mavericks", "team", "Dallas Mavericks", "nicknames = [\"Mavericks\"]\n"),
-            card("philadelphia-76ers", "team", "Philadelphia 76ers", "nicknames = [\"76ers\"]\n"),
-            card("miami-heat", "team", "Miami Heat", "nicknames = [\"Heat\"]\n"),
-            card("cooper-flagg", "player", "Cooper Flagg", &plays("dallas-mavericks")),
+            card(
+                "dallas-mavericks",
+                "team",
+                "Dallas Mavericks",
+                "nicknames = [\"Mavericks\"]\n",
+            ),
+            card(
+                "philadelphia-76ers",
+                "team",
+                "Philadelphia 76ers",
+                "nicknames = [\"76ers\"]\n",
+            ),
+            card(
+                "miami-heat",
+                "team",
+                "Miami Heat",
+                "nicknames = [\"Heat\"]\n",
+            ),
+            card(
+                "cooper-flagg",
+                "player",
+                "Cooper Flagg",
+                &plays("dallas-mavericks"),
+            ),
             card(
                 "two-way",
                 "player",
@@ -1096,7 +1132,8 @@ mod tests {
         ];
         let kinds = BTreeMap::from([("plays_for".to_string(), RelationKind::default())]);
         let tagger = Tagger::new(Kb::from_cards(cards, kinds)).unwrap();
-        let text = "Cooper Flagg scored 20 points. Two Way added 8 points. Mystery Guy had 5 points.";
+        let text =
+            "Cooper Flagg scored 20 points. Two Way added 8 points. Mystery Guy had 5 points.";
         let fact = |t: &str, subject: &str, team: &str| {
             json!({"kind": "datum", "text": t, "subject": subject, "team": team, "scope": "game",
                    "evidence": t})
@@ -1139,8 +1176,18 @@ mod tests {
         };
         let nick = |n: &str| format!("nicknames = [\"{n}\"]\n");
         let cards = vec![
-            card("dallas-mavericks", "team", "Dallas Mavericks", &nick("Mavericks")),
-            card("philadelphia-76ers", "team", "Philadelphia 76ers", &nick("Sixers")),
+            card(
+                "dallas-mavericks",
+                "team",
+                "Dallas Mavericks",
+                &nick("Mavericks"),
+            ),
+            card(
+                "philadelphia-76ers",
+                "team",
+                "Philadelphia 76ers",
+                &nick("Sixers"),
+            ),
             card("chicago-bulls", "team", "Chicago Bulls", &nick("Bulls")),
             card(
                 "cooper-flagg",
@@ -1152,9 +1199,7 @@ mod tests {
         let kinds = BTreeMap::from([("plays_for".to_string(), RelationKind::default())]);
         let tagger = Tagger::new(Kb::from_cards(cards, kinds)).unwrap();
         let text = "Cooper Flagg scored 48 points. Los Sixers vencieron a los Bulls por 128-107. Los Mavericks vencieron a los Bulls 128-107.";
-        let fact = |t: &str, subject: &str| {
-            json!({"kind": "datum", "text": t, "subject": subject, "team": "", "scope": "game", "evidence": t})
-        };
+        let fact = |t: &str, subject: &str| json!({"kind": "datum", "text": t, "subject": subject, "team": "", "scope": "game", "evidence": t});
         let day: Date = "2026-12-21".parse().unwrap();
         let facts = |list: Vec<Value>| {
             build_sheet(&sheet(list, vec![], "2026-12-21"), &input(text)).unwrap()
@@ -1165,11 +1210,19 @@ mod tests {
             fact("Los Mavericks vencieron a los Bulls 128-107", "Mavericks"),
         ]);
         assert_eq!(drop_foreign_results(&mut built, &tagger, day), 1);
-        let kept: Vec<&str> = built.sheet.facts.iter().map(|f| f.subject.as_str()).collect();
+        let kept: Vec<&str> = built
+            .sheet
+            .facts
+            .iter()
+            .map(|f| f.subject.as_str())
+            .collect();
         assert_eq!(kept, ["Cooper Flagg", "Mavericks"]);
         assert_eq!(built.sheet.facts[1].id, "f2");
         // Without a KB player on the sheet nothing can be judged.
-        let mut built = facts(vec![fact("Los Sixers vencieron a los Bulls por 128-107", "Sixers")]);
+        let mut built = facts(vec![fact(
+            "Los Sixers vencieron a los Bulls por 128-107",
+            "Sixers",
+        )]);
         assert_eq!(drop_foreign_results(&mut built, &tagger, day), 0);
     }
 }

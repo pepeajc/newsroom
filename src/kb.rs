@@ -1121,14 +1121,35 @@ mod tests {
     #[test]
     fn validate_checks_team_abbreviations_and_official_names() {
         let msgs = messages(vec![
-            card("teams/a-team.md", "id = \"a-team\"\nkind = \"team\"\nname = \"A Team\"\nabbr = \"Ab\"\nofficial_name = \"A Team\""),
-            card("teams/b-team.md", "id = \"b-team\"\nkind = \"team\"\nname = \"B Team\"\nabbr = \"BTM\""),
-            card("teams/c-team.md", "id = \"c-team\"\nkind = \"team\"\nname = \"C Team\"\nabbr = \"BTM\""),
-            card("players/p-one.md", "id = \"p-one\"\nkind = \"player\"\nname = \"P One\"\nabbr = \"PO\""),
+            card(
+                "teams/a-team.md",
+                "id = \"a-team\"\nkind = \"team\"\nname = \"A Team\"\nabbr = \"Ab\"\nofficial_name = \"A Team\"",
+            ),
+            card(
+                "teams/b-team.md",
+                "id = \"b-team\"\nkind = \"team\"\nname = \"B Team\"\nabbr = \"BTM\"",
+            ),
+            card(
+                "teams/c-team.md",
+                "id = \"c-team\"\nkind = \"team\"\nname = \"C Team\"\nabbr = \"BTM\"",
+            ),
+            card(
+                "players/p-one.md",
+                "id = \"p-one\"\nkind = \"player\"\nname = \"P One\"\nabbr = \"PO\"",
+            ),
         ]);
-        assert!(has(&msgs, "a-team: abbr 'Ab' must be 2-4 uppercase letters"), "{msgs:#?}");
-        assert!(has(&msgs, "a-team: official_name must differ from name"), "{msgs:#?}");
-        assert!(has(&msgs, "c-team: abbr 'BTM' is also used by b-team"), "{msgs:#?}");
+        assert!(
+            has(&msgs, "a-team: abbr 'Ab' must be 2-4 uppercase letters"),
+            "{msgs:#?}"
+        );
+        assert!(
+            has(&msgs, "a-team: official_name must differ from name"),
+            "{msgs:#?}"
+        );
+        assert!(
+            has(&msgs, "c-team: abbr 'BTM' is also used by b-team"),
+            "{msgs:#?}"
+        );
         assert!(has(&msgs, "p-one: 'abbr' is not allowed"), "{msgs:#?}");
         assert!(!msgs.iter().any(|m| m.starts_with("b-team")), "{msgs:#?}");
     }

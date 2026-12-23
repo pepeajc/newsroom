@@ -667,7 +667,10 @@ mod tests {
             { "name": "rating", "leaders": [{ "value": 29.85, "athlete": { "displayName": "Dyson Daniels" } }] },
         ]});
         let l = leader(&t).unwrap();
-        assert_eq!((l.name.as_str(), l.category.as_str()), ("Dyson Daniels", "rating"));
+        assert_eq!(
+            (l.name.as_str(), l.category.as_str()),
+            ("Dyson Daniels", "rating")
+        );
         let t: Value = serde_json::json!({ "leaders": [
             { "name": "pointsPerGame", "leaders": [{ "value": 20.9, "athlete": { "fullName": "Nickeil Alexander-Walker" } }] },
         ]});
