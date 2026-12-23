@@ -11,6 +11,7 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- ADR 032 amendment (2026-12-23): a box score gets its own story because its source is `kind = "results"`, not by matching "Box Score"/"Final:" in `src/`.
 - Cronica image-optional fix (2026-12-23): JSON export dropped chronicles without a cover image; added `"cronica"` to `image_optional` alongside `"pronostico"` in `config/areas/nba/area.toml`. Re-exported 2026-12-23 digest: 4 noticias + 4 crónicas now included.
 - Feed v2 phase 3 (2026-12-23, ADR 028 amendment): source media details stored per article (image size/caption/credit as the page states them, the paragraph around each post or video, YouTube title/channel via oEmbed; posts deduplicated by canonical URL); embeds get a config `title` (`[export] embed_titles`), `author` (@handle / channel), `published_at` (post id), a literal body-sentence `anchor` and are ordered by it; images get credit/caption/width/height/anchor; `featured_player` = better ESPN leader (same measure) of a scheduled game. X oEmbed not used (robots.txt), so post `text` is null. Applies to bodies downloaded from now on.
 - Box scores always create their own story (2026-12-23, ADR 032): morning run lost the 3 game chronicles because the box scores joined existing preview stories (same teams, evaluated as `previews` days earlier); `db::store_item` now skips the story-matching logic for articles with `source` containing "Box Scores" or title starting with "Final:", and a regression test (`box_scores_do_not_join_preview_stories`) prevents it. 185 tests green.
@@ -96,8 +97,6 @@ found no DNS and stored 0 articles.
 0. **Feed v2 follow-up**: tell the app team the phase 3 defaults to confirm (embed title wording, `featured_player`
    = higher ESPN rating, captions in the source language or null, post `text` null because X disallows its oEmbed).
    Check the next morning export: `game` on crónicas, `featured_player` on pronósticos, embed anchors.
-   Note: `9e3d1de` (ADR 032) matches box scores by the literal source name "Box Score" in `src/db.rs`; the
-   area-agnostic way would be the source `kind = "results"`.
 1. **Observation window closed** (3 mornings, `docs/notes/morning-runs-review.md`). Done 2026-12-18: A accepts
    headline quotes, deterministic quote repair (ADR 017 amendment), ADR 027 gaps closed (amendment). Still open from
    the review: B multi-fact false alarms (code rule or verifier prompt) and recap writers too short with enough facts

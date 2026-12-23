@@ -25,3 +25,10 @@ This is consistent with ADR 031: the box score is the definitive record of a gam
 - Previews stay as previews; box scores become `games` stories with the box score as the representative article.
 - The `extra_daily_quota.games = 8` cap still applies, so the morning run length is bounded.
 - A regression test (`box_scores_do_not_join_preview_stories`) prevents this from happening again.
+
+## Amendment: decided by the source kind (2026-12-23)
+The first implementation matched the source name ("Box Score") and the title prefix ("Final:") inside `src/db.rs`,
+which ties the code to one area's wording (AGENTS.md: no area specifics in `src/`). Now the caller decides:
+`fetch` passes `own_story = true` to `Db::store_item_as` for items of a source with `kind = "results"` (one finished
+game per item, ADR 031); `store_item` keeps the old behaviour for every other caller. Renaming the source or its
+titles changes nothing. The regression test shows both sides: the same headline without the flag joins the preview.

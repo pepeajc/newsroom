@@ -1488,7 +1488,7 @@ mod tests {
 
     #[test]
     fn box_scores_do_not_join_preview_stories() {
-        // ADR 031: box scores create their own story, never join previews.
+        // ADR 032: items of a results source create their own story, never join previews.
         let mut db = Db::open_in_memory().unwrap();
         // First: a preview is stored and evaluated.
         let Stored::NewStory { story_id, .. } = db
@@ -1496,7 +1496,7 @@ mod tests {
                 "nba",
                 &item(
                     "https://a.com/1",
-                    "Preview: Lakers at Clippers",
+                    "Lakers at Clippers game preview",
                     "2026-12-06T20:00:00Z",
                 ),
                 None,
@@ -1521,7 +1521,7 @@ mod tests {
         // Then: a box score with the same teams arrives.
         let mut box_score_item = item(
             "https://b.com/2",
-            "Final: Lakers at Clippers, 110-105",
+            "Final: Lakers at Clippers game, 110-105",
             "2026-12-06T23:00:00Z",
         );
         box_score_item.source = "Any Results Feed".into();
