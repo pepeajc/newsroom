@@ -33,6 +33,38 @@ pub struct GameTeam {
     pub name: String,
     pub abbr: Option<String>,
     pub score: Option<u32>,
+    /// The team's top player by ESPN's season `rating` leader (points per game if there is none); absent in
+    /// games stored before it was read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub leader: Option<Leader>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Leader {
+    /// The athlete's full name as the feed gives it.
+    pub name: String,
+    /// ESPN's composite rating (or points per game), only to compare the two teams' leaders.
+    pub value: f64,
+    /// The feed category it comes from (`rating` or `pointsPerGame`).
+    pub category: String,
+}
+
+/// The first leader of `rating`, else of `pointsPerGame`, in a competitor's `leaders`.
+fn leader(t: &Value) -> Option<Leader> {
+    let cats = t["leaders"].as_array()?;
+    ["rating", "pointsPerGame"].iter().find_map(|cat| {
+        let c = cats.iter().find(|c| c["name"].as_str() == Some(cat))?;
+        let l = &c["leaders"][0];
+        let name = l["athlete"]["fullName"]
+            .as_str()
+            .or_else(|| l["athlete"]["displayName"].as_str())?
+            .trim();
+        (!name.is_empty()).then(|| Leader {
+            name: name.to_string(),
+            value: l["value"].as_f64().unwrap_or(0.0),
+            category: (*cat).to_string(),
+        })
+    })
 }
 
 fn game(
@@ -76,6 +108,7 @@ fn game_team(t: &Value, score: Option<u32>) -> GameTeam {
             .map(str::to_string)
             .filter(|s| !s.is_empty()),
         score,
+        leader: leader(t),
     }
 }
 
@@ -628,11 +661,30 @@ mod tests {
     }
 
     #[test]
+    fn a_team_leader_is_its_rating_leader_else_its_scorer() {
+        let t: Value = serde_json::json!({ "leaders": [
+            { "name": "pointsPerGame", "leaders": [{ "value": 20.9, "athlete": { "fullName": "Nickeil Alexander-Walker" } }] },
+            { "name": "rating", "leaders": [{ "value": 29.85, "athlete": { "displayName": "Dyson Daniels" } }] },
+        ]});
+        let l = leader(&t).unwrap();
+        assert_eq!((l.name.as_str(), l.category.as_str()), ("Dyson Daniels", "rating"));
+        let t: Value = serde_json::json!({ "leaders": [
+            { "name": "pointsPerGame", "leaders": [{ "value": 20.9, "athlete": { "fullName": "Nickeil Alexander-Walker" } }] },
+        ]});
+        assert_eq!(leader(&t).unwrap().category, "pointsPerGame");
+        assert!(leader(&Value::Null).is_none());
+        // Old stored games have no leader field.
+        let g: GameTeam = serde_json::from_str(r#"{"name":"X","abbr":null,"score":null}"#).unwrap();
+        assert!(g.leader.is_none());
+    }
+
+    #[test]
     fn a_game_is_dated_on_the_us_calendar_day() {
         let team = |n: &str| GameTeam {
             name: n.into(),
             abbr: None,
             score: None,
+            leader: None,
         };
         let late: Timestamp = "2026-03-10T01:30:00Z".parse().unwrap();
         let g = game("1", late, &Value::Null, "scheduled", team("H"), team("A"));

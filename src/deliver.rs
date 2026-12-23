@@ -7,7 +7,9 @@
 
 use crate::config::{Area, Config, DeliverySettings, Piece};
 use crate::db::Db;
+use crate::fetcher::extract::{MediaItem, MediaKind};
 use crate::fetcher::schedule::{Game, GameTeam};
+use crate::verifier_b::split_sentences;
 use crate::kb::{Kb, Kind, Tagger};
 use crate::serve::{parse_front_matter, parse_media, parse_sources};
 use crate::writer;
@@ -138,12 +140,13 @@ pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serd
             Some(p) => piece_game(area, db, it.story_id, p)?,
             None => None,
         };
-        typed.push((it, piece, game));
+        let found = db.story_media(it.story_id)?;
+        typed.push((it, piece, game, found));
     }
     // An image is mandatory for the consumer app, except for the piece types the area lists as `image_optional`:
     // drafts without one are left out and listed, never given a made-up one.
     let optional = &area.settings.export.image_optional;
-    let (items, no_image): (Vec<_>, Vec<_>) = typed.into_iter().partition(|(it, piece, _)| {
+    let (items, no_image): (Vec<_>, Vec<_>) = typed.into_iter().partition(|(it, piece, _, _)| {
         it.image.is_some()
             || piece
                 .as_ref()
@@ -151,11 +154,11 @@ pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serd
     });
     let skipped: Vec<serde_json::Value> = no_image
         .iter()
-        .map(|(it, _, _)| serde_json::json!({ "story_id": it.story_id, "writer": it.writer_id, "title": it.title, "reason": "no image" }))
+        .map(|(it, _, _, _)| serde_json::json!({ "story_id": it.story_id, "writer": it.writer_id, "title": it.title, "reason": "no image" }))
         .collect();
     let items: Vec<serde_json::Value> = items
         .into_iter()
-        .map(|(it, piece, game)| {
+        .map(|(it, piece, game, found)| {
             let mut v = serde_json::json!({
                 "id": format!("{}-{}-{}-{}", area.id(), day, it.story_id, it.writer_id),
                 "story_id": it.story_id,
@@ -168,8 +171,8 @@ pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serd
                 "word_count": words(&it.body_md),
                 "reading_time_min": reading_minutes(&it.body_md),
                 "image": it.image,
-                "embeds": embeds_json(&it.media),
-                "media": media_json(&it.media, it.image.as_deref()),
+                "embeds": embeds_json(&it.media, &found, &it.body_md, &area.settings.export.embed_titles),
+                "media": media_json(&it.media, it.image.as_deref(), &found, &it.body_md),
                 "has": {
                     "image": it.media.iter().any(|(k, _)| k == "image"),
                     "tweet": it.media.iter().any(|(k, _)| k == "tweet"),
@@ -214,7 +217,7 @@ pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serd
                 v["subtype"] = p.subtype.into();
                 v["teams"] = teams.into();
                 v["game"] = game.as_ref().map(game_json).unwrap_or_default();
-                v["featured_player"] = serde_json::Value::Null; // phase 3: needs an objective rule
+                v["featured_player"] = game.as_ref().and_then(featured_player).into();
             }
             v
         })
@@ -397,40 +400,201 @@ fn reading_minutes(md: &str) -> usize {
     words(md).div_ceil(200).clamp(1, 60)
 }
 
-/// Tweets and YouTube videos with the `embedType` names the website's `embedItem` uses; `id` is `e1`, `e2`… in
-/// order. Links are already unique per draft ([`collect`]).
-fn embeds_json(media: &[(String, String)]) -> Vec<serde_json::Value> {
-    media
+/// Tweets and videos in the order they should appear: each `anchor` is a sentence copied literally from the body
+/// that shares names or numbers with what the source page said around the post (or the video's title); the
+/// embed goes after it. Unanchored embeds go last. The title comes from the area's templates, never a model.
+fn embeds_json(
+    media: &[(String, String)],
+    found: &[MediaItem],
+    body: &str,
+    titles: &std::collections::BTreeMap<String, Vec<String>>,
+) -> Vec<serde_json::Value> {
+    let mut seen = std::collections::HashSet::new();
+    let mut embeds: Vec<(Option<(usize, String)>, serde_json::Value)> = media
         .iter()
+        .filter(|(_, url)| seen.insert(url.clone()))
         .filter_map(|(kind, url)| {
             let ty = match kind.as_str() {
                 "tweet" => "twitter",
                 "youtube" => "youtube",
                 _ => return None,
             };
-            Some((kind, ty, url))
+            let info = find_media(found, url);
+            let (author, title, published) = if kind == "tweet" {
+                (tweet_handle(url), None, tweet_time(url))
+            } else {
+                (
+                    info.and_then(|m| m.author.clone()),
+                    info.and_then(|m| m.title.clone()),
+                    None,
+                )
+            };
+            let clues: Vec<&str> = info
+                .and_then(|m| m.context.as_deref())
+                .into_iter()
+                .chain(title.as_deref())
+                .collect();
+            let anchor = anchor(body, &clues);
+            let heading = embed_title(
+                titles.get(kind).map(Vec::as_slice).unwrap_or_default(),
+                author.as_deref(),
+                title.as_deref(),
+            );
+            Some((
+                anchor.clone(),
+                serde_json::json!({
+                    "kind": kind, "embed_type": ty, "url": url,
+                    "title": heading, "author": author,
+                    // The post's or video's own text is not read (X disallows its oEmbed in robots.txt).
+                    "text": null,
+                    "published_at": published,
+                    "anchor": anchor.map(|(_, s)| s),
+                }),
+            ))
         })
+        .collect();
+    embeds.sort_by_key(|(a, _)| a.as_ref().map_or(usize::MAX, |(pos, _)| *pos));
+    embeds
+        .into_iter()
         .enumerate()
-        .map(|(i, (kind, ty, url))| {
-            serde_json::json!({ "id": format!("e{}", i + 1), "kind": kind, "embed_type": ty, "url": url })
+        .map(|(i, (_, mut v))| {
+            v["id"] = format!("e{}", i + 1).into();
+            v
         })
         .collect()
 }
 
-/// Images only (tweets and videos go in `embeds`): the cover (`image`) has `role: "cover"`, any other `"body"`.
-fn media_json(media: &[(String, String)], cover: Option<&str>) -> Vec<serde_json::Value> {
+/// Images only (tweets and videos go in `embeds`): the cover (`image`) has `role: "cover"`, any other `"body"`
+/// (with an `anchor` when its caption names something a body sentence names). Size, caption and credit are what
+/// the source page stated, else null.
+fn media_json(
+    media: &[(String, String)],
+    cover: Option<&str>,
+    found: &[MediaItem],
+    body: &str,
+) -> Vec<serde_json::Value> {
+    let mut seen = std::collections::HashSet::new();
     media
         .iter()
-        .filter(|(kind, _)| kind == "image")
+        .filter(|(kind, url)| kind == "image" && seen.insert(url.clone()))
         .map(|(kind, url)| {
-            let role = if Some(url.as_str()) == cover {
-                "cover"
+            let info = find_media(found, url);
+            let is_cover = Some(url.as_str()) == cover;
+            let caption = info.and_then(|m| m.caption.clone());
+            let anchor = if is_cover {
+                None
             } else {
-                "body"
+                anchor(body, &caption.as_deref().into_iter().collect::<Vec<_>>()).map(|(_, s)| s)
             };
-            serde_json::json!({ "kind": kind, "url": url, "role": role })
+            serde_json::json!({
+                "kind": kind, "url": url, "role": if is_cover { "cover" } else { "body" },
+                "credit": info.and_then(|m| m.credit.clone()),
+                "caption": caption,
+                "width": info.and_then(|m| m.width),
+                "height": info.and_then(|m| m.height),
+                "anchor": anchor,
+            })
         })
         .collect()
+}
+
+/// The stored details of a draft's media item (same URL; posts compared without query strings).
+fn find_media<'a>(found: &'a [MediaItem], url: &str) -> Option<&'a MediaItem> {
+    let bare = |u: &str| u.split(['?', '#']).next().unwrap_or(u).to_string();
+    found
+        .iter()
+        .find(|m| m.url == url)
+        .or_else(|| found.iter().find(|m| m.kind == MediaKind::Tweet && bare(&m.url) == bare(url)))
+}
+
+/// `@handle` of a post URL (`https://x.com/<handle>/status/<id>`).
+fn tweet_handle(url: &str) -> Option<String> {
+    let path = url.split("://").nth(1)?.split(['?', '#']).next()?;
+    let mut parts = path.split('/');
+    let (_host, handle, status) = (parts.next()?, parts.next()?, parts.next()?);
+    (status == "status" && !handle.is_empty() && handle != "i").then(|| format!("@{handle}"))
+}
+
+/// When a post was published, read from its id (X ids carry their creation time since November 2010).
+fn tweet_time(url: &str) -> Option<String> {
+    let id: u64 = url
+        .split("/status/")
+        .nth(1)?
+        .split(['?', '/', '#'])
+        .next()?
+        .parse()
+        .ok()?;
+    if id < 30_000_000_000 {
+        return None; // older sequential ids carry no time
+    }
+    let ms = i64::try_from((id >> 22) + 1_288_834_974_657).ok()?;
+    let ts = jiff::Timestamp::from_millisecond(ms).ok()?;
+    Some(ts.strftime("%Y-%m-%dT%H:%M:%SZ").to_string())
+}
+
+/// First template whose placeholders are all known; the area's last template has none.
+fn embed_title(templates: &[String], author: Option<&str>, title: Option<&str>) -> Option<String> {
+    templates.iter().find_map(|tpl| {
+        let names = crate::config::placeholders(tpl).ok()?;
+        let mut out = tpl.clone();
+        for name in names {
+            let value = match name {
+                "author" => author?,
+                "title" => title?,
+                _ => return None,
+            };
+            out = out.replace(&format!("{{{name}}}"), value);
+        }
+        Some(out)
+    })
+}
+
+/// Names and numbers of a text: words of 3+ characters that start with a capital, and numbers of 2+ digits.
+/// A sentence's first word counts too: names often open a sentence, and one stray word cannot reach two matches.
+fn strong_tokens(text: &str) -> std::collections::HashSet<String> {
+    text.split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .filter(|w| {
+            let first = w.chars().next().unwrap_or(' ');
+            (first.is_uppercase() && w.chars().count() >= 3)
+                || (w.chars().all(|c| c.is_ascii_digit()) && w.len() >= 2)
+        })
+        .map(str::to_lowercase)
+        .collect()
+}
+
+/// The body sentence (literal substring, with its byte position) sharing the most names and numbers with the
+/// clues, at least two; ties go to the earlier sentence.
+fn anchor(body: &str, clues: &[&str]) -> Option<(usize, String)> {
+    let wanted: std::collections::HashSet<String> =
+        clues.iter().flat_map(|c| strong_tokens(c)).collect();
+    if wanted.len() < 2 {
+        return None;
+    }
+    let mut best: Option<(usize, usize, String)> = None;
+    for s in split_sentences(body) {
+        let Some(pos) = body.find(&s) else {
+            continue; // cleaned (table row, bullet): not a literal copy
+        };
+        let score = strong_tokens(&s).intersection(&wanted).count();
+        if score >= 2 && best.as_ref().is_none_or(|(b, _, _)| score > *b) {
+            best = Some((score, pos, s));
+        }
+    }
+    best.map(|(_, pos, s)| (pos, s))
+}
+
+/// For a game not played yet, the better of the two teams' leaders by the same ESPN measure (season rating, or
+/// points per game). Nothing when a team has none, the measures differ, or they tie.
+fn featured_player(g: &Game) -> Option<String> {
+    if g.status != "scheduled" {
+        return None;
+    }
+    let (h, a) = (g.home.leader.as_ref()?, g.away.leader.as_ref()?);
+    if h.category != a.category || h.value == a.value {
+        return None;
+    }
+    Some(if h.value > a.value { &h.name } else { &a.name }.clone())
 }
 
 /// Groups items by section: `section_order` first, then the rest alphabetically; stable inside a section.
@@ -1209,6 +1373,105 @@ mod tests {
         assert_eq!(p["featured_player"], serde_json::Value::Null);
         // A news piece without a KB has no teams, but the key is there.
         assert_eq!(v["items"][1]["teams"], serde_json::json!([]));
+    }
+
+    #[test]
+    fn embeds_get_a_title_author_time_and_a_literal_anchor_and_are_ordered_by_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (cfg, db) = setup(tmp.path());
+        let rel = "output/nba/2026-12-11/1-x--recap.md";
+        let text = std::fs::read_to_string(tmp.path().join(rel)).unwrap();
+        let tweet = "https://x.com/Boardroom/status/1870000000000000000";
+        let text = text
+            .replace("https://x.com/a/status/1", tweet)
+            .replace(
+                "Texto **claro**.",
+                "Los Lakers ganaron en casa.\n\nLeBron James firmó 30 puntos ante Denver.\n\nAnthony Davis volvió a jugar.",
+            );
+        std::fs::write(tmp.path().join(rel), text).unwrap();
+        // What the source pages said: the paragraph around the post, the video's own title and channel, the image size.
+        db.test_media(1, &serde_json::json!([
+            { "kind": "image", "url": "https://i.com/1.jpg", "caption": null, "width": 1296, "height": 729 },
+            { "kind": "tweet", "url": format!("{tweet}?s=20"),
+              "context": "LeBron James scored 30 points against Denver, as Boardroom noted:" },
+            { "kind": "youtube", "url": "https://www.youtube.com/watch?v=abc",
+              "title": "Anthony Davis returns vs Nuggets", "author": "NBA" },
+        ]).to_string())
+        .unwrap();
+        let v = export_json(&cfg, cfg.area("nba").unwrap(), &db, "2026-12-11").unwrap();
+        let it = &v["items"][0];
+        let e = it["embeds"].as_array().unwrap();
+        assert_eq!(e.len(), 2, "{e:?}");
+        // The post anchors to the LeBron sentence (James, 30, Denver), so it comes first.
+        assert_eq!(e[0]["id"], "e1");
+        assert_eq!(e[0]["url"], tweet);
+        assert_eq!(e[0]["author"], "@Boardroom");
+        assert_eq!(e[0]["title"], "Publicación de @Boardroom en X");
+        assert_eq!(e[0]["anchor"], "LeBron James firmó 30 puntos ante Denver.");
+        assert_eq!(e[0]["published_at"], "2024-12-20T06:55:17Z");
+        assert_eq!(e[0]["text"], serde_json::Value::Null);
+        assert!(it["body_markdown"].as_str().unwrap().contains(e[0]["anchor"].as_str().unwrap()));
+        // The video title shares two names ("Anthony", "Davis") with one sentence: enough to anchor it.
+        assert_eq!(e[1]["title"], "Vídeo: Anthony Davis returns vs Nuggets");
+        assert_eq!(e[1]["author"], "NBA");
+        assert_eq!(e[1]["anchor"], "Anthony Davis volvió a jugar.");
+        let m = &it["media"][0];
+        assert_eq!((m["width"].as_u64(), m["height"].as_u64()), (Some(1296), Some(729)));
+        assert_eq!(m["credit"], serde_json::Value::Null);
+        assert_eq!(m["anchor"], serde_json::Value::Null); // cover
+    }
+
+    #[test]
+    fn an_embed_without_details_keeps_a_plain_title_and_no_anchor() {
+        let titles: std::collections::BTreeMap<String, Vec<String>> = [(
+            "youtube".to_string(),
+            vec!["Vídeo: {title}".to_string(), "Vídeo de {author}".to_string(), "Vídeo".to_string()],
+        )]
+        .into();
+        let e = embeds_json(
+            &[("youtube".into(), "https://www.youtube.com/watch?v=z".into())],
+            &[],
+            "Un texto con Nombres Propios y 25 puntos.",
+            &titles,
+        );
+        assert_eq!(e[0]["title"], "Vídeo");
+        assert_eq!(e[0]["anchor"], serde_json::Value::Null);
+        assert_eq!(embed_title(&titles["youtube"], Some("NBA"), None).unwrap(), "Vídeo de NBA");
+        // One shared name is not enough to place an embed.
+        assert!(anchor("Luka Doncic anotó.", &["Luka scored"]).is_none());
+        assert_eq!(tweet_handle("https://x.com/i/status/1"), None);
+        assert_eq!(tweet_time("https://x.com/a/status/12345"), None);
+    }
+
+    #[test]
+    fn the_featured_player_is_the_better_rated_leader_of_a_game_not_played_yet() {
+        use crate::fetcher::schedule::Leader;
+        let team = |n: &str, l: Option<(&str, f64, &str)>| GameTeam {
+            name: n.into(),
+            abbr: None,
+            score: None,
+            leader: l.map(|(name, value, cat)| Leader {
+                name: name.into(),
+                value,
+                category: cat.into(),
+            }),
+        };
+        let mut g: Game = serde_json::from_str(&game(
+            "scheduled",
+            "2026-12-23",
+            ("Los Angeles Lakers", "LAL", 0),
+            ("Cleveland Cavaliers", "CLE", 0),
+        ))
+        .unwrap();
+        // Stored before leaders were read: no player.
+        assert_eq!(featured_player(&g), None);
+        g.home = team("Los Angeles Lakers", Some(("Anthony Davis", 44.69, "rating")));
+        g.away = team("Cleveland Cavaliers", Some(("Donovan Mitchell", 39.73, "rating")));
+        assert_eq!(featured_player(&g).as_deref(), Some("Anthony Davis"));
+        g.away = team("Cleveland Cavaliers", Some(("Donovan Mitchell", 29.0, "pointsPerGame")));
+        assert_eq!(featured_player(&g), None); // different measures are not compared
+        g.status = "final".into();
+        assert_eq!(featured_player(&g), None);
     }
 
     #[test]

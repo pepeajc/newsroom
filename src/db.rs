@@ -730,7 +730,6 @@ impl Db {
             .map_err(Into::into)
     }
 
-    /// `(source, game JSON)` of the story's articles that carry game data, oldest first.
     /// What the story's source pages said about their media (`articles.media`), every article in id order.
     /// Rows that do not parse are skipped: the export then has fewer details, never wrong ones.
     pub fn story_media(&self, story_id: i64) -> Result<Vec<crate::fetcher::extract::MediaItem>> {
@@ -747,6 +746,7 @@ impl Db {
         Ok(out)
     }
 
+    /// `(source, game JSON)` of the story's articles that carry game data, oldest first.
     pub fn story_games(&self, story_id: i64) -> Result<Vec<(String, String)>> {
         let mut stmt = self.conn.prepare(
             "SELECT source, game_json FROM articles

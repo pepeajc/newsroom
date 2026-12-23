@@ -52,16 +52,36 @@ pub struct Extracted {
     pub media: Vec<MediaItem>,
 }
 
-/// A multimedia item extracted from an article page.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A multimedia item extracted from an article page, with what the page itself says about it (stored as
+/// `articles.media` JSON; every field but `kind`/`url` is optional and absent in older rows).
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct MediaItem {
     pub kind: MediaKind,
     pub url: String,
+    #[serde(default)]
     pub caption: Option<String>,
+    /// Image size in pixels (`og:image:width`/`height` or the JSON-LD image).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u32>,
+    /// Photographer or agency, when the page's JSON-LD names one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub credit: Option<String>,
+    /// The source paragraph that links or embeds it: what the source says the post is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<String>,
+    /// Video title and channel (YouTube oEmbed, filled at body download).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub author: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum MediaKind {
+    #[default]
     Image,
     YouTube,
     Tweet,
@@ -268,11 +288,7 @@ fn extract_media(doc: &Html) -> Vec<MediaItem> {
         .filter(|u| !u.is_empty())
         && seen.insert(format!("og:{url}"))
     {
-        items.push(MediaItem {
-            kind: MediaKind::Image,
-            url,
-            caption: None,
-        });
+        items.push(image_item(doc, url));
     }
 
     // 2. twitter:image — fallback if no og:image
@@ -284,11 +300,7 @@ fn extract_media(doc: &Html) -> Vec<MediaItem> {
             .map(|s| s.to_string())
             .filter(|u| !u.is_empty())
     {
-        items.push(MediaItem {
-            kind: MediaKind::Image,
-            url,
-            caption: None,
-        });
+        items.push(image_item(doc, url));
     }
 
     // 3. YouTube embeds (iframes)
@@ -300,7 +312,8 @@ fn extract_media(doc: &Html) -> Vec<MediaItem> {
             items.push(MediaItem {
                 kind: MediaKind::YouTube,
                 url: format!("https://www.youtube.com/watch?v={video_id}"),
-                caption: None,
+                context: context(el),
+                ..Default::default()
             });
         }
     }
@@ -315,22 +328,117 @@ fn extract_media(doc: &Html) -> Vec<MediaItem> {
                 items.push(MediaItem {
                     kind: MediaKind::YouTube,
                     url: format!("https://www.youtube.com/watch?v={video_id}"),
-                    caption: None,
+                    context: context(el),
+                    ..Default::default()
                 });
             }
             // X/Twitter posts
-            if is_tweet_url(href) && seen.insert(format!("tw:{href}")) {
+            // Keyed by the canonical URL: one page linked the same post with two tracking queries.
+            if is_tweet_url(href) {
                 let canonical = normalize_tweet_url(href);
-                items.push(MediaItem {
-                    kind: MediaKind::Tweet,
-                    url: canonical,
-                    caption: None,
-                });
+                if seen.insert(format!("tw:{canonical}")) {
+                    items.push(MediaItem {
+                        kind: MediaKind::Tweet,
+                        url: canonical,
+                        context: context(el),
+                        ..Default::default()
+                    });
+                }
             }
         }
     }
 
     items
+}
+
+static META_SEL: LazyLock<Selector> = LazyLock::new(|| sel("meta[property], meta[name]"));
+static BLOCK_TAGS: &[&str] = &["p", "li", "blockquote", "figure", "h2", "h3", "td"];
+
+/// The cover image with the size, caption and credit the page states: `og:image:*` meta tags first, then the
+/// JSON-LD article `image`. Nothing is guessed from the file name.
+fn image_item(doc: &Html, url: String) -> MediaItem {
+    let meta = |names: &[&str]| {
+        doc.select(&META_SEL).find_map(|m| {
+            let v = m.value();
+            let key = v.attr("property").or_else(|| v.attr("name"))?;
+            names
+                .contains(&key)
+                .then(|| v.attr("content"))
+                .flatten()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+    };
+    let num = |s: Option<String>| s.and_then(|s| s.parse::<u32>().ok()).filter(|n| *n > 0);
+    let ld = ld_image(doc);
+    let ld_str = |k: &str| {
+        ld.as_ref()
+            .and_then(|i| i[k].as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+    };
+    let ld_num = |k: &str| {
+        ld.as_ref().and_then(|i| match &i[k] {
+            serde_json::Value::String(s) => s.parse::<u32>().ok(),
+            v => v.as_u64().and_then(|n| u32::try_from(n).ok()),
+        })
+    };
+    let ld_credit = ld.as_ref().and_then(|i| {
+        ["creditText", "copyrightHolder", "author"].iter().find_map(|k| match &i[*k] {
+            serde_json::Value::String(s) => Some(s.trim().to_string()),
+            v => v["name"].as_str().map(|s| s.trim().to_string()),
+        })
+    });
+    MediaItem {
+        kind: MediaKind::Image,
+        url,
+        caption: ld_str("caption").or_else(|| meta(&["og:image:alt", "twitter:image:alt"])),
+        width: num(meta(&["og:image:width"])).or_else(|| ld_num("width")),
+        height: num(meta(&["og:image:height"])).or_else(|| ld_num("height")),
+        credit: ld_credit.filter(|s| !s.is_empty()),
+        ..Default::default()
+    }
+}
+
+/// The JSON-LD article's own `image` (an object, or the first of a list), not logos.
+fn ld_image(doc: &Html) -> Option<serde_json::Value> {
+    for script in doc.select(&LD_SEL) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&script.text().collect::<String>()) else {
+            continue;
+        };
+        let nodes = match &v {
+            serde_json::Value::Array(a) => a.clone(),
+            _ => match v.get("@graph") {
+                Some(serde_json::Value::Array(g)) => g.clone(),
+                _ => vec![v.clone()],
+            },
+        };
+        for n in nodes {
+            let is_article = n.get("articleBody").is_some()
+                || n["@type"].as_str().is_some_and(|t| t.contains("Article"));
+            let img = match &n["image"] {
+                serde_json::Value::Array(a) => a.first().cloned(),
+                o @ serde_json::Value::Object(_) => Some(o.clone()),
+                _ => None,
+            };
+            if is_article && img.is_some() {
+                return img;
+            }
+        }
+    }
+    None
+}
+
+/// Text of the nearest paragraph-like block around a link or embed (at most 600 characters).
+fn context(el: ElementRef) -> Option<String> {
+    let block = el
+        .ancestors()
+        .filter_map(ElementRef::wrap)
+        .find(|a| BLOCK_TAGS.contains(&a.value().name()))?;
+    let text = block.text().collect::<String>();
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text: String = text.chars().take(600).collect();
+    (text.chars().filter(|c| c.is_alphanumeric()).count() > 10).then_some(text)
 }
 
 /// Extracts the YouTube video ID from a URL (embed or watch).
@@ -412,6 +520,33 @@ mod tests {
     const JSONLD: &str = include_str!("../../tests/fixtures/fetcher/article_jsonld.html");
     const SELECTOR: &str = include_str!("../../tests/fixtures/fetcher/article_selector.html");
     const AUTO: &str = include_str!("../../tests/fixtures/fetcher/article_auto.html");
+
+    #[test]
+    fn media_keeps_what_the_page_states_and_one_entry_per_post() {
+        let html = r#"<html><head>
+            <meta property="og:image" content="https://i.test/a_1296x729_16-9.jpg">
+            <meta property="og:image:width" content="1296"><meta property="og:image:height" content="729">
+            <script type="application/ld+json">{"@type":"NewsArticle","image":{"@type":"ImageObject",
+              "url":"https://i.test/a.jpg","caption":"Davis dunks","creditText":"AP Photo"}}</script>
+            </head><body>
+            <p>As <a href="https://x.com/Boardroom/status/1870000000000000000?s=20">Boardroom reported</a>, Davis is back.</p>
+            <p><a href="https://twitter.com/Boardroom/status/1870000000000000000?ref=abc">again</a></p>
+            </body></html>"#;
+        let doc = Html::parse_document(html);
+        let media = extract_media(&doc);
+        let img = &media[0];
+        assert_eq!((img.width, img.height), (Some(1296), Some(729)));
+        assert_eq!(img.caption.as_deref(), Some("Davis dunks"));
+        assert_eq!(img.credit.as_deref(), Some("AP Photo"));
+        let posts: Vec<_> = media.iter().filter(|m| m.kind == MediaKind::Tweet).collect();
+        assert_eq!(posts.len(), 1, "{media:?}");
+        assert_eq!(posts[0].url, "https://x.com/Boardroom/status/1870000000000000000");
+        assert_eq!(posts[0].context.as_deref(), Some("As Boardroom reported, Davis is back."));
+        // Stored rows from before these fields still read.
+        let old: Vec<MediaItem> =
+            serde_json::from_str(r#"[{"kind":"tweet","url":"u","caption":null}]"#).unwrap();
+        assert_eq!(old[0].kind, MediaKind::Tweet);
+    }
 
     #[test]
     fn json_ld_wins_and_is_cleaned() {

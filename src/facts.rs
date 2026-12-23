@@ -743,19 +743,8 @@ async fn one(
                 game: None,
             };
             let ex = fetcher::fetch_body(http, &item).await?;
-            let media_json = serde_json::to_string(
-                &ex.media
-                    .iter()
-                    .map(|m| {
-                        serde_json::json!({
-                            "kind": m.kind.to_string(),
-                            "url": m.url,
-                            "caption": m.caption,
-                        })
-                    })
-                    .collect::<Vec<_>>(),
-            )
-            .unwrap_or_else(|_| "[]".to_string());
+            let media_json =
+                serde_json::to_string(&ex.media).unwrap_or_else(|_| "[]".to_string());
             db.save_body(a.id, &ex.text, &media_json)?;
             ex.text
         }

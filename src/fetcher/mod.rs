@@ -109,10 +109,31 @@ async fn fetch_results(http: &Http, src: &Source) -> Result<Vec<Item>> {
     Ok(items)
 }
 
-/// Downloads an article page and extracts its body.
+/// Downloads an article page and extracts its body; videos get their title and channel from YouTube's
+/// oEmbed (best effort: a failure leaves them empty). Posts on X are not looked up: its robots.txt
+/// disallows `/oembed`, so they keep what the article page says (the linking paragraph).
 pub async fn fetch_body(http: &Http, item: &Item) -> Result<Extracted> {
     let html = http.get_text(&item.url).await?;
-    extract::extract(&html, item.body_selector.as_deref())
+    let mut ex = extract::extract(&html, item.body_selector.as_deref())?;
+    for m in ex
+        .media
+        .iter_mut()
+        .filter(|m| m.kind == extract::MediaKind::YouTube)
+    {
+        let url = format!(
+            "https://www.youtube.com/oembed?format=json&url={}",
+            url::form_urlencoded::byte_serialize(m.url.as_bytes()).collect::<String>()
+        );
+        match http.get_text(&url).await.and_then(|t| Ok(serde_json::from_str::<serde_json::Value>(&t)?)) {
+            Ok(v) => {
+                let field = |k: &str| v[k].as_str().map(str::trim).filter(|s| !s.is_empty()).map(String::from);
+                m.title = field("title");
+                m.author = field("author_name");
+            }
+            Err(e) => tracing::debug!(url = %m.url, error = %e, "no YouTube oEmbed"),
+        }
+    }
+    Ok(ex)
 }
 
 #[cfg(test)]

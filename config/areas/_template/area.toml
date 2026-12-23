@@ -46,5 +46,6 @@ editor_instructions = ""
 # image_optional = []                      # piece types exported without a cover image
 # slugs = { news = "x-{home}-vs-{away}-{day}-{month}-{year}" }   # per piece type, for pieces about one game
 # month_names = []                         # twelve names in output_language, needed by {month}
+# embed_titles = { tweet = ["Post by {author}", "Post"], youtube = ["Video: {title}", "Video"] }   # needed with piece_types
 # [export.categories]
 # [export.writers]

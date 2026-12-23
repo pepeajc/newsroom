@@ -401,12 +401,30 @@ pub struct ExportSettings {
     /// Twelve month names for `{month}` in slug templates, in the output language.
     #[serde(default)]
     pub month_names: Vec<String>,
+    /// Embed kind (`tweet`, `youtube`) -> title templates in the output language, tried in order: the first whose
+    /// placeholders (`{author}`, `{title}`) are all known is used; the last has none, so a title always exists.
+    #[serde(default)]
+    pub embed_titles: BTreeMap<String, Vec<String>>,
     /// editor category -> piece
     #[serde(default)]
     pub categories: BTreeMap<String, PieceRule>,
     /// writer id -> piece (wins over the category)
     #[serde(default)]
     pub writers: BTreeMap<String, PieceRule>,
+}
+
+/// Names of the `{placeholders}` in a template, or why it is malformed.
+pub fn placeholders(tpl: &str) -> std::result::Result<Vec<&str>, String> {
+    let mut out = Vec::new();
+    let mut rest = tpl;
+    while let Some(i) = rest.find('{') {
+        let Some(j) = rest[i..].find('}') else {
+            return Err("unclosed '{'".into());
+        };
+        out.push(&rest[i + 1..i + j]);
+        rest = &rest[i + j + 1..];
+    }
+    Ok(out)
 }
 
 /// What a draft is for the consumer: type, subtype and the source kind the matched rule required (the game it
@@ -921,22 +939,53 @@ impl Area {
             if !ex.piece_types.contains(t) {
                 err(format!("export.slugs: '{t}' is not in export.piece_types"));
             }
-            let mut rest = tpl.as_str();
-            while let Some(i) = rest.find('{') {
-                let Some(j) = rest[i..].find('}') else {
-                    err(format!("export.slugs.{t}: unclosed '{{'"));
-                    break;
-                };
-                let name = &rest[i + 1..i + j];
-                if !["home", "away", "day", "month", "year"].contains(&name) {
-                    err(format!("export.slugs.{t}: unknown placeholder {{{name}}}"));
+            match placeholders(tpl) {
+                Ok(names) => {
+                    for name in names {
+                        if !["home", "away", "day", "month", "year"].contains(&name) {
+                            err(format!("export.slugs.{t}: unknown placeholder {{{name}}}"));
+                        }
+                    }
                 }
-                rest = &rest[i + j + 1..];
+                Err(e) => err(format!("export.slugs.{t}: {e}")),
             }
             if tpl.contains("{month}") && ex.month_names.len() != 12 {
                 err(format!(
                     "export.slugs.{t}: {{month}} needs 12 export.month_names"
                 ));
+            }
+        }
+        for (kind, tpls) in &ex.embed_titles {
+            if !["tweet", "youtube"].contains(&kind.as_str()) {
+                err(format!("export.embed_titles: unknown embed kind '{kind}' (tweet, youtube)"));
+            }
+            for tpl in tpls {
+                match placeholders(tpl) {
+                    Ok(names) => {
+                        for name in names {
+                            if !["author", "title"].contains(&name) {
+                                err(format!(
+                                    "export.embed_titles.{kind}: unknown placeholder {{{name}}}"
+                                ));
+                            }
+                        }
+                    }
+                    Err(e) => err(format!("export.embed_titles.{kind}: {e}")),
+                }
+            }
+            if !tpls.last().is_some_and(|t| !t.contains('{') && !t.trim().is_empty()) {
+                err(format!(
+                    "export.embed_titles.{kind}: the last title must be plain text (no placeholders)"
+                ));
+            }
+        }
+        if typed {
+            for kind in ["tweet", "youtube"] {
+                if !ex.embed_titles.contains_key(kind) {
+                    err(format!(
+                        "export: piece_types needs export.embed_titles.{kind} (embeds must have a title)"
+                    ));
+                }
             }
         }
         let rules = ex

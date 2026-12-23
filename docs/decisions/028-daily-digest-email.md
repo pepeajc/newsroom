@@ -98,3 +98,28 @@ guessed, so fields we cannot fill are left out rather than defaulted.
   A piece without a game keeps the title slug.
 - **`featured_player` is `null`** until phase 3 gives it an objective rule; the key is present for the consumer.
 - **`schema_version` is 2** when the area types pieces (`[export] piece_types`), 1 otherwise.
+
+## Amendment: feed v2, phase 3 — embed details and anchors, image details, featured_player (2026-12-23)
+- **What the source page says about its media is stored** with the article (`articles.media`, same column, more
+  optional fields): image `width`/`height` (`og:image:width/height`, else the JSON-LD article image), `caption`
+  (JSON-LD `caption`, else `og:image:alt`) and `credit` (JSON-LD `creditText`/`copyrightHolder`/`author`); for a
+  post or video, the text of the paragraph that links or embeds it (`context`, ≤ 600 chars). Nothing is guessed
+  from file names. Posts are deduplicated by their canonical URL (one page linked the same post twice with
+  different tracking queries). Rows stored before this read as before, the new fields empty.
+- **YouTube** title and channel come from its oEmbed at body download (polite client, best effort). **Posts on X
+  are not looked up**: `publish.twitter.com/robots.txt` disallows `/oembed`, and we respect robots.txt. So a
+  post's `text` is `null`; its `author` is the `@handle` of its URL and `published_at` is read from its id
+  (X ids carry their creation time).
+- **Embed `title`** (the consumer requires one) is filled from area templates, `[export] embed_titles` per kind,
+  first template whose placeholders (`{author}`, `{title}`) are known; the last must be plain text so a title
+  always exists; required when the area types pieces. Not translated or written by a model (zero invention).
+- **`anchor`** (embeds and body images): the body sentence, copied literally (it is a substring of
+  `body_markdown`), that shares the most names and numbers (capitalised words of 3+ letters, numbers of 2+
+  digits) with the post's context paragraph or the video's title, at least two; else `null`. Embeds are ordered
+  by their anchor's position, unanchored last; `e1…` ids follow that order. The cover image has no anchor.
+- **`featured_player`** (game pieces): for a game not played yet, the better of the two teams' leaders by the same
+  ESPN measure from the scoreboard (`rating`, ESPN's season composite; points per game when a team has no rating);
+  `null` if a team has none, the measures differ, they tie, or the game is final. The leader is stored inside
+  `game_json` (absent in older rows → `null`), not exported in `game`.
+- **Open with the consumer**: the deterministic embed title wording; `featured_player` = higher ESPN rating;
+  captions stay in the source language (or `null`).

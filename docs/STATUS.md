@@ -11,6 +11,7 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Feed v2 phase 3 (2026-12-23, ADR 028 amendment): source media details stored per article (image size/caption/credit as the page states them, the paragraph around each post or video, YouTube title/channel via oEmbed; posts deduplicated by canonical URL); embeds get a config `title` (`[export] embed_titles`), `author` (@handle / channel), `published_at` (post id), a literal body-sentence `anchor` and are ordered by it; images get credit/caption/width/height/anchor; `featured_player` = better ESPN leader (same measure) of a scheduled game. X oEmbed not used (robots.txt), so post `text` is null. Applies to bodies downloaded from now on.
 - Box scores always create their own story (2026-12-23, ADR 032): morning run lost the 3 game chronicles because the box scores joined existing preview stories (same teams, evaluated as `previews` days earlier); `db::store_item` now skips the story-matching logic for articles with `source` containing "Box Scores" or title starting with "Final:", and a regression test (`box_scores_do_not_join_preview_stories`) prevents it. 185 tests green.
 - Feed v2 phase 2 (2026-12-23, ADR 028 amendment): ESPN game data stored per article (`articles.game_json`, backfilled when the source lists it again), export `game` (crónica/pronóstico), `teams` (game teams home first; else title teams + `plays_for` of title players, from KB `official_name`/`abbr`), pronóstico slug from area `[export] slugs` + `month_names`, `featured_player: null`, `schema_version: 2`. KB team cards: optional `abbr` (unique) and `official_name`; local NBA cards got tricodes + "LA Clippers". Real crónicas/pronósticos get `game` from the next morning run (existing articles have no `game_json` until re-listed).
 - Feed v2 phase 1 for the consumer app (2026-12-22, ADR 028 amendment; spec from the app team): export items carry `piece_type`/`subtype` from area `[export]` rules (chronicle only with a box score, pronóstico only with a scoreboard item, per-rule rumour subtype), `media` = images with `role`, deduplicated `embeds` with `id`/`kind`, pronósticos may ship without an image; writer `requires_source` (preview needs `schedule`). `schema_version` stays 1. Next: phase 2 (`game`, `teams` with abbr, pronóstico slug → v2), then phase 3 (embed text/anchor, image metadata, `featured_player`).
@@ -91,10 +92,11 @@ found no DNS and stored 0 articles.
   phases 0–8 log in `docs/notes/history.md`.
 
 ## Next step
-0. **Feed v2 phase 3** for the consumer app (ADR 028 amendments): embed text/author/title and a literal `anchor`,
-   image credit/size/caption when the source gives them, `featured_player` by an objective rule (ESPN leaders?).
-   Confirm with the app team first: the deterministic embed title and the `featured_player` rule. Check the first
-   morning export after phase 2 has `game` on crónicas (box-score backfill).
+0. **Feed v2 follow-up**: tell the app team the phase 3 defaults to confirm (embed title wording, `featured_player`
+   = higher ESPN rating, captions in the source language or null, post `text` null because X disallows its oEmbed).
+   Check the next morning export: `game` on crónicas, `featured_player` on pronósticos, embed anchors.
+   Note: `9e3d1de` (ADR 032) matches box scores by the literal source name "Box Score" in `src/db.rs`; the
+   area-agnostic way would be the source `kind = "results"`.
 1. **Observation window closed** (3 mornings, `docs/notes/morning-runs-review.md`). Done 2026-12-18: A accepts
    headline quotes, deterministic quote repair (ADR 017 amendment), ADR 027 gaps closed (amendment). Still open from
    the review: B multi-fact false alarms (code rule or verifier prompt) and recap writers too short with enough facts
