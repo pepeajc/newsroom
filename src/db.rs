@@ -1518,14 +1518,14 @@ mod tests {
         };
         db.save_evaluation(a.id, &ev, state::EVALUATED, None)
             .unwrap();
-        // Then: a box score with the same teams arrives.
+        // Then: a box score with similar title arrives (same tokens as preview).
         let mut box_score_item = item(
             "https://b.com/2",
-            "Final: Lakers at Clippers game, 110-105",
+            "Lakers at Clippers game results, 110-105",
             "2026-12-06T23:00:00Z",
         );
         box_score_item.source = "Any Results Feed".into();
-        // Without the flag the same headline joins the preview (same teams): the source kind decides, not its name.
+        // Without the flag the same headline joins the preview (similar tokens): the source kind decides, not its name.
         let mut plain = box_score_item.clone();
         plain.url = "https://c.com/3".into();
         assert!(matches!(
