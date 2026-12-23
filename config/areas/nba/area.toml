@@ -97,6 +97,9 @@ piece_types = ["cronica", "pronostico", "noticia"]
 # rules without it keep their subtype (an attributed injury report is still "lesiones").
 default = { piece_type = "noticia", subtype = "general", rumour_subtype = "rumores" }
 image_optional = ["pronostico"]      # consumer can make the cover later; every other piece needs an image
+# Pronóstico URLs the consumer site uses, dated with the game day: nba-pronostico-bucks-vs-magic-9-marzo-2026
+slugs = { pronostico = "nba-pronostico-{home}-vs-{away}-{day}-{month}-{year}" }
+month_names = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"]
 
 [export.categories]
 games    = { piece_type = "cronica", subtype = "partido", requires_source = "results" }   # chronicle = has a box score

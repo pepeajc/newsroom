@@ -5,7 +5,79 @@ use super::Item;
 use crate::config::Source;
 use anyhow::{Context, Result};
 use jiff::{SignedDuration, Timestamp};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+/// ESPN's game days follow the US Eastern calendar ("the night of the 20th" ends on the 21st in UTC).
+const LEAGUE_TZ: &str = "America/New_York";
+
+/// One game as the feed states it: stored with its article (`articles.game_json`) for the JSON export.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Game {
+    pub espn_game_id: String,
+    /// The league's game day (US Eastern), `YYYY-MM-DD`.
+    pub date: String,
+    /// `YYYY-MM-DDTHH:MM:SSZ`.
+    pub start_time_utc: String,
+    pub arena: Option<String>,
+    pub city: Option<String>,
+    /// `scheduled` or `final`.
+    pub status: String,
+    pub home: GameTeam,
+    pub away: GameTeam,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GameTeam {
+    /// The feed's `displayName` (e.g. "LA Clippers").
+    pub name: String,
+    pub abbr: Option<String>,
+    pub score: Option<u32>,
+}
+
+fn game(
+    id: &str,
+    start: Timestamp,
+    venue: &Value,
+    status: &str,
+    home: GameTeam,
+    away: GameTeam,
+) -> Game {
+    let date = start
+        .in_tz(LEAGUE_TZ)
+        .map(|z| z.date())
+        // No tz database: Eastern standard time is close enough for a calendar day of evening games.
+        .unwrap_or_else(|_| {
+            start
+                .to_zoned_datetime(jiff::tz::TimeZone::fixed(jiff::tz::offset(-5)))
+                .date()
+        });
+    let text = |v: &Value| v.as_str().map(str::to_string).filter(|s| !s.is_empty());
+    Game {
+        espn_game_id: id.to_string(),
+        date: date.to_string(),
+        start_time_utc: start.strftime("%Y-%m-%dT%H:%M:%SZ").to_string(),
+        arena: text(&venue["fullName"]),
+        city: text(&venue["address"]["city"]),
+        status: status.to_string(),
+        home,
+        away,
+    }
+}
+
+fn game_team(t: &Value, score: Option<u32>) -> GameTeam {
+    GameTeam {
+        name: t["team"]["displayName"]
+            .as_str()
+            .unwrap_or_default()
+            .to_string(),
+        abbr: t["team"]["abbreviation"]
+            .as_str()
+            .map(str::to_string)
+            .filter(|s| !s.is_empty()),
+        score,
+    }
+}
 
 /// Games starting within this window after "now" are previewed.
 const HORIZON: SignedDuration = SignedDuration::from_hours(48);
@@ -58,6 +130,16 @@ pub fn parse(src: &Source, json: &str, now: Timestamp) -> Result<Vec<Item>> {
         let title = format!("Preview: {away_name} at {home_name}");
         // The editor judges title + summary only: give it the same facts the body carries.
         let text = body(e, comp, home, away, &home_name, &away_name, start);
+        let game = e["id"].as_str().map(|id| {
+            game(
+                id,
+                start,
+                &comp["venue"],
+                "scheduled",
+                game_team(home, None),
+                game_team(away, None),
+            )
+        });
         items.push(Item {
             source: src.name.clone(),
             language: src.language.clone(),
@@ -67,6 +149,7 @@ pub fn parse(src: &Source, json: &str, now: Timestamp) -> Result<Vec<Item>> {
             body_selector: None,
             body: Some(text),
             title,
+            game,
         });
     }
     items.truncate(src.max_items);
@@ -422,6 +505,16 @@ pub fn parse_result(src: &Source, summary_json: &str, now: Timestamp) -> Result<
         p.extend(player_lines(pl, team, 6));
     }
     let text = p.join("\n\n");
+    let game = date.map(|d| {
+        game(
+            id,
+            d,
+            venue,
+            "final",
+            game_team(home, Some(hs)),
+            game_team(away, Some(as_)),
+        )
+    });
     Ok(Some(Item {
         source: src.name.clone(),
         language: src.language.clone(),
@@ -431,6 +524,7 @@ pub fn parse_result(src: &Source, summary_json: &str, now: Timestamp) -> Result<
         published_at: Some(now),
         body_selector: None,
         body: Some(text),
+        game,
     }))
 }
 
@@ -471,6 +565,16 @@ mod tests {
         assert!(it.title.starts_with("Preview: ") && it.title.contains(" at "));
         let b = it.body.as_deref().unwrap();
         assert!(b.contains("UTC") && b.contains("record of"), "{b}");
+        let g = it.game.as_ref().unwrap();
+        assert_eq!(g.espn_game_id, first["events"][0]["id"].as_str().unwrap());
+        assert_eq!(g.status, "scheduled");
+        assert!(g.home.score.is_none() && !g.home.name.is_empty() && !g.away.name.is_empty());
+        assert!(
+            it.title
+                .contains(&format!("{} at {}", g.away.name, g.home.name)),
+            "{}",
+            it.title
+        );
         // After the start nothing is a preview any more.
         let later = parse_ts(start).unwrap() + SignedDuration::from_hours(1);
         assert!(parse(&src(), json, later).unwrap().len() < items.len());
@@ -495,6 +599,20 @@ mod tests {
         );
         let b = it.body.as_deref().unwrap();
         assert!(b.contains("Atlanta Hawks beat Orlando Magic 99-91"), "{b}");
+        let g = it.game.as_ref().unwrap();
+        assert_eq!(
+            (g.espn_game_id.as_str(), g.status.as_str()),
+            ("401910146", "final")
+        );
+        assert_eq!(g.arena.as_deref(), Some("State Farm Arena"));
+        let score = |t: &GameTeam| (t.name.clone(), t.score);
+        assert_eq!(
+            [score(&g.home), score(&g.away)],
+            [
+                ("Atlanta Hawks".to_string(), Some(99)),
+                ("Orlando Magic".to_string(), Some(91))
+            ]
+        );
         assert!(b.contains("State Farm Arena"), "{b}");
         assert!(
             b.contains("Tristan da Silva (Orlando Magic): 17 points"),
@@ -507,6 +625,27 @@ mod tests {
         // Do-not-plays never appear.
         assert!(!b.contains("Jevon Carter"), "{b}");
         assert!(b.chars().count() < 6000, "{}", b.chars().count());
+    }
+
+    #[test]
+    fn a_game_is_dated_on_the_us_calendar_day() {
+        let team = |n: &str| GameTeam {
+            name: n.into(),
+            abbr: None,
+            score: None,
+        };
+        let late: Timestamp = "2026-03-10T01:30:00Z".parse().unwrap();
+        let g = game("1", late, &Value::Null, "scheduled", team("H"), team("A"));
+        assert_eq!(
+            (g.date.as_str(), g.start_time_utc.as_str()),
+            ("2026-03-09", "2026-03-10T01:30:00Z")
+        );
+        assert!(g.arena.is_none() && g.city.is_none());
+        let noon: Timestamp = "2026-03-09T17:00:00Z".parse().unwrap();
+        assert_eq!(
+            game("1", noon, &Value::Null, "final", team("H"), team("A")).date,
+            "2026-03-09"
+        );
     }
 
     #[test]

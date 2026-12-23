@@ -78,3 +78,23 @@ guessed, so fields we cannot fill are left out rather than defaulted.
   score/scoreboard, team `abbr`/official name on KB cards, the pronóstico slug). Phase 3: embed text/author and a
   literal `anchor`, image credit/size when the source gives them, `featured_player` by an objective rule.
 
+## Amendment: feed v2, phase 2 — game, teams, pronóstico slug; schema_version 2 (2026-12-23)
+- **Game data is stored structured** with its article (`articles.game_json`, migration): ESPN event id, US calendar
+  day (`America/New_York`; fixed UTC-5 if the tz database is missing), start in UTC, arena, city, status
+  (`scheduled` from the scoreboard, `final` from the box score), home/away team name, ESPN abbreviation and score.
+  Articles stored before this get it when their source lists them again (only where `game_json` is NULL).
+- **`game`**: a piece whose matched `[export]` rule has `requires_source` takes the game of the story's article of
+  that kind (box score for a crónica, scoreboard for a pronóstico; scores only when `final`); other pieces `null`.
+- **`teams`** (always present, may be empty): game pieces = the game's two teams, home first, `side` home/away;
+  other pieces = KB teams named in the title, then the one `plays_for` team (event date) of each player named in
+  the title, `side: null`. Teams named only in the body are not "what the piece is about". Name/abbr come from the
+  KB team card (`official_name`, else `name`; `abbr`), matched by the feed's name or an alias; without a card, the
+  feed's own values. No KB, no title teams.
+- **KB team cards** gain optional `abbr` (2–4 uppercase letters, unique) and `official_name` (only when it differs
+  from `name`: "LA Clippers"); both team-only. The NBA tricodes were added to the local cards (git-ignored data).
+- **Slug templates** per piece type in area config (`[export] slugs`, placeholders `{home} {away} {day} {month}
+  {year}`, `month_names` in the output language; validated). `{home}`/`{away}` = last word of the team name
+  ("bucks", "magic"); the date is the game day. NBA: `nba-pronostico-{home}-vs-{away}-{day}-{month}-{year}`.
+  A piece without a game keeps the title slug.
+- **`featured_player` is `null`** until phase 3 gives it an objective rule; the key is present for the consumer.
+- **`schema_version` is 2** when the area types pieces (`[export] piece_types`), 1 otherwise.

@@ -101,6 +101,7 @@ fn item(
         published_at,
         body_selector: src.body_selector.clone(),
         body: None,
+        game: None,
     }
 }
 

@@ -44,5 +44,7 @@ editor_instructions = ""
 # piece_types = ["news"]
 # default = { piece_type = "news", subtype = "general", rumour_subtype = "rumours" }
 # image_optional = []                      # piece types exported without a cover image
+# slugs = { news = "x-{home}-vs-{away}-{day}-{month}-{year}" }   # per piece type, for pieces about one game
+# month_names = []                         # twelve names in output_language, needed by {month}
 # [export.categories]
 # [export.writers]

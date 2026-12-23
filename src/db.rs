@@ -111,6 +111,8 @@ fn migrations() -> Vec<String> {
         );
         "
         .to_string(),
+        // ADR 028 amendment (feed v2): the game a `schedule` / `results` item reports, as JSON.
+        "ALTER TABLE articles ADD COLUMN game_json TEXT;".to_string(),
     ]
 }
 
@@ -292,7 +294,15 @@ impl Db {
                 |r| r.get(0),
             )
             .optional()?;
-        if known.is_some() {
+        if let Some(id) = known {
+            // Items stored before game data existed get it the next time the source lists them.
+            if let Some(g) = &item.game {
+                tx.execute(
+                    "UPDATE articles SET game_json = ?2 WHERE id = ?1 AND game_json IS NULL",
+                    params![id, serde_json::to_string(g)?],
+                )?;
+                tx.commit()?;
+            }
             return Ok(Stored::Seen);
         }
 
@@ -352,8 +362,8 @@ impl Db {
         };
         tx.execute(
             "INSERT INTO articles
-               (area, url, normalized_url, source, language, title, summary, published_at, story_id, body)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+               (area, url, normalized_url, source, language, title, summary, published_at, story_id, body, game_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 area,
                 item.url,
@@ -364,7 +374,8 @@ impl Db {
                 item.summary,
                 item.published_at.map(fmt_ts),
                 story_id,
-                item.body
+                item.body,
+                item.game.as_ref().map(serde_json::to_string).transpose()?
             ],
         )?;
         let article_id = tx.last_insert_rowid();
@@ -705,6 +716,17 @@ impl Db {
             .map_err(Into::into)
     }
 
+    /// `(source, game JSON)` of the story's articles that carry game data, oldest first.
+    pub fn story_games(&self, story_id: i64) -> Result<Vec<(String, String)>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT source, game_json FROM articles
+             WHERE story_id = ?1 AND game_json IS NOT NULL ORDER BY id",
+        )?;
+        let rows = stmt.query_map([story_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
+    }
+
     fn draft_writers(&self, story_id: i64) -> Result<Vec<String>> {
         let mut stmt = self
             .conn
@@ -920,6 +942,16 @@ impl Db {
         Ok(())
     }
 
+    /// Test helper: the stored game of every article of a story.
+    #[cfg(test)]
+    pub fn test_game(&self, story_id: i64, game_json: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE articles SET game_json = ?2 WHERE story_id = ?1",
+            params![story_id, game_json],
+        )?;
+        Ok(())
+    }
+
     /// Test helper: a story with one article, a fact sheet and a draft in the given status.
     #[cfg(test)]
     pub fn test_insert_draft(
@@ -1129,6 +1161,7 @@ mod tests {
             published_at: Some(published.parse().unwrap()),
             body_selector: None,
             body: None,
+            game: None,
         }
     }
 
@@ -1189,6 +1222,48 @@ mod tests {
             Stored::NewStory { .. }
         ));
         assert_eq!(db.store_item("nba", &b, None).unwrap(), Stored::Seen);
+    }
+
+    #[test]
+    fn a_known_article_gets_its_game_once_when_listed_again() {
+        use crate::fetcher::schedule::{Game, GameTeam};
+        let mut db = Db::open_in_memory().unwrap();
+        let mut a = item(
+            "https://espn.com/g/1",
+            "Final: A 1, B 0",
+            "2026-12-06T20:00:00Z",
+        );
+        let Stored::NewStory { story_id, .. } = db.store_item("nba", &a, None).unwrap() else {
+            panic!("new story expected");
+        };
+        assert!(db.story_games(story_id).unwrap().is_empty());
+        let team = |n: &str, s| GameTeam {
+            name: n.into(),
+            abbr: None,
+            score: Some(s),
+        };
+        let mut g = Game {
+            espn_game_id: "1".into(),
+            date: "2026-12-06".into(),
+            start_time_utc: "2026-12-07T00:30:00Z".into(),
+            arena: None,
+            city: None,
+            status: "final".into(),
+            home: team("A", 1),
+            away: team("B", 0),
+        };
+        a.game = Some(g.clone());
+        assert_eq!(db.store_item("nba", &a, None).unwrap(), Stored::Seen);
+        g.espn_game_id = "2".into();
+        a.game = Some(g);
+        db.store_item("nba", &a, None).unwrap();
+        let games = db.story_games(story_id).unwrap();
+        assert_eq!(games.len(), 1);
+        assert!(
+            games[0].1.contains("\"espn_game_id\":\"1\""),
+            "{}",
+            games[0].1
+        );
     }
 
     #[test]

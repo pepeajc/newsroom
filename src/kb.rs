@@ -71,6 +71,10 @@ pub struct Card {
     pub wikidata: Option<String>,
     /// Team only.
     pub conference: Option<String>,
+    /// Team only: the league's short code (e.g. "LAL"), exported to consumers.
+    pub abbr: Option<String>,
+    /// Team only: the league's official name when it differs from `name` (e.g. "LA Clippers").
+    pub official_name: Option<String>,
     /// Team only: public roster page, used for compare-only validation (ADR 009).
     pub roster_url: Option<String>,
     /// Player only.
@@ -386,6 +390,7 @@ impl Kb {
         use Severity::{Error, Warning};
 
         let mut seen_ids: HashMap<&str, &Path> = HashMap::new();
+        let mut seen_abbr: HashMap<&str, &str> = HashMap::new();
         // term key → (card id, ambiguous) for cross-card collisions
         let mut terms: BTreeMap<String, Vec<(&str, bool)>> = BTreeMap::new();
 
@@ -428,6 +433,8 @@ impl Kb {
             for (field, set, allowed) in [
                 ("conference", c.conference.is_some(), team),
                 ("roster_url", c.roster_url.is_some(), team),
+                ("abbr", c.abbr.is_some(), team),
+                ("official_name", c.official_name.is_some(), team),
                 ("position", c.position.is_some(), c.kind == Kind::Player),
                 ("nationality", c.nationality.is_some(), !team),
                 ("birth_date", c.birth_date.is_some(), !team),
@@ -460,6 +467,30 @@ impl Kb {
                     && q[1..].chars().all(|ch| ch.is_ascii_digit()))
             {
                 push(Error, id, format!("wikidata '{q}' must look like Q123"));
+            }
+            if let Some(a) = &c.abbr
+                && let Some(other) = seen_abbr.insert(a, id)
+            {
+                push(Error, id, format!("abbr '{a}' is also used by {other}"));
+            }
+            if let Some(a) = &c.abbr
+                && !((2..=4).contains(&a.len()) && a.chars().all(|ch| ch.is_ascii_uppercase()))
+            {
+                push(
+                    Error,
+                    id,
+                    format!("abbr '{a}' must be 2-4 uppercase letters"),
+                );
+            }
+            if c.official_name
+                .as_deref()
+                .is_some_and(|n| n.trim().is_empty() || n == c.name)
+            {
+                push(
+                    Error,
+                    id,
+                    "official_name must differ from name (omit it when equal)".into(),
+                );
             }
             if let Some(u) = &c.roster_url
                 && !u.starts_with("https://")
@@ -1085,6 +1116,21 @@ mod tests {
 
     fn has(msgs: &[String], needle: &str) -> bool {
         msgs.iter().any(|m| m.contains(needle))
+    }
+
+    #[test]
+    fn validate_checks_team_abbreviations_and_official_names() {
+        let msgs = messages(vec![
+            card("teams/a-team.md", "id = \"a-team\"\nkind = \"team\"\nname = \"A Team\"\nabbr = \"Ab\"\nofficial_name = \"A Team\""),
+            card("teams/b-team.md", "id = \"b-team\"\nkind = \"team\"\nname = \"B Team\"\nabbr = \"BTM\""),
+            card("teams/c-team.md", "id = \"c-team\"\nkind = \"team\"\nname = \"C Team\"\nabbr = \"BTM\""),
+            card("players/p-one.md", "id = \"p-one\"\nkind = \"player\"\nname = \"P One\"\nabbr = \"PO\""),
+        ]);
+        assert!(has(&msgs, "a-team: abbr 'Ab' must be 2-4 uppercase letters"), "{msgs:#?}");
+        assert!(has(&msgs, "a-team: official_name must differ from name"), "{msgs:#?}");
+        assert!(has(&msgs, "c-team: abbr 'BTM' is also used by b-team"), "{msgs:#?}");
+        assert!(has(&msgs, "p-one: 'abbr' is not allowed"), "{msgs:#?}");
+        assert!(!msgs.iter().any(|m| m.starts_with("b-team")), "{msgs:#?}");
     }
 
     #[test]

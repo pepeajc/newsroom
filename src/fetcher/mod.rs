@@ -4,7 +4,7 @@
 pub mod extract;
 mod http;
 mod listing;
-mod schedule;
+pub mod schedule;
 
 pub use http::Http;
 
@@ -26,6 +26,8 @@ pub struct Item {
     pub body_selector: Option<String>,
     /// Body supplied by the source itself (`schedule` sources); `None` = download the article page later.
     pub body: Option<String>,
+    /// Structured game data (`schedule` / `results` sources), stored with the article for the export.
+    pub game: Option<schedule::Game>,
 }
 
 /// Listing result of one source; a failing source never aborts the others.

@@ -394,12 +394,28 @@ pub struct ExportSettings {
     /// Piece types the consumer accepts without a cover image (others are skipped and listed without one).
     #[serde(default)]
     pub image_optional: Vec<String>,
+    /// piece_type -> slug template for pieces about one game, e.g. "x-{home}-vs-{away}-{day}-{month}-{year}":
+    /// `{home}`/`{away}` = last word of the team's name, the date is the game day. Without a game: title slug.
+    #[serde(default)]
+    pub slugs: BTreeMap<String, String>,
+    /// Twelve month names for `{month}` in slug templates, in the output language.
+    #[serde(default)]
+    pub month_names: Vec<String>,
     /// editor category -> piece
     #[serde(default)]
     pub categories: BTreeMap<String, PieceRule>,
     /// writer id -> piece (wins over the category)
     #[serde(default)]
     pub writers: BTreeMap<String, PieceRule>,
+}
+
+/// What a draft is for the consumer: type, subtype and the source kind the matched rule required (the game it
+/// is about comes from an article of that kind).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    pub piece_type: String,
+    pub subtype: String,
+    pub source: Option<SourceKind>,
 }
 
 #[derive(Debug, Deserialize, Clone, PartialEq, Eq)]
@@ -901,6 +917,28 @@ impl Area {
                 ));
             }
         }
+        for (t, tpl) in &ex.slugs {
+            if !ex.piece_types.contains(t) {
+                err(format!("export.slugs: '{t}' is not in export.piece_types"));
+            }
+            let mut rest = tpl.as_str();
+            while let Some(i) = rest.find('{') {
+                let Some(j) = rest[i..].find('}') else {
+                    err(format!("export.slugs.{t}: unclosed '{{'"));
+                    break;
+                };
+                let name = &rest[i + 1..i + j];
+                if !["home", "away", "day", "month", "year"].contains(&name) {
+                    err(format!("export.slugs.{t}: unknown placeholder {{{name}}}"));
+                }
+                rest = &rest[i + j + 1..];
+            }
+            if tpl.contains("{month}") && ex.month_names.len() != 12 {
+                err(format!(
+                    "export.slugs.{t}: {{month}} needs 12 export.month_names"
+                ));
+            }
+        }
         let rules = ex
             .default
             .iter()
@@ -968,14 +1006,14 @@ impl Area {
             .collect()
     }
 
-    /// `(piece_type, subtype)` of a draft for the export, or `None` when the area has no export typing.
+    /// The piece a draft is for the export, or `None` when the area has no export typing.
     pub fn piece_of(
         &self,
         writer: &str,
         category: Option<&str>,
         rumour: bool,
         kinds: &HashSet<SourceKind>,
-    ) -> Option<(String, String)> {
+    ) -> Option<Piece> {
         let ex = &self.settings.export;
         let default = ex.default.as_ref()?;
         let met = |r: &PieceRule| r.requires_source.is_none_or(|k| kinds.contains(&k));
@@ -993,7 +1031,11 @@ impl Area {
             Some(s) if rumour => s,
             _ => &rule.subtype,
         };
-        Some((rule.piece_type.clone(), subtype.clone()))
+        Some(Piece {
+            piece_type: rule.piece_type.clone(),
+            subtype: subtype.clone(),
+            source: rule.requires_source,
+        })
     }
 }
 
@@ -1046,7 +1088,7 @@ mod tests {
         let kinds = |k: &[SourceKind]| k.iter().copied().collect::<HashSet<_>>();
         let p = |w: &str, c: Option<&str>, r: bool, k: &[SourceKind]| {
             nba.piece_of(w, c, r, &kinds(k))
-                .map(|(a, b)| format!("{a}/{b}"))
+                .map(|p| format!("{}/{}", p.piece_type, p.subtype))
         };
         let box_score = [SourceKind::Rss, SourceKind::Results];
         assert_eq!(

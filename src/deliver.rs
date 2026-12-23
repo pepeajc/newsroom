@@ -5,8 +5,10 @@
 //! Transports: `resend` (HTTPS API, key from the environment, never from `config/`) and `file` (digest only
 //! written to disk). The rendered digest is always saved next to the drafts as `digest.html` / `digest.txt`.
 
-use crate::config::{Area, Config, DeliverySettings};
+use crate::config::{Area, Config, DeliverySettings, Piece};
 use crate::db::Db;
+use crate::fetcher::schedule::{Game, GameTeam};
+use crate::kb::{Kb, Kind, Tagger};
 use crate::serve::{parse_front_matter, parse_media, parse_sources};
 use crate::writer;
 use anyhow::{Context, Result, bail};
@@ -116,6 +118,10 @@ pub fn collect(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<Vec<Item
 pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serde_json::Value> {
     let mut items = collect(cfg, area, db, day)?;
     items.sort_by_key(|it| (it.story_id, it.writer_id.clone())); // stable order for the consumer
+    // The KB names teams the way the consumer expects (official name, abbreviation); without it, the feed's names.
+    let tagger = Kb::load(&cfg.root, area.id())
+        .ok()
+        .and_then(|kb| Tagger::new(kb).ok());
     let mut typed = Vec::new();
     for it in items {
         let names = db.story_sources(it.story_id)?;
@@ -128,21 +134,28 @@ pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serd
             rumour,
             &kinds,
         );
-        typed.push((it, piece));
+        let game = match &piece {
+            Some(p) => piece_game(area, db, it.story_id, p)?,
+            None => None,
+        };
+        typed.push((it, piece, game));
     }
     // An image is mandatory for the consumer app, except for the piece types the area lists as `image_optional`:
     // drafts without one are left out and listed, never given a made-up one.
     let optional = &area.settings.export.image_optional;
-    let (items, no_image): (Vec<_>, Vec<_>) = typed.into_iter().partition(|(it, piece)| {
-        it.image.is_some() || piece.as_ref().is_some_and(|(t, _)| optional.contains(t))
+    let (items, no_image): (Vec<_>, Vec<_>) = typed.into_iter().partition(|(it, piece, _)| {
+        it.image.is_some()
+            || piece
+                .as_ref()
+                .is_some_and(|p| optional.contains(&p.piece_type))
     });
     let skipped: Vec<serde_json::Value> = no_image
         .iter()
-        .map(|(it, _)| serde_json::json!({ "story_id": it.story_id, "writer": it.writer_id, "title": it.title, "reason": "no image" }))
+        .map(|(it, _, _)| serde_json::json!({ "story_id": it.story_id, "writer": it.writer_id, "title": it.title, "reason": "no image" }))
         .collect();
     let items: Vec<serde_json::Value> = items
         .into_iter()
-        .map(|(it, piece)| {
+        .map(|(it, piece, game)| {
             let mut v = serde_json::json!({
                 "id": format!("{}-{}-{}-{}", area.id(), day, it.story_id, it.writer_id),
                 "story_id": it.story_id,
@@ -166,9 +179,42 @@ pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serd
                     .map(|(name, url)| serde_json::json!({ "name": name, "url": url }))
                     .collect::<Vec<_>>(),
             });
-            if let Some((piece_type, subtype)) = piece {
-                v["piece_type"] = piece_type.into();
-                v["subtype"] = subtype.into();
+            if let Some(p) = piece {
+                let teams = match &game {
+                    Some(g) => [(&g.home, "home"), (&g.away, "away")]
+                        .into_iter()
+                        .map(|(t, side)| {
+                            let (name, abbr) = team_names(tagger.as_ref(), t);
+                            serde_json::json!({ "name": name, "abbr": abbr, "side": side })
+                        })
+                        .collect(),
+                    None => title_teams(
+                        tagger.as_ref(),
+                        &it.title,
+                        it.event_date.as_deref().unwrap_or(day),
+                    ),
+                };
+                if let (Some(tpl), Some(g)) = (area.settings.export.slugs.get(&p.piece_type), &game)
+                {
+                    let short = |t: &GameTeam| {
+                        let name = team_names(tagger.as_ref(), t).0;
+                        slugify(name.rsplit(' ').next().unwrap_or(&name))
+                    };
+                    if let Some(s) = game_slug(
+                        tpl,
+                        &area.settings.export.month_names,
+                        g,
+                        &short(&g.home),
+                        &short(&g.away),
+                    ) {
+                        v["slug"] = s.into();
+                    }
+                }
+                v["piece_type"] = p.piece_type.into();
+                v["subtype"] = p.subtype.into();
+                v["teams"] = teams.into();
+                v["game"] = game.as_ref().map(game_json).unwrap_or_default();
+                v["featured_player"] = serde_json::Value::Null; // phase 3: needs an objective rule
             }
             v
         })
@@ -190,7 +236,7 @@ pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serd
         "has_tweet_and_youtube": count("tweet") > 0 && count("youtube") > 0,
     });
     Ok(serde_json::json!({
-        "schema_version": 1,
+        "schema_version": if area.settings.export.piece_types.is_empty() { 1 } else { 2 },
         "coverage": coverage,
         "skipped_no_image": skipped,
         "area": area.id(),
@@ -200,6 +246,115 @@ pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serd
         "count": items.len(),
         "items": items,
     }))
+}
+
+/// The game a piece is about: the latest one stored with an article of the source kind its rule required
+/// (a box score for a chronicle, a scoreboard entry for a pronóstico). Other pieces have none.
+fn piece_game(area: &Area, db: &Db, story_id: i64, piece: &Piece) -> Result<Option<Game>> {
+    let Some(kind) = piece.source else {
+        return Ok(None);
+    };
+    let mut found = None;
+    for (source, json) in db.story_games(story_id)? {
+        if area.source_kinds([source.as_str()]).contains(&kind) {
+            found = Some(serde_json::from_str(&json).context("stored game_json")?);
+        }
+    }
+    Ok(found)
+}
+
+/// `(official name, abbreviation)` of a game team: from its KB card when the card knows the feed's name, else the
+/// feed's own values.
+fn team_names(tagger: Option<&Tagger>, t: &GameTeam) -> (String, Option<String>) {
+    let card = tagger.and_then(|tg| {
+        tg.kb.cards.iter().find(|c| {
+            c.kind == Kind::Team
+                && (c.name == t.name
+                    || c.official_name.as_deref() == Some(t.name.as_str())
+                    || c.aliases.contains(&t.name))
+        })
+    });
+    match card {
+        Some(c) => (
+            c.official_name.clone().unwrap_or_else(|| c.name.clone()),
+            c.abbr.clone().or_else(|| t.abbr.clone()),
+        ),
+        None => (t.name.clone(), t.abbr.clone()),
+    }
+}
+
+/// Teams a piece without a game is about: the KB teams its title names, then the one team (`plays_for` on the event
+/// date) of each player it names. Teams only mentioned in the body are left out. No KB, no teams.
+fn title_teams(tagger: Option<&Tagger>, title: &str, date: &str) -> Vec<serde_json::Value> {
+    let (Some(tg), Ok(date)) = (tagger, date.parse::<jiff::civil::Date>()) else {
+        return vec![];
+    };
+    let kb = &tg.kb;
+    let mut cards: Vec<usize> = Vec::new();
+    let mentions = tg.index.scan(kb, title, date).mentions;
+    for m in mentions
+        .iter()
+        .filter(|m| kb.cards[m.card].kind == Kind::Team)
+    {
+        cards.push(m.card);
+    }
+    for m in mentions
+        .iter()
+        .filter(|m| kb.cards[m.card].kind == Kind::Player)
+    {
+        let teams: Vec<usize> = kb
+            .own_relations_on(m.card, date)
+            .into_iter()
+            .filter(|(r, _)| r.kind == "plays_for")
+            .filter_map(|(r, _)| kb.index_of(&r.target))
+            .collect();
+        if let [only] = teams.as_slice() {
+            cards.push(*only);
+        }
+    }
+    let mut seen = std::collections::HashSet::new();
+    cards
+        .into_iter()
+        .filter(|c| seen.insert(*c))
+        .map(|c| {
+            let card = &kb.cards[c];
+            serde_json::json!({
+                "name": card.official_name.as_deref().unwrap_or(&card.name),
+                "abbr": card.abbr,
+                "side": null,
+            })
+        })
+        .collect()
+}
+
+fn game_json(g: &Game) -> serde_json::Value {
+    let final_ = g.status == "final";
+    serde_json::json!({
+        "espn_game_id": g.espn_game_id,
+        "date": g.date,
+        "start_time_utc": g.start_time_utc,
+        "arena": g.arena,
+        "city": g.city,
+        "status": g.status,
+        "home_score": if final_ { g.home.score } else { None },
+        "away_score": if final_ { g.away.score } else { None },
+    })
+}
+
+/// Fills a slug template with the game's teams and day; `None` if the stored date is unreadable.
+fn game_slug(tpl: &str, months: &[String], g: &Game, home: &str, away: &str) -> Option<String> {
+    let d: jiff::civil::Date = g.date.parse().ok()?;
+    let month = months
+        .get(usize::try_from(d.month()).ok()? - 1)
+        .map(String::as_str)
+        .unwrap_or("");
+    Some(
+        tpl.replace("{home}", home)
+            .replace("{away}", away)
+            .replace("{day}", &d.day().to_string())
+            .replace("{month}", &slugify(month))
+            .replace("{year}", &d.year().to_string()),
+    )
 }
 
 /// URL-safe last path segment: lowercase ASCII words joined by `-`, accents folded, at most 80 characters.
@@ -858,7 +1013,7 @@ mod tests {
         let (cfg, db) = setup(tmp.path());
         let area = cfg.area("nba").unwrap();
         let v = export_json(&cfg, area, &db, "2026-12-11").unwrap();
-        assert_eq!(v["schema_version"], 1);
+        assert_eq!(v["schema_version"], 2);
         assert_eq!(v["count"], 2);
         let titles: Vec<_> = v["items"]
             .as_array()
@@ -913,6 +1068,147 @@ mod tests {
         assert_eq!(v["items"][0]["subtype"], "partido");
         assert_eq!(v["items"][1]["piece_type"], "noticia");
         assert_eq!(v["items"][1]["subtype"], "rumores");
+    }
+
+    /// A KB with three teams and one player, in the tmp root `setup` uses.
+    fn write_kb(tmp: &std::path::Path) {
+        let kb = tmp.join("kb");
+        std::fs::create_dir_all(kb.join("nba/teams")).unwrap();
+        std::fs::create_dir_all(kb.join("nba/players")).unwrap();
+        std::fs::copy(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("kb/relations.toml"),
+            kb.join("relations.toml"),
+        )
+        .unwrap();
+        for (id, name, extra) in [
+            (
+                "los-angeles-clippers",
+                "Los Angeles Clippers",
+                "aliases = [\"Clippers\"]\nabbr = \"LAC\"\nofficial_name = \"LA Clippers\"\n",
+            ),
+            (
+                "miami-heat",
+                "Miami Heat",
+                "aliases = [\"Heat\"]\nabbr = \"MIA\"\n",
+            ),
+            ("denver-nuggets", "Denver Nuggets", "abbr = \"DEN\"\n"),
+        ] {
+            std::fs::write(
+                kb.join(format!("nba/teams/{id}.md")),
+                format!("+++\nid = \"{id}\"\nkind = \"team\"\nname = \"{name}\"\n{extra}updated = 2026-12-08\n+++\n"),
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            kb.join("nba/players/aaron-gordon.md"),
+            "+++\nid = \"aaron-gordon\"\nkind = \"player\"\nname = \"Aaron Gordon\"\nupdated = 2026-12-08\n\n[[relations]]\nkind = \"plays_for\"\ntarget = \"denver-nuggets\"\n+++\n",
+        )
+        .unwrap();
+    }
+
+    fn game(status: &str, date: &str, home: (&str, &str, u32), away: (&str, &str, u32)) -> String {
+        let t =
+            |(n, a, s): (&str, &str, u32)| serde_json::json!({ "name": n, "abbr": a, "score": s });
+        serde_json::json!({
+            "espn_game_id": "401", "date": date, "start_time_utc": format!("{date}T23:30:00Z"),
+            "arena": "Crypto.com Arena", "city": "Los Angeles", "status": status,
+            "home": t(home), "away": t(away),
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn export_v2_gives_game_pieces_their_game_and_teams_and_news_the_teams_of_its_title() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (cfg, db) = setup(tmp.path());
+        write_kb(tmp.path());
+        db.test_label(1, "ESPN Box Scores", "games", "none")
+            .unwrap();
+        // ESPN's own names: "LA Clippers" is the card's official name, "MIA" its abbreviation as well.
+        db.test_game(
+            1,
+            &game(
+                "final",
+                "2026-12-10",
+                ("LA Clippers", "LAC", 110),
+                ("Miami Heat", "MIA", 104),
+            ),
+        )
+        .unwrap();
+        db.test_label(3, "ESPN NBA", "trades", "none").unwrap();
+        let rel = tmp.path().join("output/nba/2026-12-11/3-x--market.md");
+        let text = std::fs::read_to_string(&rel).unwrap();
+        std::fs::write(
+            &rel,
+            text.replace(
+                "Fichaje aprobado",
+                "Los Clippers preguntan por Aaron Gordon",
+            ),
+        )
+        .unwrap();
+        let v = export_json(&cfg, cfg.area("nba").unwrap(), &db, "2026-12-11").unwrap();
+        assert_eq!(v["schema_version"], 2);
+        let recap = &v["items"][0];
+        assert_eq!(recap["piece_type"], "cronica");
+        assert_eq!(
+            recap["teams"],
+            serde_json::json!([
+                { "name": "LA Clippers", "abbr": "LAC", "side": "home" },
+                { "name": "Miami Heat", "abbr": "MIA", "side": "away" },
+            ])
+        );
+        assert_eq!(recap["game"]["status"], "final");
+        assert_eq!(
+            (
+                recap["game"]["home_score"].clone(),
+                recap["game"]["away_score"].clone()
+            ),
+            (110.into(), 104.into())
+        );
+        assert_eq!(recap["game"]["date"], "2026-12-10");
+        assert_eq!(recap["slug"], "resumen-listo"); // only pronósticos have a slug template
+        let news = &v["items"][1];
+        assert_eq!(news["piece_type"], "noticia");
+        assert_eq!(news["game"], serde_json::Value::Null);
+        // The team named, then the team of the player named; no side.
+        assert_eq!(
+            news["teams"],
+            serde_json::json!([
+                { "name": "LA Clippers", "abbr": "LAC", "side": null },
+                { "name": "Denver Nuggets", "abbr": "DEN", "side": null },
+            ])
+        );
+    }
+
+    #[test]
+    fn a_pronostico_is_slugged_by_its_teams_and_game_day_with_no_score() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (cfg, db) = setup(tmp.path());
+        db.test_label(1, "ESPN Scoreboard", "previews", "none")
+            .unwrap();
+        db.test_game(
+            1,
+            &game(
+                "scheduled",
+                "2026-03-09",
+                ("Milwaukee Bucks", "MIL", 0),
+                ("Orlando Magic", "ORL", 0),
+            ),
+        )
+        .unwrap();
+        // No KB in this root: the feed's names and abbreviations are kept.
+        let v = export_json(&cfg, cfg.area("nba").unwrap(), &db, "2026-12-11").unwrap();
+        let p = &v["items"][0];
+        assert_eq!(p["piece_type"], "pronostico");
+        assert_eq!(p["slug"], "nba-pronostico-bucks-vs-magic-9-marzo-2026");
+        assert_eq!(
+            p["teams"][0],
+            serde_json::json!({ "name": "Milwaukee Bucks", "abbr": "MIL", "side": "home" })
+        );
+        assert_eq!(p["game"]["home_score"], serde_json::Value::Null);
+        assert_eq!(p["featured_player"], serde_json::Value::Null);
+        // A news piece without a KB has no teams, but the key is there.
+        assert_eq!(v["items"][1]["teams"], serde_json::json!([]));
     }
 
     #[test]

@@ -740,6 +740,7 @@ async fn one(
                     .find(|s| s.name == a.source)
                     .and_then(|s| s.body_selector.clone()),
                 body: None,
+                game: None,
             };
             let ex = fetcher::fetch_body(http, &item).await?;
             let media_json = serde_json::to_string(
