@@ -279,6 +279,7 @@ impl Db {
     /// assigns it to a story: the story of the most similar title within `STORY_WINDOW`
     /// in the same area (ADR 007); else, with a `tagger`, the story sharing the most KB entities
     /// within `ENTITY_WINDOW` (`dedup::same_event`, ADR 013); else a new one.
+    #[allow(dead_code)]
     pub fn store_item(
         &mut self,
         area: &str,
