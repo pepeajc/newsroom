@@ -285,6 +285,18 @@ impl Db {
         item: &Item,
         tagger: Option<&Tagger>,
     ) -> Result<Stored> {
+        self.store_item_as(area, item, tagger, false)
+    }
+
+    /// `store_item`, but an item with `own_story` never joins an existing story: the caller decides it by the
+    /// source's configured kind (results = one finished game per item, ADR 032), not by its name or title.
+    pub fn store_item_as(
+        &mut self,
+        area: &str,
+        item: &Item,
+        tagger: Option<&Tagger>,
+        own_story: bool,
+    ) -> Result<Stored> {
         let key = dedup::normalize_url(&item.url);
         let tx = self.conn.transaction()?;
         let known: Option<i64> = tx
@@ -350,13 +362,9 @@ impl Db {
         }
         let best = best.or(best_entities);
 
-        // Box scores always create their own story (ADR 031): they are the definitive
-        // result of a game, not a preview. Grouping them with a preview story would
-        // leave the story evaluated as `previews` and the box score ignored.
-        let is_box_score = item.source.contains("Box Score") || item.title.starts_with("Final:");
-
-        let (story_id, joined) = if is_box_score {
-            // Box scores never join existing stories; they are their own event.
+        // A finished game is its own event (ADR 032): grouped with the game's preview story, it stayed
+        // evaluated as `previews` and the box score was never seen by the editor.
+        let (story_id, joined) = if own_story {
             tx.execute(
                 "INSERT INTO stories (area, ref_title) VALUES (?1, ?2)",
                 params![area, item.title],
@@ -1513,11 +1521,20 @@ mod tests {
         // Then: a box score with the same teams arrives.
         let mut box_score_item = item(
             "https://b.com/2",
-            "Final: Lakers 110, Clippers 105",
+            "Final: Lakers at Clippers, 110-105",
             "2026-12-06T23:00:00Z",
         );
-        box_score_item.source = "ESPN Box Scores".into();
-        let box_score = db.store_item("nba", &box_score_item, None).unwrap();
+        box_score_item.source = "Any Results Feed".into();
+        // Without the flag the same headline joins the preview (same teams): the source kind decides, not its name.
+        let mut plain = box_score_item.clone();
+        plain.url = "https://c.com/3".into();
+        assert!(matches!(
+            db.store_item("nba", &plain, None).unwrap(),
+            Stored::Joined { story_id: s, .. } if s == story_id
+        ));
+        let box_score = db
+            .store_item_as("nba", &box_score_item, None, true)
+            .unwrap();
         // Box score creates a new story, does not join the preview.
         assert!(
             matches!(box_score, Stored::NewStory { story_id: s, .. } if s != story_id),

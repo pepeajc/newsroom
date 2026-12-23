@@ -459,7 +459,9 @@ fn fetch_store(cfg: &Config, area: Option<&str>) -> Result<()> {
             };
             let (mut new, mut joined, mut seen) = (0, 0, 0);
             for item in &items {
-                match db.store_item(area.id(), item, tagger.as_ref())? {
+                // Results sources carry one finished game per item: never grouped (ADR 032).
+                let own_story = r.source.kind == config::SourceKind::Results;
+                match db.store_item_as(area.id(), item, tagger.as_ref(), own_story)? {
                     db::Stored::Seen => seen += 1,
                     db::Stored::Joined { .. } => joined += 1,
                     db::Stored::NewStory { .. } => new += 1,

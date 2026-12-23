@@ -96,7 +96,7 @@ piece_types = ["cronica", "pronostico", "noticia"]
 # rumour_subtype: used instead of subtype when the editor labelled the story a rumour (attributed/unattributed);
 # rules without it keep their subtype (an attributed injury report is still "lesiones").
 default = { piece_type = "noticia", subtype = "general", rumour_subtype = "rumores" }
-image_optional = ["pronostico"]      # consumer can make the cover later; every other piece needs an image
+image_optional = ["pronostico", "cronica"]      # consumer can make the cover later; every other piece needs an image
 # Pronóstico URLs the consumer site uses, dated with the game day: nba-pronostico-bucks-vs-magic-9-marzo-2026
 slugs = { pronostico = "nba-pronostico-{home}-vs-{away}-{day}-{month}-{year}" }
 # Embed titles (Contentful requires one), first template whose data exists: {author} = "@handle" of a post or
