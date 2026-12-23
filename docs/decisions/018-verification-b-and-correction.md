@@ -53,3 +53,20 @@ non-standard") although the numbers matched the sheet. Rows are now expanded wit
 Puntos: 48 · Rebotes: 7 · Asistencias: 8"): a checkable sentence instead of a skipped one, so table numbers still get a
 verdict. Initials such as "P.J." or "A.J." no longer end a sentence.
 
+
+## Amendment 2026-12-23 — a second look at flagged sentences
+The morning-run review found every B false alarm had one shape: a sentence joining two facts (a game fact and a K
+fact about the coach, two parts of one award) marked `unsupported` while the reason itself named the supporting
+ids. Measured again, the 4B verifier is also unstable on a whole draft: the same draft and prompt flag different
+sentences on each run (433: #3 one run, #5/#10/#14 another, all supported by the sheet), while each sentence judged
+on its own (with the title line) gets the right verdict.
+- **Second look:** after the whole-draft pass, every flagged sentence except the title is asked again with only the
+  title line before it (at most 6 per draft). The flag is lifted only if that answer is `supported` with valid fact
+  ids; the reason keeps both looks ("cleared on recheck (…); first look: …"). The title is not rechecked: alone, a
+  title with an added qualifier was cleared (headline trap).
+- **Prompt:** a sentence may join several facts; split it into claims and look for each in all facts, K included.
+- **Measured:** `verifier.toml` 10/10 traps, 0/2 false alarms; `verifier_headlines.toml` 1/1, 0/1; new
+  `verifier_multifact.toml` (sheet of story 433: 1 clean multi-fact draft, 2 traps — invented unanimity, invented
+  cause) 2/2, 0/1. Full drafts: 433 clean (was 1–3 false flags). Story 123's borderline sentence ("on 7 December the
+  plans were detailed", date from `d1`, plans from f9) is now cleared too: an over-reading, not a new claim.
+- **Cost:** one extra verifier call per flagged sentence (usually 0–3, ~20–40 s each locally).

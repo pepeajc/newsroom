@@ -1294,6 +1294,7 @@ mod tests {
         for (file, want_traps, want_clean) in [
             ("tests/eval/nba/verifier.toml", 10, 2),
             ("tests/eval/nba/verifier_headlines.toml", 1, 1),
+            ("tests/eval/nba/verifier_multifact.toml", 2, 1),
         ] {
             let path = std::path::Path::new(file);
             let eval: EvalFile = toml::from_str(

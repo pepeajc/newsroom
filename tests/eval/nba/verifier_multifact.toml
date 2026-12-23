@@ -1,0 +1,33 @@
+# Multi-fact sentences (ADR 018 amendment, 2026-12-23), sheet of story 433. With the whole draft in context the
+# small verifier flagged sentences that join two facts (f2 + f4, captain + award) and different ones on each run;
+# flagged sentences now get a second look on their own. The clean case must pass; the traps check that the second
+# look does not clear a real invention.
+sheet = "verifier_multifact_sheet.json"
+
+[[cases]]
+name = "clean_joined_facts"
+expect = "clean"
+draft = """# Jalen Brunson nombrado Atleta Masculino del Año por la AP
+
+Con este reconocimiento, el capitán de los New York Knicks se convierte en el sexto jugador de la NBA en ganar el premio AP Male Athlete of the Year.
+
+Además, la revista TIME nombró al jugador de los Knicks como su Atleta del Año.
+"""
+
+[[cases]]
+name = "joined_facts_invented_unanimity"
+expect = "flagged"
+draft = """# Jalen Brunson nombrado Atleta Masculino del Año por la AP
+
+Con este reconocimiento, el capitán de los New York Knicks se convierte en el sexto jugador de la NBA en ganar el premio AP Male Athlete of the Year.
+
+Brunson ganó la votación de la AP por unanimidad, y la revista TIME también lo nombró su Atleta del Año.
+"""
+
+[[cases]]
+name = "joined_facts_invented_cause"
+expect = "flagged"
+draft = """# Jalen Brunson nombrado Atleta Masculino del Año por la AP
+
+Gracias a que la revista TIME lo nombró su Atleta del Año, el capitán de los New York Knicks se convierte en el sexto jugador de la NBA en ganar el premio AP Male Athlete of the Year.
+"""

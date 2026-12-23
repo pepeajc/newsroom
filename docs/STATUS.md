@@ -11,6 +11,7 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- B false alarms (2026-12-23, ADR 018 amendment): each flagged sentence (not the title) gets a second look on its own and the flag stands only if confirmed; prompt says a sentence may join facts. Batteries: 10/10 + 1/1 + new `verifier_multifact.toml` 2/2, no false alarms.
 - Short drafts (2026-12-23, ADR 016 amendment): `write` retries once a draft below its `word_range` when the sheet has ≥ 10 facts (6 of the 9 short drafts so far), keeping the retry only if longer and within range. To observe in the next runs: `[short]` lines in the run log.
 - ADR 032 amendment (2026-12-23): a box score gets its own story because its source is `kind = "results"`, not by matching "Box Score"/"Final:" in `src/`.
 - Cronica image-optional fix (2026-12-23): JSON export dropped chronicles without a cover image; added `"cronica"` to `image_optional` alongside `"pronostico"` in `config/areas/nba/area.toml`. Re-exported 2026-12-23 digest: 4 noticias + 4 crónicas now included.
@@ -100,8 +101,8 @@ found no DNS and stored 0 articles.
    Check the next morning export: `game` on crónicas, `featured_player` on pronósticos, embed anchors.
 1. **Observation window closed** (3 mornings, `docs/notes/morning-runs-review.md`). Done 2026-12-18: A accepts
    headline quotes, deterministic quote repair (ADR 017 amendment), ADR 027 gaps closed (amendment). Still open from
-   the review: B multi-fact false alarms (code rule or verifier prompt); short drafts now retried once (watch
-   `[short]` in the run log). Rebuild with `cargo build --release` after code changes (the timer runs
+   the review: all candidate fixes done (B second look and short-draft retry on 2026-12-23); watch `[short]` and
+   "cleared on recheck" in the next reports. Rebuild with `cargo build --release` after code changes (the timer runs
    `target/release/newsroom`).
 2. Cloud for `facts` (ADR 020 / `docs/notes/cloud.md`), only if the ADR 005 fact-sheet caps hurt in real use.
 3. Optional Phase 8 items: both implemented in worktrees not merged/deployed yet (semantic dedup `semantic-dedup`

@@ -1,0 +1,238 @@
+{
+    "factual_headline": "Jalen Brunson nombrado Atleta Masculino del A\u00f1o por la AP",
+    "event_date": "2026-12-16",
+    "facts": [
+        {
+            "id": "f1",
+            "kind": "datum",
+            "text": "La Associated Press le otorg\u00f3 su honor anual a Jalen Brunson.",
+            "subject": "Jalen Brunson",
+            "team": "New York Knicks",
+            "scope": "other",
+            "origin": "S",
+            "evidence": "the Associated Press bestowed its annual honor upon Brunson",
+            "source_url": "https://sports.yahoo.com/nba/articles/jalen-brunson-named-ap-male-160000233.html"
+        },
+        {
+            "id": "f2",
+            "kind": "datum",
+            "text": "Brunson es el sexto jugador de la NBA en ganar el premio AP Male Athlete of the Year.",
+            "subject": "Jalen Brunson",
+            "team": "New York Knicks",
+            "scope": "career",
+            "origin": "S",
+            "evidence": "making him the sixth NBA player to win the AP Male Athlete of the Year award",
+            "source_url": "https://sports.yahoo.com/nba/articles/jalen-brunson-named-ap-male-160000233.html"
+        },
+        {
+            "id": "f3",
+            "kind": "datum",
+            "text": "En la votaci\u00f3n de la AP, Brunson obtuvo 18 votos, duplicando al competidor m\u00e1s cercano, Lionel Messi, quien obtuvo nueve.",
+            "subject": "Jalen Brunson",
+            "team": "New York Knicks",
+            "scope": "other",
+            "origin": "S",
+            "evidence": "In the AP balloting, J.B. doubled the vote total of his closest competitor, Lionel Messi, 18 to nine.",
+            "source_url": "https://sports.yahoo.com/nba/articles/jalen-brunson-named-ap-male-160000233.html"
+        },
+        {
+            "id": "f4",
+            "kind": "datum",
+            "text": "La revista TIME nombr\u00f3 al capit\u00e1n de los New York Knicks como su Atleta del A\u00f1o.",
+            "subject": "Jalen Brunson",
+            "team": "New York Knicks",
+            "scope": "other",
+            "origin": "S",
+            "evidence": "TIME named the New York Knicks captain its Athlete of the Year",
+            "source_url": "https://sports.yahoo.com/nba/articles/jalen-brunson-named-ap-male-160000233.html"
+        },
+        {
+            "id": "f5",
+            "kind": "datum",
+            "text": "Se une a Michael Jordan, Larry Bird, LeBron James, Stephen Curry y Kawhi Leonard como ganadores del premio.",
+            "subject": "Jalen Brunson",
+            "team": "New York Knicks",
+            "scope": "career",
+            "origin": "S",
+            "evidence": "He joins some legendary company: Michael Jordan, Larry Bird, LeBron James, Stephen Curry, and Kawhi Leonard.",
+            "source_url": "https://sports.yahoo.com/nba/articles/jalen-brunson-named-ap-male-160000233.html"
+        },
+        {
+            "id": "f6",
+            "kind": "datum",
+            "text": "Brunson anot\u00f3 45 puntos en el partido que puso fin a una sequ\u00eda de campeonatos de 53 a\u00f1os.",
+            "subject": "Jalen Brunson",
+            "team": "New York Knicks",
+            "scope": "career",
+            "origin": "S",
+            "evidence": "Brunson scored 45 points in the game that finally put an end to a 53-year championship drought.",
+            "source_url": "https://sports.yahoo.com/nba/articles/jalen-brunson-named-ap-male-160000233.html"
+        },
+        {
+            "id": "f7",
+            "kind": "datum",
+            "text": "Brunson jugar\u00e1 esta noche en New Orleans.",
+            "subject": "Jalen Brunson",
+            "team": "New York Knicks",
+            "scope": "game",
+            "origin": "S",
+            "evidence": "He's be back to work tonight in New Orleans.",
+            "source_url": "https://sports.yahoo.com/nba/articles/jalen-brunson-named-ap-male-160000233.html"
+        },
+        {
+            "id": "f8",
+            "kind": "context",
+            "text": "Su contrato con New York en 2022 fue calificado como un sobrepago.",
+            "subject": "Jalen Brunson",
+            "team": "New York Knicks",
+            "scope": "career",
+            "origin": "S",
+            "evidence": "was called an overpay when he signed with New York in 2022.",
+            "source_url": "https://sports.yahoo.com/nba/articles/jalen-brunson-named-ap-male-160000233.html"
+        },
+        {
+            "id": "k9",
+            "kind": "datum",
+            "text": "Jalen Brunson plays for New York Knicks",
+            "subject": "Jalen Brunson",
+            "team": "",
+            "scope": "other",
+            "origin": "K",
+            "evidence": "jalen-brunson: plays_for -> new-york-knicks",
+            "source_url": "kb:jalen-brunson",
+            "entity": "jalen-brunson",
+            "date": "2026-12-16"
+        },
+        {
+            "id": "k10",
+            "kind": "datum",
+            "text": "(2026-12-08) On the New York Knicks roster.",
+            "subject": "Jalen Brunson",
+            "team": "",
+            "scope": "career",
+            "origin": "K",
+            "evidence": "- (2026-12-08) On the New York Knicks roster. [source: NBA.com roster page https://www.nba.com/team/1610612752/knicks, checked 2026-12-08]",
+            "source_url": "kb:jalen-brunson",
+            "entity": "jalen-brunson",
+            "date": "2026-12-08"
+        },
+        {
+            "id": "k11",
+            "kind": "datum",
+            "text": "Kawhi Leonard plays for Toronto Raptors",
+            "subject": "Kawhi Leonard",
+            "team": "",
+            "scope": "other",
+            "origin": "K",
+            "evidence": "kawhi-leonard: plays_for -> toronto-raptors",
+            "source_url": "kb:kawhi-leonard",
+            "entity": "kawhi-leonard",
+            "date": "2026-12-16"
+        },
+        {
+            "id": "k12",
+            "kind": "datum",
+            "text": "(2026-12-08) On the Toronto Raptors roster.",
+            "subject": "Kawhi Leonard",
+            "team": "",
+            "scope": "career",
+            "origin": "K",
+            "evidence": "- (2026-12-08) On the Toronto Raptors roster. [source: NBA.com roster page https://www.nba.com/team/1610612761/raptors, checked 2026-12-08]",
+            "source_url": "kb:kawhi-leonard",
+            "entity": "kawhi-leonard",
+            "date": "2026-12-08"
+        },
+        {
+            "id": "k13",
+            "kind": "datum",
+            "text": "LeBron James plays for Philadelphia 76ers",
+            "subject": "LeBron James",
+            "team": "",
+            "scope": "other",
+            "origin": "K",
+            "evidence": "lebron-james: plays_for -> philadelphia-76ers",
+            "source_url": "kb:lebron-james",
+            "entity": "lebron-james",
+            "date": "2026-12-16"
+        },
+        {
+            "id": "k14",
+            "kind": "datum",
+            "text": "(2026-12-08) On the Philadelphia 76ers roster.",
+            "subject": "LeBron James",
+            "team": "",
+            "scope": "career",
+            "origin": "K",
+            "evidence": "- (2026-12-08) On the Philadelphia 76ers roster. [source: NBA.com roster page https://www.nba.com/team/1610612755/sixers, checked 2026-12-08]",
+            "source_url": "kb:lebron-james",
+            "entity": "lebron-james",
+            "date": "2026-12-08"
+        },
+        {
+            "id": "k15",
+            "kind": "datum",
+            "text": "Stephen Curry plays for Golden State Warriors",
+            "subject": "Stephen Curry",
+            "team": "",
+            "scope": "other",
+            "origin": "K",
+            "evidence": "stephen-curry: plays_for -> golden-state-warriors",
+            "source_url": "kb:stephen-curry",
+            "entity": "stephen-curry",
+            "date": "2026-12-16"
+        },
+        {
+            "id": "k16",
+            "kind": "datum",
+            "text": "(2026-12-08) On the Golden State Warriors roster.",
+            "subject": "Stephen Curry",
+            "team": "",
+            "scope": "career",
+            "origin": "K",
+            "evidence": "- (2026-12-08) On the Golden State Warriors roster. [source: NBA.com roster page https://www.nba.com/team/1610612744/warriors, checked 2026-12-08]",
+            "source_url": "kb:stephen-curry",
+            "entity": "stephen-curry",
+            "date": "2026-12-08"
+        },
+        {
+            "id": "k17",
+            "kind": "datum",
+            "text": "DeAndre Jordan plays for New Orleans Pelicans",
+            "subject": "DeAndre Jordan",
+            "team": "",
+            "scope": "other",
+            "origin": "K",
+            "evidence": "deandre-jordan: plays_for -> new-orleans-pelicans",
+            "source_url": "kb:deandre-jordan",
+            "entity": "deandre-jordan",
+            "date": "2026-12-16"
+        },
+        {
+            "id": "k18",
+            "kind": "datum",
+            "text": "(2026-12-08) On the New Orleans Pelicans roster.",
+            "subject": "DeAndre Jordan",
+            "team": "",
+            "scope": "career",
+            "origin": "K",
+            "evidence": "- (2026-12-08) On the New Orleans Pelicans roster. [source: NBA.com roster page https://www.nba.com/team/1610612740/pelicans, checked 2026-12-08]",
+            "source_url": "kb:deandre-jordan",
+            "entity": "deandre-jordan",
+            "date": "2026-12-08"
+        }
+    ],
+    "quotes": [
+        {
+            "id": "q1",
+            "speaker": "Author",
+            "original_text": "Santa might want to bring Jalen Brunson a bigger trophy case for Christmas.",
+            "translation": "Santa podr\u00eda querer traerle a Jalen Brunson una vitrina de trofeos m\u00e1s grande para Navidad."
+        },
+        {
+            "id": "q2",
+            "speaker": "Author",
+            "original_text": "Not too shabby at all for a second-round pick",
+            "translation": "Nada mal para una selecci\u00f3n de segunda ronda"
+        }
+    ]
+}

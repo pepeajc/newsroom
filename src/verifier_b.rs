@@ -320,7 +320,13 @@ pub fn build_results(
         .collect())
 }
 
-/// Asks the verifier model for the verdicts of a draft body.
+/// Most flagged sentences re-asked per draft; beyond it the flags stand (a draft that bad goes to a human anyway).
+const MAX_RECHECKS: usize = 6;
+
+/// Asks the verifier model for the verdicts of a draft body, then re-asks each flagged sentence on its own
+/// (with the title line, which the prompt reads as the title). With the whole draft in context the small
+/// verifier flags sentences that join two facts, and different ones on each run; on its own the same sentence is
+/// judged right. A flag stands unless the second look finds it `supported` with valid ids (ADR 018 amendment).
 pub async fn verify_body(
     cfg: &Config,
     area: &Area,
@@ -337,21 +343,63 @@ pub async fn verify_body(
     let system = fs::read_to_string(&path)
         .with_context(|| format!("cannot read {}", path.display()))?
         .replace("{{area_name}}", &area.settings.name);
-    // A cap, not a target: reasoning models (cloud gpt-oss) spend part of it thinking before the JSON.
-    let max_tokens = u32::try_from(sentences.len() * 110 + 600)
-        .unwrap_or(5000)
-        .min(5000);
-    let answer = ollama
-        .chat_json(&ChatRequest {
-            model,
-            system: system.trim(),
-            user: &user_prompt(sheet, &sentences),
-            schema: &schema(),
-            temperature: 0.0,
-            max_tokens,
-        })
-        .await?;
-    build_results(&answer.json, &sentences, sheet)
+    let ask = |list: Vec<String>| {
+        let system = &system;
+        async move {
+            // A cap, not a target: reasoning models (cloud gpt-oss) spend part of it thinking before the JSON.
+            let max_tokens = u32::try_from(list.len() * 110 + 600)
+                .unwrap_or(5000)
+                .min(5000);
+            let answer = ollama
+                .chat_json(&ChatRequest {
+                    model,
+                    system: system.trim(),
+                    user: &user_prompt(sheet, &list),
+                    schema: &schema(),
+                    temperature: 0.0,
+                    max_tokens,
+                })
+                .await?;
+            build_results(&answer.json, &list, sheet)
+        }
+    };
+    let mut results = ask(sentences.clone()).await?;
+    let flagged: Vec<usize> = results
+        .iter()
+        // Not the title: its rule is looser (a shortening of t1 is fine) and on its own a title with an added
+        // qualifier was cleared (headline trap `invented_title_qualifier`).
+        .filter(|r| r.flagged && r.n > 1)
+        .map(|r| r.n - 1)
+        .take(MAX_RECHECKS)
+        .collect();
+    for i in flagged {
+        let list = recheck_list(&sentences, i);
+        let again = ask(list.clone()).await?;
+        if let Some(second) = again.get(list.len() - 1) {
+            apply_recheck(&mut results[i], second);
+        }
+    }
+    Ok(results)
+}
+
+/// The sentences of a second look at sentence `i` (never the title): the title line first, since the prompt
+/// judges line 1 as the title, then the sentence.
+fn recheck_list(sentences: &[String], i: usize) -> Vec<String> {
+    vec![sentences[0].clone(), sentences[i].clone()]
+}
+
+/// A flag is lifted only by a second `supported` verdict with valid fact ids; the result keeps both reasons.
+fn apply_recheck(first: &mut SentenceResult, second: &SentenceResult) {
+    if second.flagged {
+        return;
+    }
+    first.reason = format!(
+        "cleared on recheck ({}); first look: {:?}, {}",
+        second.reason, first.verdict, first.reason
+    );
+    first.verdict = Verdict::Supported;
+    first.fact_ids = second.fact_ids.clone();
+    first.flagged = false;
 }
 
 #[cfg(test)]
@@ -413,6 +461,27 @@ mod tests {
             split_sentences("| Jugador | Puntos |\n| Curry | 28 |"),
             vec!["Jugador · Puntos", "Curry · 28"]
         );
+    }
+
+    #[test]
+    fn a_flag_is_lifted_only_by_a_supported_recheck_with_ids() {
+        let sentences: Vec<String> = ["# T", "a", "b"].map(String::from).to_vec();
+        assert_eq!(recheck_list(&sentences, 2), vec!["# T", "b"]);
+        let flag = |verdict, ids: &[&str], flagged| SentenceResult {
+            n: 3,
+            sentence: "b".into(),
+            verdict,
+            fact_ids: ids.iter().map(|s| s.to_string()).collect(),
+            reason: "r".into(),
+            flagged,
+        };
+        let mut first = flag(Verdict::Unsupported, &["k16"], true);
+        apply_recheck(&mut first, &flag(Verdict::Unsupported, &[], true));
+        assert!(first.flagged && first.verdict == Verdict::Unsupported, "a confirmed flag stands");
+        apply_recheck(&mut first, &flag(Verdict::Supported, &["f11", "k16"], false));
+        assert!(!first.flagged && first.verdict == Verdict::Supported);
+        assert_eq!(first.fact_ids, ["f11", "k16"]);
+        assert!(first.reason.starts_with("cleared on recheck") && first.reason.contains("Unsupported"));
     }
 
     #[test]

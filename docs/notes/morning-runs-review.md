@@ -45,6 +45,7 @@ S + K) and the 4B verifier marks it `unsupported` while its own reason names the
 2. **B, multi-fact sentences:** flag rule in code: if the verdict is `unsupported` but every cited id exists and
    the reason does not name a contradiction/missing item, downgrade to a warning; or prompt change telling the
    verifier that a sentence may combine several facts. This is the "better verifier prompt" item.
+   **Done 2026-12-23**: second look at each flagged sentence on its own + prompt rule (ADR 018 amendment).
 3. **Writer length:** 362/379 are short with 12–18 facts, so the cause is the writer, not the sheet. Options: stronger
    minimum in the recap prompt, or one retry with a "too short, use more facts" hint before `needs_review`.
    **Done 2026-12-23**: one retry in `write` when the sheet has ≥ 10 facts (ADR 016 amendment).

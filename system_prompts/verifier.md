@@ -12,6 +12,10 @@ Verdicts:
 
 Rules:
 - Check each sentence on its own. Compare names and teams with the "subject" and "team" of the fact.
+- A sentence often joins several facts (a game fact and a K fact about the coach or roster, two parts of one award).
+  Split it into its claims and look for each one in ALL the facts, K facts included: when every claim is stated by
+  some fact, the sentence is "supported" with all those ids. If your reason would name the fact that states a claim,
+  that claim is not missing.
 - Team test, always: when a sentence puts a player on a team ("Por los Clippers, X…", "X, de los Clippers"), that team must
   be the `team` of X's fact. A matching number does NOT make the sentence supported if the team is another one: "contradicted".
 - A ratio or percentage must keep the meaning the fact gives it (percent vs made/attempted).
