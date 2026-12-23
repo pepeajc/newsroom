@@ -354,6 +354,9 @@ function renderSummary(s) {
     const dKind = !dt.installed ? "warn" : (dt.active ? "ok" : "warn");
     box.append(card(dKind, "Digest email", !dt.installed ? "Not installed" : (dt.active ? "Active" : "Inactive"), dt.next_run ? "next " + dt.next_run : (dt.installed ? "" : "use “Install timer”")));
   }
+  const b = s.binary;
+  box.append(card(!b.exists ? "bad" : (b.newer ? "warn" : "ok"), "Release binary", !b.exists ? "Missing" : (b.newer ? "Out of date" : "Up to date"),
+    !b.exists ? "run cargo build --release" : (b.newer ? b.newer + " changed after the build (" + b.built + "): run cargo build --release" : "built " + b.built)));
   box.append(card(s.ollama_up ? "ok" : "bad", "LLM backend", s.ollama_up ? "Reachable" : "Not reachable", s.ollama_up ? "Ollama / cloud ready" : "LLM stages would be skipped"));
 }
 
@@ -369,6 +372,7 @@ function renderStatusBar(s) {
     item(running ? "warn" : (sv.state === "failed" ? "bad" : (sv.finished ? "ok" : "")), "Last run:", running ? "running…" : (sv.state === "failed" ? "failed" : (sv.finished || "none")));
   }
   item(s.ollama_up ? "ok" : "bad", "LLM:", s.ollama_up ? "reachable" : "not reachable");
+  if (!s.binary.exists || s.binary.newer) item(s.binary.exists ? "warn" : "bad", "Binary:", s.binary.exists ? "out of date" : "missing");
 }
 
 function renderControls(s) {

@@ -30,3 +30,10 @@ does a run do, did the last one work? The user wanted a front end for that, with
 - Requests are handled sequentially; a status call waits for the LLM ping (<= 3 s) and systemctl.
 - UI text is English like the rest of the repo.
 - `install` overwrites the two unit files; that is intended (they are generated from the repo templates).
+
+## Amendment 2026-12-23 — release binary out of date
+The timers run `target/release/newsroom`; a commit without `cargo build --release` left morning runs on old code
+with no sign of it. `/api/status` now returns `binary {exists, built, newer}`: `newer` names the newest file under
+`src/`, `Cargo.toml` or `Cargo.lock` changed after the binary was built (prompts and config are read at run time and
+do not count). The dashboard shows a "Release binary" card (Up to date / Out of date / Missing) and a status-bar
+item only when it is out of date or missing. Modification times, not git: it also catches uncommitted edits.

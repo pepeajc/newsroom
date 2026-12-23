@@ -13,7 +13,8 @@ use crate::{llm, pipeline, writer};
 use anyhow::{Context, Result};
 use serde::Serialize;
 use std::collections::HashMap;
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -143,8 +144,59 @@ struct StatusView {
     now: String,
     systemd: sysd::Status,
     ollama_up: bool,
+    binary: BinaryView,
     areas: Vec<AreaView>,
     log_tail: Vec<String>,
+}
+
+/// Whether the timers' binary (`target/release/newsroom`) is older than the code: a commit without
+/// `cargo build --release` leaves the morning run on old code, silently.
+#[derive(Serialize, PartialEq, Debug)]
+struct BinaryView {
+    exists: bool,
+    built: Option<String>,
+    /// The newest source file changed after the build, if any.
+    newer: Option<String>,
+}
+
+/// Prompts and config are read at run time; only what is compiled in counts.
+const COMPILED: &[&str] = &["src", "Cargo.toml", "Cargo.lock"];
+
+fn binary_view(root: &Path) -> BinaryView {
+    let built = fs::metadata(root.join("target/release/newsroom")).and_then(|m| m.modified());
+    let Ok(built) = built else {
+        return BinaryView { exists: false, built: None, newer: None };
+    };
+    let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
+    let mut stack: Vec<PathBuf> = COMPILED.iter().map(|p| root.join(p)).collect();
+    while let Some(p) = stack.pop() {
+        let Ok(meta) = fs::metadata(&p) else { continue };
+        if meta.is_dir() {
+            if let Ok(rd) = fs::read_dir(&p) {
+                stack.extend(rd.flatten().map(|e| e.path()));
+            }
+        } else if let Ok(m) = meta.modified()
+            && newest.as_ref().is_none_or(|(t, _)| m > *t)
+        {
+            newest = Some((m, p));
+        }
+    }
+    let stamp = |t: std::time::SystemTime| {
+        jiff::Timestamp::try_from(t)
+            .map(|ts| {
+                ts.to_zoned_datetime(jiff::tz::TimeZone::system())
+                    .strftime("%Y-%m-%d %H:%M")
+                    .to_string()
+            })
+            .unwrap_or_default()
+    };
+    BinaryView {
+        exists: true,
+        built: Some(stamp(built)),
+        newer: newest
+            .filter(|(t, _)| *t > built)
+            .map(|(_, p)| p.strip_prefix(root).unwrap_or(&p).display().to_string()),
+    }
 }
 
 pub async fn run(cfg: &Config, port: u16) -> Result<()> {
@@ -523,6 +575,7 @@ async fn status_view(cfg: &Config) -> StatusView {
             .to_string(),
         systemd: sysd::status(),
         ollama_up,
+        binary: binary_view(&cfg.root),
         areas,
         log_tail: sysd::log_tail(40),
     }
@@ -1249,6 +1302,28 @@ fn extract_date_from_log(line: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_binary_is_out_of_date_when_a_compiled_file_is_newer() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().to_path_buf();
+        fs::create_dir_all(root.join("src/fetcher")).unwrap();
+        fs::create_dir_all(root.join("target/release")).unwrap();
+        fs::create_dir_all(root.join("system_prompts")).unwrap();
+        assert!(!binary_view(&root).exists);
+        let at = |rel: &str, secs: u64| {
+            let f = fs::File::create(root.join(rel)).unwrap();
+            f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
+        };
+        at("src/main.rs", 1_000);
+        at("src/fetcher/http.rs", 2_000);
+        at("target/release/newsroom", 3_000);
+        at("system_prompts/verifier.md", 9_000); // read at run time: does not count
+        let v = binary_view(&root);
+        assert!(v.exists && v.newer.is_none() && v.built.is_some(), "{v:?}");
+        at("src/fetcher/http.rs", 4_000);
+        assert_eq!(binary_view(&root).newer.as_deref(), Some("src/fetcher/http.rs"));
+    }
 
     fn req(method: &str, headers: &[(&str, &str)]) -> Request {
         Request {
