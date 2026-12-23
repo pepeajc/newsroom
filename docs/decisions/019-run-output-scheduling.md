@@ -28,3 +28,11 @@ Status: accepted (2026-12-11). Implements PLAN §10 Phase 8.
 - Stages re-open the DB and the Ollama client each time (cheap) and each builds its own tokio runtime; simple over fast.
 - The same-day second `run` re-fetches the sources (rate-limited, dedup makes it a no-op for known items).
 - Not done: box-score source and semantic dedup (optional items), verifier strictness on headlines/leads (open).
+
+## Amendment (2026-12-23): two runs a day (07:00 and 15:00)
+
+- Measured: the morning run takes 36–72 min (once 1 h 40); West Coast games end around 06:30–07:00 Madrid time.
+- `newsroom.timer` runs at **07:00** (night's games and news, ready before the 09:00 digests) and at **15:00**
+  (tonight's schedule for previews, plus fresh news; ready before the 17:00 previews digest). Both are full runs:
+  the pipeline is idempotent per story, so the second run only adds what is new. `Persistent=true` kept.
+- The dashboard lists every `OnCalendar` of a timer (`systemctl show` repeats `TimersCalendar`).

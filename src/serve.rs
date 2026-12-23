@@ -165,7 +165,11 @@ const COMPILED: &[&str] = &["src", "Cargo.toml", "Cargo.lock"];
 fn binary_view(root: &Path) -> BinaryView {
     let built = fs::metadata(root.join("target/release/newsroom")).and_then(|m| m.modified());
     let Ok(built) = built else {
-        return BinaryView { exists: false, built: None, newer: None };
+        return BinaryView {
+            exists: false,
+            built: None,
+            newer: None,
+        };
     };
     let mut newest: Option<(std::time::SystemTime, PathBuf)> = None;
     let mut stack: Vec<PathBuf> = COMPILED.iter().map(|p| root.join(p)).collect();
@@ -412,7 +416,12 @@ async fn route(cfg: &Config, req: &Request, body: &[u8], token: &str) -> Respons
             else {
                 return Response::text(400, "missing area");
             };
-            digest_preview(cfg, area, url_param(path, "day").as_deref())
+            digest_preview(
+                cfg,
+                area,
+                url_param(path, "day").as_deref(),
+                url_param(path, "digest").as_deref(),
+            )
         }
         ("GET", path) if path.starts_with("/api/export/") => {
             let Some(area) = path
@@ -437,9 +446,11 @@ async fn route(cfg: &Config, req: &Request, body: &[u8], token: &str) -> Respons
                 area: String,
                 #[serde(default)]
                 force: bool,
+                #[serde(default)]
+                digest: Option<String>,
             }
             match serde_json::from_slice::<DeliverBody>(body) {
-                Ok(req) => deliver_now(cfg, &req.area, req.force).await,
+                Ok(req) => deliver_now(cfg, &req.area, req.force, req.digest).await,
                 Err(_) => Response::text(400, "invalid JSON body"),
             }
         }
@@ -1088,7 +1099,8 @@ fn digest_day(day: Option<&str>) -> Option<String> {
 }
 
 /// The digest as it would be emailed (HTML), nothing written or sent. The page shows it in a new tab.
-fn digest_preview(cfg: &Config, area: &str, day: Option<&str>) -> Response {
+/// `digest` picks one of `[[delivery.digests]]` (default: the first).
+fn digest_preview(cfg: &Config, area: &str, day: Option<&str>, digest: Option<&str>) -> Response {
     let Some(day) = digest_day(day) else {
         return Response::text(400, "invalid day");
     };
@@ -1099,21 +1111,31 @@ fn digest_preview(cfg: &Config, area: &str, day: Option<&str>) -> Response {
     let Ok(area) = cfg.area(area) else {
         return Response::text(404, "unknown area");
     };
+    let specs = crate::deliver::digests_of(&cfg.global.delivery, area);
+    let spec = match digest {
+        None => specs[0],
+        Some(id) => match specs.iter().find(|s| s.is_some_and(|s| s.id == id)) {
+            Some(s) => *s,
+            None => return Response::text(404, "unknown digest"),
+        },
+    };
     // What the next send would carry; if everything went out already, show the whole day instead.
-    let preview =
-        crate::deliver::to_send(cfg, area, &db, &day, false).and_then(|(items, _, update)| {
+    let preview = crate::deliver::to_send_of(cfg, area, &db, &day, false, spec).and_then(
+        |(items, _, update)| {
             if items.is_empty() {
-                crate::deliver::to_send(cfg, area, &db, &day, true).map(|(all, _, _)| (all, false))
+                crate::deliver::to_send_of(cfg, area, &db, &day, true, spec)
+                    .map(|(all, _, _)| (all, false))
             } else {
                 Ok((items, update))
             }
-        });
+        },
+    );
     match preview {
         Ok((items, _)) if items.is_empty() => Response::text(404, "no ready drafts for that day"),
         Ok((items, update)) => Response {
             status: 200,
             content_type: "text/html; charset=utf-8",
-            body: crate::deliver::render(&cfg.global.delivery, area, &day, items, update)
+            body: crate::deliver::render(&cfg.global.delivery, area, &day, items, update, spec)
                 .html
                 .into_bytes(),
         },
@@ -1154,6 +1176,28 @@ fn delivery_view(cfg: &Config, area: &str) -> Response {
         .zip(cfg.area(area).ok())
         .and_then(|(db, a)| crate::deliver::to_send(cfg, a, db, &day, false).ok())
         .map_or(0, |(items, _, _)| items.len());
+    // One row per digest (ADR 028 amendment): what is ready, what went out, what the next send carries.
+    let digests: Vec<serde_json::Value> = db
+        .as_ref()
+        .zip(cfg.area(area).ok())
+        .map(|(db, a)| {
+            crate::deliver::digests_of(d, a)
+                .into_iter()
+                .filter_map(|spec| {
+                    let (items, total, _) =
+                        crate::deliver::to_send_of(cfg, a, db, &day, false, spec).ok()?;
+                    Some(serde_json::json!({
+                        "id": spec.map(|s| s.id.as_str()),
+                        "title": spec.map_or("Digest", |s| s.title.as_str()),
+                        "not_before": spec.and_then(|s| s.not_before.as_deref()),
+                        "total": total,
+                        "pending": items.len(),
+                        "delivered": total - items.len(),
+                    }))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
     Response::json(
         200,
         &serde_json::json!({
@@ -1163,12 +1207,13 @@ fn delivery_view(cfg: &Config, area: &str) -> Response {
             "day": day,
             "sent": sent,
             "pending": pending,
+            "digests": digests,
         }),
     )
 }
 
 /// "Send digest now" (ADR 028): same code as the `deliver` command for today's folder.
-async fn deliver_now(cfg: &Config, area: &str, force: bool) -> Response {
+async fn deliver_now(cfg: &Config, area: &str, force: bool, digest: Option<String>) -> Response {
     let db_path = cfg.root.join(crate::DB_PATH);
     let Some(db) = db_path.exists().then(|| Db::open(&db_path).ok()).flatten() else {
         return Response::text(500, "database not found");
@@ -1180,6 +1225,7 @@ async fn deliver_now(cfg: &Config, area: &str, force: bool) -> Response {
     let opts = crate::deliver::Options {
         dry_run: false,
         force,
+        digest,
     };
     match crate::deliver::deliver(cfg, &db, area, &day, opts).await {
         Ok(out) => Response::json(
@@ -1313,7 +1359,8 @@ mod tests {
         assert!(!binary_view(&root).exists);
         let at = |rel: &str, secs: u64| {
             let f = fs::File::create(root.join(rel)).unwrap();
-            f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
+            f.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(secs))
+                .unwrap();
         };
         at("src/main.rs", 1_000);
         at("src/fetcher/http.rs", 2_000);
@@ -1322,7 +1369,10 @@ mod tests {
         let v = binary_view(&root);
         assert!(v.exists && v.newer.is_none() && v.built.is_some(), "{v:?}");
         at("src/fetcher/http.rs", 4_000);
-        assert_eq!(binary_view(&root).newer.as_deref(), Some("src/fetcher/http.rs"));
+        assert_eq!(
+            binary_view(&root).newer.as_deref(),
+            Some("src/fetcher/http.rs")
+        );
     }
 
     fn req(method: &str, headers: &[(&str, &str)]) -> Request {

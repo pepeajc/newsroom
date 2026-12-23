@@ -32,6 +32,7 @@
   .name { font-weight:600; } .model { display:inline-block; margin:4px 6px 0 0; padding:0 8px; border:1px solid var(--line); border-radius:10px; font-size:12px; color:var(--muted); }
   .counts { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 10px; }
   .chip { padding:1px 10px; border:1px solid var(--line); border-radius:10px; font-size:13px; }
+  .digest-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; width:100%; margin-top:4px; }
   .draft-card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:16px; transition: opacity .3s, transform .3s; }
   .draft-card.verified { border-left:4px solid var(--ok); }
   .draft-card.needs_review { border-left:4px solid var(--warn); }
@@ -312,7 +313,12 @@ function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.
 
 function humanCalendar(cal) {
   const days = { Sun: "Sunday", Mon: "Monday", Tue: "Tuesday", Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday" };
-  const m = /^(?:(Sun|Mon|Tue|Wed|Thu|Fri|Sat) )?\*-\*-\* (\d\d:\d\d):\d\d(?: (.+))?$/.exec(cal || "");
+  // Several calendars ("a, b"): same day pattern and zone = one line with every time.
+  const parts = (cal || "").split(", ").map(c => /^(?:(Sun|Mon|Tue|Wed|Thu|Fri|Sat) )?\*-\*-\* (\d\d:\d\d):\d\d(?: (.+))?$/.exec(c));
+  if (parts.length > 1 && parts.every(p => p && p[1] === parts[0][1] && p[3] === parts[0][3])) {
+    return humanCalendar(cal.split(", ")[0]).replace(" at " + parts[0][2], " at " + parts.map(p => p[2]).join(", "));
+  }
+  const m = parts.length === 1 ? parts[0] : null;
   if (!m) return cal || "—";
   return (m[1] ? "Every " + days[m[1]] : "Every day") + " at " + m[2] + (m[3] ? " (" + m[3] + ")" : "");
 }
@@ -526,35 +532,47 @@ async function renderDelivery(box, day, seq) {
   try {
     const dv = await (await fetch('/api/delivery/' + area)).json();
     if (seq !== editionSeq || dv.day !== day) return; // newest drafts are not from today: nothing to send yet
-    const preview = el('a', '', 'Preview digest');
-    preview.href = '/api/digest/' + encodeURIComponent(area) + '?day=' + encodeURIComponent(day);
-    preview.target = '_blank'; preview.rel = 'noopener';
-    box.append(preview);
     const json = el('a', '', 'Download JSON');
     json.href = '/api/export/' + encodeURIComponent(area) + '?day=' + encodeURIComponent(day);
     json.download = 'newsroom-' + area + '-' + day + '.json';
     box.append(json);
     if (dv.sent) {
-      box.append(el('span', 'chip ok', 'digest sent ' + dv.sent.sent_at.replace('T', ' ').replace('Z', ' UTC') + ' (' + dv.sent.recipients + ' recipients)'));
-      if (dv.pending) box.append(el('span', 'chip warn', dv.pending + ' approved since: goes out as an update'));
+      box.append(el('span', 'chip ok', 'last send ' + dv.sent.sent_at.replace('T', ' ').replace('Z', ' UTC') + ' (' + dv.sent.recipients + ' recipients)'));
     } else if (!dv.enabled) {
       box.append(el('span', 'chip', 'digest delivery disabled in config'));
     } else {
-      box.append(el('span', 'chip warn', 'digest not sent yet (' + dv.recipients + ' recipients)'));
+      box.append(el('span', 'chip warn', 'nothing sent yet today (' + dv.recipients + ' recipients)'));
     }
-    if (dv.enabled) {
-      const b = el('button', '', !dv.sent ? 'Send digest now' : (dv.pending ? 'Send update (' + dv.pending + ')' : 'Send all again'));
-      const again = dv.sent && !dv.pending;
-      b.onclick = async () => {
-        if (!confirm((again ? 'Send the whole digest AGAIN' : (dv.sent ? 'Send the ' + dv.pending + ' new item(s)' : 'Send the digest')) + ' to ' + dv.recipients + ' recipient(s)? Only ready and approved drafts are included.')) return;
-        b.disabled = true;
-        try {
-          const r = await asJson(await fetch('/api/deliver', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Newsroom-Token': TOKEN }, body: JSON.stringify({ area, force: again }) }));
-          showToast((r.ok ? '✓ ' : '✗ ') + r.message, r.ok ? 'success' : 'error', 6000);
-        } catch (e) { showToast('✗ Request failed', 'error', 5000); }
-        renderEdition();
-      };
-      box.append(b);
+    // One row per digest (ADR 028 amendment): crónicas, noticias, previas…
+    for (const dg of (dv.digests || [])) {
+      const row = el('div', 'digest-row');
+      const q = '?day=' + encodeURIComponent(day) + (dg.id ? '&digest=' + encodeURIComponent(dg.id) : '');
+      row.append(el('strong', '', dg.title + (dg.not_before ? ' (from ' + dg.not_before + ')' : '')));
+      if (dg.total) {
+        const preview = el('a', '', 'Preview');
+        preview.href = '/api/digest/' + encodeURIComponent(area) + q;
+        preview.target = '_blank'; preview.rel = 'noopener';
+        row.append(preview);
+      }
+      if (!dg.total) row.append(el('span', 'chip', 'nothing ready'));
+      else if (dg.delivered && dg.pending) row.append(el('span', 'chip warn', dg.delivered + ' sent, ' + dg.pending + ' new: goes out as an update'));
+      else if (dg.delivered) row.append(el('span', 'chip ok', dg.delivered + ' sent'));
+      else row.append(el('span', 'chip warn', dg.pending + ' ready, not sent'));
+      if (dv.enabled && dg.total) {
+        const again = !dg.pending;
+        const b = el('button', '', again ? 'Send again' : (dg.delivered ? 'Send update (' + dg.pending + ')' : 'Send now'));
+        b.onclick = async () => {
+          if (!confirm((again ? 'Send the whole "' + dg.title + '" digest AGAIN' : 'Send ' + dg.pending + ' item(s) of "' + dg.title + '"') + ' to ' + dv.recipients + ' recipient(s)?')) return;
+          b.disabled = true;
+          try {
+            const r = await asJson(await fetch('/api/deliver', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Newsroom-Token': TOKEN }, body: JSON.stringify({ area, force: again, digest: dg.id }) }));
+            showToast((r.ok ? '✓ ' : '✗ ') + r.message, r.ok ? 'success' : 'error', 6000);
+          } catch (e) { showToast('✗ Request failed', 'error', 5000); }
+          renderEdition();
+        };
+        row.append(b);
+      }
+      box.append(row);
     }
   } catch (e) { /* digest info is optional */ }
 }

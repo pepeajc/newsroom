@@ -47,3 +47,22 @@ intro = "Borradores verificados del día. Cada texto usa solo las fuentes enlaza
 footer = "Generado automáticamente con verificación de hechos; revisar antes de reutilizar."
 update_label = "actualización"        # subject suffix of a same-day digest with late items only
 images = false                       # hotlink lead images (rights stay with the source)
+
+# One email per content type (ADR 028 amendment), by export piece type. A scheduled `deliver` skips a digest before
+# its `not_before` (local time); --digest <id> or --force send it anyway. Timers: run 07:00 + 15:00, deliver
+# 09:00 + 11:30 (late approvals) + 17:00. Every piece type an active area exports must be in exactly one digest.
+[[delivery.digests]]
+id = "cronicas"
+title = "Crónicas"
+piece_types = ["cronica"]
+
+[[delivery.digests]]
+id = "noticias"
+title = "Noticias"
+piece_types = ["noticia"]
+
+[[delivery.digests]]
+id = "previas"
+title = "Previas"
+piece_types = ["pronostico"]
+not_before = "16:30"

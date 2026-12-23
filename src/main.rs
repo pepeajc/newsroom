@@ -136,9 +136,12 @@ enum Command {
         /// Render and save the digest only: send nothing, record nothing.
         #[arg(long)]
         dry_run: bool,
-        /// Send even if this day was already delivered.
+        /// Send even if this day was already delivered (and before a digest's `not_before`).
         #[arg(long)]
         force: bool,
+        /// Only this digest of `[[delivery.digests]]` (e.g. previas), whatever its `not_before`.
+        #[arg(long)]
+        digest: Option<String>,
     },
     /// Write the day's publishable drafts as `export.json` (for another app; independent of the email).
     Export {
@@ -245,7 +248,15 @@ fn main() -> Result<()> {
             day,
             dry_run,
             force,
-        } => deliver_digest(&cfg, area.as_deref(), day.as_deref(), dry_run, force),
+            digest,
+        } => deliver_digest(
+            &cfg,
+            area.as_deref(),
+            day.as_deref(),
+            dry_run,
+            force,
+            digest.as_deref(),
+        ),
         Command::Export { area, day } => export_day(&cfg, area.as_deref(), day.as_deref()),
         Command::Serve { port } => tokio::runtime::Runtime::new()?.block_on(serve::run(&cfg, port)),
         Command::Run { area, dry_run } => run_pipeline(&cfg, area.as_deref(), dry_run),
@@ -720,6 +731,7 @@ fn deliver_digest(
     day: Option<&str>,
     dry_run: bool,
     force: bool,
+    digest: Option<&str>,
 ) -> Result<()> {
     let day = day.map_or_else(
         || jiff::ZonedDateTime::now().date().to_string(),
@@ -729,7 +741,11 @@ fn deliver_digest(
     let rt = tokio::runtime::Runtime::new()?;
     let mut failed = false;
     for area in cfg.selected_areas(area)? {
-        let opts = deliver::Options { dry_run, force };
+        let opts = deliver::Options {
+            dry_run,
+            force,
+            digest: digest.map(str::to_string),
+        };
         match rt.block_on(deliver::deliver(cfg, &db, area, &day, opts)) {
             Ok(out) => println!("{}: {}", area.id(), out.message),
             Err(e) => {

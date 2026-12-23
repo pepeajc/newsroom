@@ -123,3 +123,21 @@ guessed, so fields we cannot fill are left out rather than defaulted.
   `game_json` (absent in older rows → `null`), not exported in `game`.
 - **Open with the consumer**: the deterministic embed title wording; `featured_player` = higher ESPN rating;
   captions stay in the source language (or `null`).
+
+## Amendment (2026-12-23): one digest per content type
+
+- **Problem**: one email mixed every piece; previews came the morning before the games had any context, and a
+  type with nothing ready simply did not show, so missing types went unnoticed.
+- **Decision**: `[[delivery.digests]]` in `config/global.toml` (id, title, `piece_types`, optional `not_before`
+  `HH:MM` local) splits the day by export piece type: **Crónicas** (`cronica`), **Noticias** (`noticia`),
+  **Previas** (`pronostico`, `not_before = "16:30"`). Every piece type an active area exports must be in exactly
+  one digest (checked by `config check`). Without digests, or for an area that exports no piece types, the
+  single digest of before is kept.
+- Each digest is its own email: subject and heading carry its title; files `digest-<id>.html/.txt`
+  (`digest-<id>-update.*` for updates); the JSON attachment `newsroom-<area>-<day>-<id>.json` holds only its pieces,
+  while `export.json` keeps the whole day. Idempotence is still per draft (`delivered_items`), so a digest is an
+  update when one of its own pieces already went out today. No migration.
+- A scheduled `deliver` skips a digest of today before its `not_before`; `--digest <id>` (one digest only),
+  `--force` or another day send it anyway. The dashboard shows one row per digest with preview and send buttons.
+- Timers (with the ADR 019 amendment): deliver at 09:00, 11:30 (late approvals) and 17:00 (previews of the 15:00
+  run, plus updates).

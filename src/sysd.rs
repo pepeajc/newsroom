@@ -102,19 +102,30 @@ pub struct Status {
 }
 
 /// Parses `systemctl show` output (`Key=Value` per line).
+/// A key systemd repeats (one `TimersCalendar` line per `OnCalendar`) keeps every value, one per line.
 pub fn parse_show(text: &str) -> HashMap<String, String> {
-    text.lines()
-        .filter_map(|l| l.split_once('='))
-        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
-        .collect()
+    let mut map: HashMap<String, String> = HashMap::new();
+    for (k, v) in text.lines().filter_map(|l| l.split_once('=')) {
+        map.entry(k.trim().to_string())
+            .and_modify(|old| {
+                old.push('\n');
+                old.push_str(v.trim());
+            })
+            .or_insert_with(|| v.trim().to_string());
+    }
+    map
 }
 
-/// `{ OnCalendar=*-*-* 07:30:00 Europe/Madrid ; next_elapse=… }` → `*-*-* 07:30:00 Europe/Madrid`.
+/// `{ OnCalendar=*-*-* 07:30:00 Europe/Madrid ; next_elapse=… }` → `*-*-* 07:30:00 Europe/Madrid`; several
+/// calendars (one per line) are sorted and joined with `, `.
 pub fn calendar_of(timers_calendar: &str) -> String {
-    timers_calendar
-        .split_once("OnCalendar=")
+    let mut all: Vec<String> = timers_calendar
+        .lines()
+        .filter_map(|l| l.split_once("OnCalendar="))
         .map(|(_, rest)| rest.split(" ;").next().unwrap_or(rest).trim().to_string())
-        .unwrap_or_default()
+        .collect();
+    all.sort();
+    all.join(", ")
 }
 
 pub fn timer_from(props: &HashMap<String, String>) -> TimerStatus {
@@ -297,6 +308,14 @@ mod tests {
             "*-*-* 07:30:00 Europe/Madrid"
         );
         assert_eq!(calendar_of(""), "");
+        let two = parse_show(
+            "TimersCalendar={ OnCalendar=*-*-* 11:30:00 Europe/Madrid ; next_elapse=x }\n\
+             TimersCalendar={ OnCalendar=*-*-* 09:00:00 Europe/Madrid ; next_elapse=y }\n",
+        );
+        assert_eq!(
+            calendar_of(&two["TimersCalendar"]),
+            "*-*-* 09:00:00 Europe/Madrid, *-*-* 11:30:00 Europe/Madrid"
+        );
     }
 
     #[test]

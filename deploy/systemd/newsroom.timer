@@ -1,9 +1,12 @@
 [Unit]
-Description=Run the newsroom pipeline every Spanish morning (NBA games end overnight)
+Description=Run the newsroom pipeline twice a day: 07:00 for the night's games and news, 15:00 for tonight's previews
 
 [Timer]
-OnCalendar=*-*-* 06:30:00 Europe/Madrid
-# If the machine was off at 06:30, run once when it is back.
+# 07:00: West Coast games end around 06:30-07:00 Madrid time; the run takes 40-70 min, ready before the 09:00 mail.
+OnCalendar=*-*-* 07:00:00 Europe/Madrid
+# 15:00: tonight's schedule and fresh news; previews go out at 17:00, other new drafts as updates.
+OnCalendar=*-*-* 15:00:00 Europe/Madrid
+# If the machine was off, run once when it is back.
 Persistent=true
 
 [Install]

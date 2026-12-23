@@ -1,17 +1,19 @@
-//! Daily digest (ADR 028): the day's publishable drafts (`verified` or `approved_manual`) as one email.
+//! Daily digest (ADR 028): the day's publishable drafts (`verified` or `approved_manual`) by email: one email
+//! per configured `[[delivery.digests]]` (by export piece type, each with an optional `not_before` time), or one
+//! with everything when none is configured.
 //!
 //! The digest is a second step after `run`/`publish`, on its own timer, so a human can approve or reject
 //! drafts in between. Sending is idempotent per (area, day): `deliveries` remembers it, `--force` overrides.
 //! Transports: `resend` (HTTPS API, key from the environment, never from `config/`) and `file` (digest only
 //! written to disk). The rendered digest is always saved next to the drafts as `digest.html` / `digest.txt`.
 
-use crate::config::{Area, Config, DeliverySettings, Piece};
+use crate::config::{Area, Config, DeliverySettings, DigestSpec, Piece};
 use crate::db::Db;
 use crate::fetcher::extract::{MediaItem, MediaKind};
 use crate::fetcher::schedule::{Game, GameTeam};
-use crate::verifier_b::split_sentences;
 use crate::kb::{Kb, Kind, Tagger};
 use crate::serve::{parse_front_matter, parse_media, parse_sources};
+use crate::verifier_b::split_sentences;
 use crate::writer;
 use anyhow::{Context, Result, bail};
 use std::fmt::Write as _;
@@ -31,6 +33,8 @@ pub struct Item {
     pub image: Option<String>,
     /// Every media link of the draft (`image`, `youtube`, `tweet`), exactly as the source article carried them.
     pub media: Vec<(String, String)>,
+    /// Export piece type (`cronica`, `noticia`, …) from the area's `[export]` rules; `None` without them.
+    pub piece_type: Option<String>,
 }
 
 /// A rendered digest.
@@ -96,6 +100,7 @@ pub fn collect(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<Vec<Item
             .iter()
             .find(|(k, _)| k == "image")
             .map(|(_, u)| u.clone());
+        let piece_type = piece(area, db, row.story_id, &row.writer_id)?.map(|p| p.piece_type);
         items.push(Item {
             story_id: row.story_id,
             writer_id: row.writer_id.clone(),
@@ -108,9 +113,43 @@ pub fn collect(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<Vec<Item
             sources,
             image,
             media,
+            piece_type,
         });
     }
     Ok(items)
+}
+
+/// The export piece of a draft: writer rule, else category rule (if its source kind is there), else default.
+fn piece(area: &Area, db: &Db, story_id: i64, writer_id: &str) -> Result<Option<Piece>> {
+    let names = db.story_sources(story_id)?;
+    let kinds = area.source_kinds(names.iter().map(String::as_str));
+    let label = db.story_label(story_id)?;
+    let rumour = label.as_ref().is_some_and(|(_, r)| r != "none");
+    Ok(area.piece_of(
+        writer_id,
+        label.as_ref().map(|(c, _)| c.as_str()),
+        rumour,
+        &kinds,
+    ))
+}
+
+/// The digests `area` is emailed in: the configured ones, or a single `None` (everything) when there are none or
+/// the area exports no piece types (its items would have no type to split by).
+pub fn digests_of<'a>(settings: &'a DeliverySettings, area: &Area) -> Vec<Option<&'a DigestSpec>> {
+    if settings.digests.is_empty() || area.settings.export.piece_types.is_empty() {
+        vec![None]
+    } else {
+        settings.digests.iter().map(Some).collect()
+    }
+}
+
+/// Whether an item belongs to a digest (`None` = the single digest with everything).
+fn carries(spec: Option<&DigestSpec>, it: &Item) -> bool {
+    spec.is_none_or(|s| {
+        it.piece_type
+            .as_ref()
+            .is_some_and(|t| s.piece_types.contains(t))
+    })
 }
 
 /// Machine-readable export of the day's publishable drafts, for another app to ingest (separate from the email).
@@ -118,7 +157,19 @@ pub fn collect(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<Vec<Item
 /// Feed schema v1 plus the additive v2 fields that are ready (`piece_type`, `subtype`, embed `id`/`kind`, media
 /// `role`); `schema_version` moves to 2 once `teams` and `game` are exported too (ADR 028 amendment).
 pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serde_json::Value> {
+    export_json_of(cfg, area, db, day, None)
+}
+
+/// `export_json` limited to the pieces of one digest (its email attachment); `None` = the whole day.
+pub fn export_json_of(
+    cfg: &Config,
+    area: &Area,
+    db: &Db,
+    day: &str,
+    spec: Option<&DigestSpec>,
+) -> Result<serde_json::Value> {
     let mut items = collect(cfg, area, db, day)?;
+    items.retain(|it| carries(spec, it));
     items.sort_by_key(|it| (it.story_id, it.writer_id.clone())); // stable order for the consumer
     // The KB names teams the way the consumer expects (official name, abbreviation); without it, the feed's names.
     let tagger = Kb::load(&cfg.root, area.id())
@@ -126,16 +177,7 @@ pub fn export_json(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<serd
         .and_then(|kb| Tagger::new(kb).ok());
     let mut typed = Vec::new();
     for it in items {
-        let names = db.story_sources(it.story_id)?;
-        let kinds = area.source_kinds(names.iter().map(String::as_str));
-        let label = db.story_label(it.story_id)?;
-        let rumour = label.as_ref().is_some_and(|(_, r)| r != "none");
-        let piece = area.piece_of(
-            &it.writer_id,
-            label.as_ref().map(|(c, _)| c.as_str()),
-            rumour,
-            &kinds,
-        );
+        let piece = piece(area, db, it.story_id, &it.writer_id)?;
         let game = match &piece {
             Some(p) => piece_game(area, db, it.story_id, p)?,
             None => None,
@@ -501,10 +543,11 @@ fn media_json(
 /// The stored details of a draft's media item (same URL; posts compared without query strings).
 fn find_media<'a>(found: &'a [MediaItem], url: &str) -> Option<&'a MediaItem> {
     let bare = |u: &str| u.split(['?', '#']).next().unwrap_or(u).to_string();
-    found
-        .iter()
-        .find(|m| m.url == url)
-        .or_else(|| found.iter().find(|m| m.kind == MediaKind::Tweet && bare(&m.url) == bare(url)))
+    found.iter().find(|m| m.url == url).or_else(|| {
+        found
+            .iter()
+            .find(|m| m.kind == MediaKind::Tweet && bare(&m.url) == bare(url))
+    })
 }
 
 /// `@handle` of a post URL (`https://x.com/<handle>/status/<id>`).
@@ -618,10 +661,14 @@ pub fn render(
     day: &str,
     items: Vec<Item>,
     update: bool,
+    spec: Option<&DigestSpec>,
 ) -> Digest {
     let count = items.len();
     let groups = group_sections(items, &settings.section_order);
-    let heading = format!("{} — {day}", area.settings.name);
+    let heading = match spec {
+        Some(s) => format!("{} · {} — {day}", area.settings.name, s.title),
+        None => format!("{} — {day}", area.settings.name),
+    };
     let mut subject = format!("{} · {heading}", settings.subject_prefix);
     if update {
         let _ = write!(subject, " ({})", settings.update_label);
@@ -719,12 +766,14 @@ pub fn render(
 }
 
 /// Options of one `deliver` call.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Options {
     /// Render and save the digest, send nothing, record nothing.
     pub dry_run: bool,
-    /// Send even if this (area, day) was already delivered.
+    /// Send even if this (area, day) was already delivered, and before a digest's `not_before`.
     pub force: bool,
+    /// Only this digest id (sent whatever its `not_before`); `None` = every digest that is due.
+    pub digest: Option<String>,
 }
 
 /// What the next digest of (`area`, `day`) carries: every publishable draft, or (unless `force`) only those
@@ -736,10 +785,26 @@ pub fn to_send(
     day: &str,
     force: bool,
 ) -> Result<(Vec<Item>, usize, bool)> {
-    let all = collect(cfg, area, db, day)?;
+    to_send_of(cfg, area, db, day, force, None)
+}
+
+/// `to_send` for one digest: only its piece types; an update if one of its pieces already went out today.
+pub fn to_send_of(
+    cfg: &Config,
+    area: &Area,
+    db: &Db,
+    day: &str,
+    force: bool,
+    spec: Option<&DigestSpec>,
+) -> Result<(Vec<Item>, usize, bool)> {
+    let mut all = collect(cfg, area, db, day)?;
+    all.retain(|it| carries(spec, it));
     let total = all.len();
     let delivered = db.delivered_items(area.id(), day)?;
-    let update = !force && !delivered.is_empty();
+    let update = !force
+        && all
+            .iter()
+            .any(|i| delivered.contains(&(i.story_id, i.writer_id.clone())));
     let items = if force {
         all
     } else {
@@ -750,8 +815,9 @@ pub fn to_send(
     Ok((items, total, update))
 }
 
-/// Builds, saves and (if enabled) sends the digest of `area` for `day`. Idempotent per draft: a second call the
-/// same day sends only drafts approved since (an "update"); `force` sends everything again.
+/// Builds, saves and (if enabled) sends the digests of `area` for `day`, one email each. Idempotent per draft:
+/// a second call the same day sends only drafts approved since (an "update"); `force` sends everything again.
+/// A digest whose `not_before` has not come yet (today, local time) waits, unless named or forced.
 pub async fn deliver(
     cfg: &Config,
     db: &Db,
@@ -760,7 +826,78 @@ pub async fn deliver(
     opts: Options,
 ) -> Result<Outcome> {
     let settings = &cfg.global.delivery;
-    let (items, total, update) = to_send(cfg, area, db, day, opts.force)?;
+    let all = digests_of(settings, area);
+    let specs: Vec<Option<&DigestSpec>> = match &opts.digest {
+        None => all,
+        Some(id) => {
+            let found: Vec<_> = all
+                .into_iter()
+                .filter(|s| s.is_some_and(|s| s.id == *id))
+                .collect();
+            if found.is_empty() {
+                bail!("unknown digest '{id}' (see [[delivery.digests]] in config/global.toml)");
+            }
+            found
+        }
+    };
+    let now = jiff::ZonedDateTime::now();
+    let mut outs = Vec::new();
+    for spec in specs {
+        let label = spec.map_or_else(|| "digest".to_string(), |s| s.id.clone());
+        let wait = waits(spec, &opts, day, &now.date().to_string(), now.time());
+        if let Some(t) = wait {
+            outs.push(Outcome {
+                sent: false,
+                items: 0,
+                recipients: settings.to.len(),
+                message: format!("{label}: waits until {:02}:{:02}", t.hour(), t.minute()),
+            });
+            continue;
+        }
+        let out = deliver_one(cfg, db, area, day, opts.dry_run, opts.force, spec).await?;
+        let message = match spec {
+            Some(_) => format!("{label}: {}", out.message),
+            None => out.message.clone(),
+        };
+        outs.push(Outcome { message, ..out });
+    }
+    Ok(Outcome {
+        sent: outs.iter().any(|o| o.sent),
+        items: outs.iter().map(|o| o.items).sum(),
+        recipients: settings.to.len(),
+        message: outs
+            .iter()
+            .map(|o| o.message.as_str())
+            .collect::<Vec<_>>()
+            .join("; "),
+    })
+}
+
+/// The `not_before` a scheduled send of `day` still waits for: only today's digests, never when one digest is
+/// named (`--digest`) or the send is forced.
+fn waits(
+    spec: Option<&DigestSpec>,
+    opts: &Options,
+    day: &str,
+    today: &str,
+    now: jiff::civil::Time,
+) -> Option<jiff::civil::Time> {
+    spec.and_then(DigestSpec::not_before_time)
+        .filter(|t| opts.digest.is_none() && !opts.force && day == today && now < *t)
+}
+
+/// One digest of the day (see `deliver`).
+async fn deliver_one(
+    cfg: &Config,
+    db: &Db,
+    area: &Area,
+    day: &str,
+    dry_run: bool,
+    force: bool,
+    spec: Option<&DigestSpec>,
+) -> Result<Outcome> {
+    let settings = &cfg.global.delivery;
+    let (items, total, update) = to_send_of(cfg, area, db, day, force, spec)?;
     let recipients = settings.to.len();
     if items.is_empty() {
         let message = if total == 0 {
@@ -781,24 +918,35 @@ pub async fn deliver(
         .iter()
         .map(|i| (i.story_id, i.writer_id.clone()))
         .collect();
-    let digest = render(settings, area, day, items, update);
+    let digest = render(settings, area, day, items, update, spec);
     let dir = digest_dir(cfg, area, day);
     std::fs::create_dir_all(&dir)?;
     // The first digest of the day keeps the plain names; updates are saved apart so nothing is overwritten.
-    let stem = if update { "digest-update" } else { "digest" };
+    let base = spec.map_or_else(|| "digest".to_string(), |s| format!("digest-{}", s.id));
+    let stem = if update {
+        format!("{base}-update")
+    } else {
+        base
+    };
     std::fs::write(dir.join(format!("{stem}.html")), &digest.html)?;
     std::fs::write(dir.join(format!("{stem}.txt")), &digest.text)?;
-    // The machine-readable export of the whole day travels with every email (ADR 028 amendment) and is kept on disk.
-    let export = serde_json::to_string_pretty(&export_json(cfg, area, db, day)?)?;
-    let attachment = (format!("newsroom-{}-{day}.json", area.id()), export);
-    std::fs::write(dir.join("export.json"), &attachment.1)?;
+    // Each email carries the export of its own pieces (ADR 028 amendment); `export.json` keeps the whole day.
+    let whole = serde_json::to_string_pretty(&export_json(cfg, area, db, day)?)?;
+    std::fs::write(dir.join("export.json"), &whole)?;
+    let attachment = match spec {
+        None => (format!("newsroom-{}-{day}.json", area.id()), whole),
+        Some(s) => (
+            format!("newsroom-{}-{day}-{}.json", area.id(), s.id),
+            serde_json::to_string_pretty(&export_json_of(cfg, area, db, day, spec)?)?,
+        ),
+    };
     let skipped = |message: String| Outcome {
         sent: false,
         items: digest.items,
         recipients,
         message,
     };
-    if opts.dry_run {
+    if dry_run {
         return Ok(skipped(format!(
             "dry run: {} of {} item(s) saved in {}",
             digest.items,
@@ -1083,6 +1231,7 @@ fn table(rows: &[&str]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::PieceRule;
 
     #[test]
     fn markdown_is_escaped_and_rendered() {
@@ -1109,6 +1258,7 @@ mod tests {
             sources: vec![],
             image: None,
             media: vec![],
+            piece_type: None,
         };
         let g = group_sections(
             vec![
@@ -1410,13 +1560,21 @@ mod tests {
         assert_eq!(e[0]["anchor"], "LeBron James firmó 30 puntos ante Denver.");
         assert_eq!(e[0]["published_at"], "2024-12-20T06:55:17Z");
         assert_eq!(e[0]["text"], serde_json::Value::Null);
-        assert!(it["body_markdown"].as_str().unwrap().contains(e[0]["anchor"].as_str().unwrap()));
+        assert!(
+            it["body_markdown"]
+                .as_str()
+                .unwrap()
+                .contains(e[0]["anchor"].as_str().unwrap())
+        );
         // The video title shares two names ("Anthony", "Davis") with one sentence: enough to anchor it.
         assert_eq!(e[1]["title"], "Vídeo: Anthony Davis returns vs Nuggets");
         assert_eq!(e[1]["author"], "NBA");
         assert_eq!(e[1]["anchor"], "Anthony Davis volvió a jugar.");
         let m = &it["media"][0];
-        assert_eq!((m["width"].as_u64(), m["height"].as_u64()), (Some(1296), Some(729)));
+        assert_eq!(
+            (m["width"].as_u64(), m["height"].as_u64()),
+            (Some(1296), Some(729))
+        );
         assert_eq!(m["credit"], serde_json::Value::Null);
         assert_eq!(m["anchor"], serde_json::Value::Null); // cover
     }
@@ -1425,7 +1583,11 @@ mod tests {
     fn an_embed_without_details_keeps_a_plain_title_and_no_anchor() {
         let titles: std::collections::BTreeMap<String, Vec<String>> = [(
             "youtube".to_string(),
-            vec!["Vídeo: {title}".to_string(), "Vídeo de {author}".to_string(), "Vídeo".to_string()],
+            vec![
+                "Vídeo: {title}".to_string(),
+                "Vídeo de {author}".to_string(),
+                "Vídeo".to_string(),
+            ],
         )]
         .into();
         let e = embeds_json(
@@ -1436,7 +1598,10 @@ mod tests {
         );
         assert_eq!(e[0]["title"], "Vídeo");
         assert_eq!(e[0]["anchor"], serde_json::Value::Null);
-        assert_eq!(embed_title(&titles["youtube"], Some("NBA"), None).unwrap(), "Vídeo de NBA");
+        assert_eq!(
+            embed_title(&titles["youtube"], Some("NBA"), None).unwrap(),
+            "Vídeo de NBA"
+        );
         // One shared name is not enough to place an embed.
         assert!(anchor("Luka Doncic anotó.", &["Luka scored"]).is_none());
         assert_eq!(tweet_handle("https://x.com/i/status/1"), None);
@@ -1465,10 +1630,19 @@ mod tests {
         .unwrap();
         // Stored before leaders were read: no player.
         assert_eq!(featured_player(&g), None);
-        g.home = team("Los Angeles Lakers", Some(("Anthony Davis", 44.69, "rating")));
-        g.away = team("Cleveland Cavaliers", Some(("Donovan Mitchell", 39.73, "rating")));
+        g.home = team(
+            "Los Angeles Lakers",
+            Some(("Anthony Davis", 44.69, "rating")),
+        );
+        g.away = team(
+            "Cleveland Cavaliers",
+            Some(("Donovan Mitchell", 39.73, "rating")),
+        );
         assert_eq!(featured_player(&g).as_deref(), Some("Anthony Davis"));
-        g.away = team("Cleveland Cavaliers", Some(("Donovan Mitchell", 29.0, "pointsPerGame")));
+        g.away = team(
+            "Cleveland Cavaliers",
+            Some(("Donovan Mitchell", 29.0, "pointsPerGame")),
+        );
         assert_eq!(featured_player(&g), None); // different measures are not compared
         g.status = "final".into();
         assert_eq!(featured_player(&g), None);
@@ -1540,6 +1714,7 @@ mod tests {
         d.to = vec!["a@b.es".into()];
         d.api_url = format!("{}/emails", server.uri());
         d.api_key_env = key.into();
+        d.digests.clear(); // the single digest of the day (no [[delivery.digests]])
         let area = cfg.area("nba").unwrap();
         let day = "2026-12-11";
 
@@ -1550,7 +1725,7 @@ mod tests {
             day,
             Options {
                 dry_run: true,
-                force: false,
+                ..Options::default()
             },
         )
         .await
@@ -1595,8 +1770,8 @@ mod tests {
             area,
             day,
             Options {
-                dry_run: false,
                 force: true,
+                ..Options::default()
             },
         )
         .await
@@ -1607,6 +1782,142 @@ mod tests {
             .await
             .unwrap();
         assert!(!none.sent && none.items == 0);
+    }
+
+    #[tokio::test]
+    async fn each_digest_carries_its_piece_types_and_its_own_export() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut cfg, db) = setup(tmp.path());
+        // Recaps count as chronicles here (the real rule needs a results source and a games label).
+        let nba = cfg.areas.iter_mut().find(|a| a.id() == "nba").unwrap();
+        let rule = nba.settings.export.categories["games"].clone();
+        nba.settings.export.writers.insert(
+            "recap".into(),
+            PieceRule {
+                requires_source: None,
+                ..rule
+            },
+        );
+        let server = MockServer::start().await;
+        for (file, subject) in [
+            ("newsroom-nba-2026-12-11-cronicas.json", "Crónicas"),
+            ("newsroom-nba-2026-12-11-noticias.json", "Noticias"),
+        ] {
+            Mock::given(method("POST"))
+                .and(path("/emails"))
+                .and(body_partial_json(
+                    serde_json::json!({ "attachments": [{ "filename": file }] }),
+                ))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_json(serde_json::json!({ "id": subject })),
+                )
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let key = "NEWSROOM_TEST_RESEND_KEY_DIGESTS";
+        // SAFETY: unique variable name, only this test touches it.
+        unsafe { std::env::set_var(key, "k") };
+        let d = &mut cfg.global.delivery;
+        d.enabled = true;
+        d.from = "N <n@b.es>".into();
+        d.to = vec!["a@b.es".into()];
+        d.api_url = format!("{}/emails", server.uri());
+        d.api_key_env = key.into();
+        assert_eq!(
+            d.digests.len(),
+            3,
+            "config/global.toml defines three digests"
+        );
+        let area = cfg.area("nba").unwrap();
+        let day = "2026-12-11";
+
+        let out = deliver(&cfg, &db, area, day, Options::default())
+            .await
+            .unwrap();
+        assert!(out.sent && out.items == 2, "{}", out.message);
+        assert!(out.message.contains("previas: nothing to send"));
+        let dir = tmp.path().join("output/nba/2026-12-11");
+        let cron = std::fs::read_to_string(dir.join("digest-cronicas.html")).unwrap();
+        let news = std::fs::read_to_string(dir.join("digest-noticias.html")).unwrap();
+        assert!(cron.contains("Resumen listo") && !cron.contains("Fichaje aprobado"));
+        assert!(news.contains("Fichaje aprobado") && !news.contains("Resumen listo"));
+        assert!(cron.contains("Crónicas"));
+        // export.json keeps the whole day; each attachment only its pieces.
+        let whole: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("export.json")).unwrap())
+                .unwrap();
+        assert_eq!(whole["count"], 2);
+        let spec = cfg
+            .global
+            .delivery
+            .digests
+            .iter()
+            .find(|s| s.id == "noticias");
+        let part = export_json_of(&cfg, area, &db, day, spec).unwrap();
+        assert_eq!(part["count"], 1);
+        assert_eq!(part["items"][0]["title"], "Fichaje aprobado");
+
+        // A late chronicle is an update of the chronicles only; --digest picks one digest; unknown ids fail.
+        db.set_verification(4, "recap", "approved_manual").unwrap();
+        let spec = cfg
+            .global
+            .delivery
+            .digests
+            .iter()
+            .find(|s| s.id == "noticias");
+        let (items, _, update) = to_send_of(&cfg, area, &db, day, false, spec).unwrap();
+        assert!(items.is_empty() && update);
+        let only = Options {
+            dry_run: true,
+            digest: Some("cronicas".into()),
+            ..Options::default()
+        };
+        let late = deliver(&cfg, &db, area, day, only).await.unwrap();
+        assert!(
+            late.items == 1 && late.message.starts_with("cronicas: dry run"),
+            "{}",
+            late.message
+        );
+        assert!(dir.join("digest-cronicas-update.html").exists());
+        let bad = Options {
+            digest: Some("nope".into()),
+            ..Options::default()
+        };
+        assert!(deliver(&cfg, &db, area, day, bad).await.is_err());
+    }
+
+    #[test]
+    fn a_digest_waits_for_its_time_only_when_scheduled_today() {
+        let spec = DigestSpec {
+            id: "previas".into(),
+            title: "Previas".into(),
+            piece_types: vec!["pronostico".into()],
+            not_before: Some("16:30".into()),
+        };
+        let t = |s: &str| s.parse::<jiff::civil::Time>().unwrap();
+        let o = Options::default();
+        let today = "2026-12-23";
+        assert_eq!(
+            waits(Some(&spec), &o, today, today, t("09:00")),
+            Some(t("16:30"))
+        );
+        assert_eq!(waits(Some(&spec), &o, today, today, t("17:00")), None);
+        assert_eq!(
+            waits(Some(&spec), &o, "2026-12-22", today, t("09:00")),
+            None
+        );
+        let forced = Options {
+            force: true,
+            ..Options::default()
+        };
+        assert_eq!(waits(Some(&spec), &forced, today, today, t("09:00")), None);
+        let named = Options {
+            digest: Some("previas".into()),
+            ..Options::default()
+        };
+        assert_eq!(waits(Some(&spec), &named, today, today, t("09:00")), None);
+        assert_eq!(waits(None, &o, today, today, t("09:00")), None);
     }
 
     #[tokio::test]

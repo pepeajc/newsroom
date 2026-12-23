@@ -56,6 +56,31 @@ pub struct DeliverySettings {
     pub update_label: String,
     /// Hotlink the article's lead image in the email.
     pub images: bool,
+    /// One email per content type (ADR 028 amendment): each digest carries the export `piece_types` it lists and
+    /// is not sent before its `not_before` local time. Empty = one digest with everything (the original behaviour).
+    pub digests: Vec<DigestSpec>,
+}
+
+/// `[[delivery.digests]]`: one email of the day for some piece types (ADR 028 amendment).
+#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DigestSpec {
+    /// Short id: CLI `deliver --digest <id>`, file names (`digest-<id>.html`), dashboard.
+    pub id: String,
+    /// Shown in the subject and heading, e.g. "Crónicas".
+    pub title: String,
+    /// Export piece types it carries (`[export] piece_types` of the areas).
+    pub piece_types: Vec<String>,
+    /// Local time `HH:MM` before which a scheduled send of today's digest waits (e.g. previews in the afternoon).
+    #[serde(default)]
+    pub not_before: Option<String>,
+}
+
+impl DigestSpec {
+    /// `not_before` as a civil time, if set and valid.
+    pub fn not_before_time(&self) -> Option<jiff::civil::Time> {
+        self.not_before.as_deref().and_then(|t| t.parse().ok())
+    }
 }
 
 impl Default for DeliverySettings {
@@ -73,6 +98,7 @@ impl Default for DeliverySettings {
             footer: String::new(),
             update_label: "update".into(),
             images: false,
+            digests: Vec::new(),
         }
     }
 }
@@ -572,6 +598,57 @@ impl Config {
                     "global: delivery.from and an https delivery.api_url are required for 'resend'"
                         .into(),
                 );
+            }
+        }
+
+        // ADR 028 amendment: digests have unique ids, valid times, and between them carry every piece type an active
+        // area exports exactly once (a piece type no digest lists would never be emailed).
+        let mut ids = HashSet::new();
+        let mut listed: Vec<&str> = Vec::new();
+        for spec in &d.digests {
+            if spec.id.is_empty()
+                || !spec
+                    .id
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+                || !ids.insert(spec.id.as_str())
+            {
+                errors.push(format!(
+                    "global: delivery.digests id '{}' must be unique, lowercase [a-z0-9-]",
+                    spec.id
+                ));
+            }
+            if spec.piece_types.is_empty() {
+                errors.push(format!(
+                    "global: delivery.digests '{}' lists no piece_types",
+                    spec.id
+                ));
+            }
+            if spec.not_before.is_some() && spec.not_before_time().is_none() {
+                errors.push(format!(
+                    "global: delivery.digests '{}': not_before must be HH:MM",
+                    spec.id
+                ));
+            }
+            for t in &spec.piece_types {
+                if listed.contains(&t.as_str()) {
+                    errors.push(format!(
+                        "global: delivery.digests: piece type '{t}' is listed by two digests"
+                    ));
+                }
+                listed.push(t);
+            }
+        }
+        if !d.digests.is_empty() {
+            for area in self.areas.iter().filter(|a| a.settings.active) {
+                for t in &area.settings.export.piece_types {
+                    if !listed.contains(&t.as_str()) {
+                        errors.push(format!(
+                            "global: delivery.digests: no digest carries piece type '{t}' of area '{}'",
+                            area.settings.id
+                        ));
+                    }
+                }
             }
         }
 
@@ -1440,6 +1517,36 @@ mod tests {
         assert!(load_err(tmp.path()).contains("category_threshold: 'ghost'"));
         edit(&area, "ghost = 5", "previews = 11");
         assert!(load_err(tmp.path()).contains("must be 1..=10"));
+    }
+
+    #[test]
+    fn digests_cover_every_piece_type_once_with_valid_times() {
+        let tmp = temp_repo();
+        let global = tmp.path().join("config/global.toml");
+        edit(
+            &global,
+            "piece_types = [\"pronostico\"]",
+            "piece_types = [\"noticia\"]",
+        );
+        let err = load_err(tmp.path());
+        assert!(
+            err.contains("piece type 'noticia' is listed by two digests"),
+            "{err}"
+        );
+        assert!(
+            err.contains("no digest carries piece type 'pronostico'"),
+            "{err}"
+        );
+        edit(
+            &global,
+            "piece_types = [\"noticia\"]\nnot_before",
+            "piece_types = [\"pronostico\"]\nnot_before",
+        );
+        edit(&global, "not_before = \"16:30\"", "not_before = \"tarde\"");
+        assert!(load_err(tmp.path()).contains("not_before must be HH:MM"));
+        edit(&global, "not_before = \"tarde\"", "not_before = \"16:30\"");
+        edit(&global, "id = \"previas\"", "id = \"noticias\"");
+        assert!(load_err(tmp.path()).contains("id 'noticias' must be unique"));
     }
 
     #[test]
