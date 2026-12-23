@@ -350,14 +350,28 @@ impl Db {
         }
         let best = best.or(best_entities);
 
-        let (story_id, joined) = match best {
-            Some((_, id)) => (id, true),
-            None => {
-                tx.execute(
-                    "INSERT INTO stories (area, ref_title) VALUES (?1, ?2)",
-                    params![area, item.title],
-                )?;
-                (tx.last_insert_rowid(), false)
+        // Box scores always create their own story (ADR 031): they are the definitive
+        // result of a game, not a preview. Grouping them with a preview story would
+        // leave the story evaluated as `previews` and the box score ignored.
+        let is_box_score = item.source.contains("Box Score") || item.title.starts_with("Final:");
+
+        let (story_id, joined) = if is_box_score {
+            // Box scores never join existing stories; they are their own event.
+            tx.execute(
+                "INSERT INTO stories (area, ref_title) VALUES (?1, ?2)",
+                params![area, item.title],
+            )?;
+            (tx.last_insert_rowid(), false)
+        } else {
+            match best {
+                Some((_, id)) => (id, true),
+                None => {
+                    tx.execute(
+                        "INSERT INTO stories (area, ref_title) VALUES (?1, ?2)",
+                        params![area, item.title],
+                    )?;
+                    (tx.last_insert_rowid(), false)
+                }
             }
         };
         tx.execute(
@@ -717,6 +731,22 @@ impl Db {
     }
 
     /// `(source, game JSON)` of the story's articles that carry game data, oldest first.
+    /// What the story's source pages said about their media (`articles.media`), every article in id order.
+    /// Rows that do not parse are skipped: the export then has fewer details, never wrong ones.
+    pub fn story_media(&self, story_id: i64) -> Result<Vec<crate::fetcher::extract::MediaItem>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT media FROM articles WHERE story_id = ?1 AND media IS NOT NULL ORDER BY id",
+        )?;
+        let rows = stmt.query_map([story_id], |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for json in rows {
+            if let Ok(items) = serde_json::from_str::<Vec<crate::fetcher::extract::MediaItem>>(&json?) {
+                out.extend(items);
+            }
+        }
+        Ok(out)
+    }
+
     pub fn story_games(&self, story_id: i64) -> Result<Vec<(String, String)>> {
         let mut stmt = self.conn.prepare(
             "SELECT source, game_json FROM articles
@@ -948,6 +978,16 @@ impl Db {
         self.conn.execute(
             "UPDATE articles SET game_json = ?2 WHERE story_id = ?1",
             params![story_id, game_json],
+        )?;
+        Ok(())
+    }
+
+    /// Test helper: the stored media JSON of every article of a story.
+    #[cfg(test)]
+    pub fn test_media(&self, story_id: i64, media_json: &str) -> Result<()> {
+        self.conn.execute(
+            "UPDATE articles SET media = ?2 WHERE story_id = ?1",
+            params![story_id, media_json],
         )?;
         Ok(())
     }
@@ -1241,6 +1281,7 @@ mod tests {
             name: n.into(),
             abbr: None,
             score: Some(s),
+            leader: None,
         };
         let mut g = Game {
             espn_game_id: "1".into(),
@@ -1435,6 +1476,53 @@ mod tests {
             "2026-12-08T11:00:00Z",
         );
         assert!(matches!(next, Stored::NewStory { .. }), "{next:?}");
+    }
+
+    #[test]
+    fn box_scores_do_not_join_preview_stories() {
+        // ADR 031: box scores create their own story, never join previews.
+        let mut db = Db::open_in_memory().unwrap();
+        // First: a preview is stored and evaluated.
+        let Stored::NewStory { story_id, .. } = db
+            .store_item(
+                "nba",
+                &item(
+                    "https://a.com/1",
+                    "Preview: Lakers at Clippers",
+                    "2026-12-06T20:00:00Z",
+                ),
+                None,
+            )
+            .unwrap()
+        else {
+            panic!()
+        };
+        // Mark it evaluated as previews.
+        let a = db.new_articles("nba").unwrap().remove(0);
+        let ev = Evaluation {
+            model: "m".into(),
+            score: 6,
+            category: "previews".into(),
+            writers: vec!["preview".into()],
+            rumour: "none".into(),
+            reason: "r".into(),
+            prompt_version: "v".into(),
+        };
+        db.save_evaluation(a.id, &ev, state::EVALUATED, None)
+            .unwrap();
+        // Then: a box score with the same teams arrives.
+        let mut box_score_item = item(
+            "https://b.com/2",
+            "Final: Lakers 110, Clippers 105",
+            "2026-12-06T23:00:00Z",
+        );
+        box_score_item.source = "ESPN Box Scores".into();
+        let box_score = db.store_item("nba", &box_score_item, None).unwrap();
+        // Box score creates a new story, does not join the preview.
+        assert!(
+            matches!(box_score, Stored::NewStory { story_id: s, .. } if s != story_id),
+            "{box_score:?}"
+        );
     }
 
     #[test]

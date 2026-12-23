@@ -45,6 +45,7 @@ template for the next one.
 | [029-selection-duplicate-guard.md](decisions/029-selection-duplicate-guard.md) | Daily selection skips a second report of the same single-subject event (same category, shared person) |
 | [030-game-previews.md](decisions/030-game-previews.md) | Previews: category `previews` + writer `preview` from RSS + ESPN scoreboard calendar; NBA.com unusable (403) |
 | [031-game-chronicles.md](decisions/031-game-chronicles.md) | Game chronicles: ESPN box score per finished game (`kind = "results"`), quota `games = 8`, editor rule |
+| [032-box-scores-new-story.md](decisions/032-box-scores-new-story.md) | Box scores always create a new story; never join preview stories (same teams, different events) |
 | [000](decisions/000-template.md) | Template for the next ADR |
 
 ## Notes
