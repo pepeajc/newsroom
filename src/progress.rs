@@ -14,7 +14,7 @@ const PROGRESS_FILE: &str = "pipeline-progress.json";
 
 /// Stage names in order.
 const STAGES: &[&str] = &[
-    "fetch", "evaluate", "facts", "write", "verify", "publish", "rosters",
+    "fetch", "evaluate", "facts", "write", "verify", "videos", "publish", "rosters",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -144,7 +144,7 @@ mod tests {
             stage_status: StageStatus::Running,
             elapsed_seconds: 45.5,
             completed_stages: vec!["fetch".to_string()],
-            total_stages: 7,
+            total_stages: 8,
         };
         let json = serde_json::to_string(&progress).unwrap();
         let decoded: PipelineProgress = serde_json::from_str(&json).unwrap();

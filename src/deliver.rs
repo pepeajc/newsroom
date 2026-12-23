@@ -83,15 +83,33 @@ pub fn collect(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<Vec<Item
             .into_iter()
             .map(|s| (s.name, s.url))
             .collect();
+        // The draft's own media (its main article) first, then what the story's other articles carried and the
+        // videos matched to it (ADR 033): all of it from sources about the same event, never made up.
         let media: Vec<(String, String)> = fm
             .get("media")
             .map(|s| parse_media(s))
             .unwrap_or_default()
             .into_iter()
             .map(|m| (m.kind, m.url))
+            .chain(
+                db.story_media(row.story_id)?
+                    .into_iter()
+                    .map(|m| match m.kind {
+                        MediaKind::Tweet => (
+                            "tweet".to_string(),
+                            crate::fetcher::extract::normalize_tweet_url(&m.url),
+                        ),
+                        k => (k.to_string(), m.url),
+                    }),
+            )
             .fold(Vec::new(), |mut seen: Vec<(String, String)>, m| {
-                // The same link twice in a source article (a quoted tweet, a repeated embed) goes out once.
-                if !seen.iter().any(|(_, u)| *u == m.1) {
+                // The same link twice (a quoted tweet, a repeated embed, a video as embed and watch URL) goes
+                // out once.
+                let video = |u: &str| crate::fetcher::extract::youtube_video_id(u);
+                let dup = seen.iter().any(|(_, u)| {
+                    *u == m.1 || (m.0 == "youtube" && video(u).is_some() && video(u) == video(&m.1))
+                });
+                if !dup {
                     seen.push(m);
                 }
                 seen
@@ -120,7 +138,7 @@ pub fn collect(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<Vec<Item
 }
 
 /// The export piece of a draft: writer rule, else category rule (if its source kind is there), else default.
-fn piece(area: &Area, db: &Db, story_id: i64, writer_id: &str) -> Result<Option<Piece>> {
+pub fn piece(area: &Area, db: &Db, story_id: i64, writer_id: &str) -> Result<Option<Piece>> {
     let names = db.story_sources(story_id)?;
     let kinds = area.source_kinds(names.iter().map(String::as_str));
     let label = db.story_label(story_id)?;
@@ -194,9 +212,28 @@ pub fn export_json_of(
                 .as_ref()
                 .is_some_and(|p| optional.contains(&p.piece_type))
     });
+    let skipped_json = |it: &Item, reason: &str| serde_json::json!({ "story_id": it.story_id, "writer": it.writer_id, "title": it.title, "reason": reason });
     let skipped: Vec<serde_json::Value> = no_image
         .iter()
-        .map(|(it, _, _, _)| serde_json::json!({ "story_id": it.story_id, "writer": it.writer_id, "title": it.title, "reason": "no image" }))
+        .map(|(it, _, _, _)| skipped_json(it, "no image"))
+        .collect();
+    // Pieces of the types in `embeds_min` also need that many posts on X or YouTube videos (ADR 028 amendment).
+    let (items, few_embeds): (Vec<_>, Vec<_>) = items.into_iter().partition(|(it, piece, _, _)| {
+        let min = piece
+            .as_ref()
+            .and_then(|p| area.settings.export.embeds_min.get(&p.piece_type))
+            .copied()
+            .unwrap_or(0);
+        embed_count(&it.media) >= min
+    });
+    let skipped_all: Vec<serde_json::Value> = skipped
+        .iter()
+        .cloned()
+        .chain(
+            few_embeds
+                .iter()
+                .map(|(it, _, _, _)| skipped_json(it, "no post on X or YouTube video")),
+        )
         .collect();
     let items: Vec<serde_json::Value> = items
         .into_iter()
@@ -279,11 +316,16 @@ pub fn export_json_of(
         "has_tweet": count("tweet") > 0,
         "has_youtube": count("youtube") > 0,
         "has_tweet_and_youtube": count("tweet") > 0 && count("youtube") > 0,
+        "items_with_tweet_and_youtube": items
+            .iter()
+            .filter(|i| i["has"]["tweet"].as_bool() == Some(true) && i["has"]["youtube"].as_bool() == Some(true))
+            .count(),
     });
     Ok(serde_json::json!({
         "schema_version": if area.settings.export.piece_types.is_empty() { 1 } else { 2 },
         "coverage": coverage,
         "skipped_no_image": skipped,
+        "skipped": skipped_all,
         "area": area.id(),
         "day": day,
         "language": area.settings.output_language,
@@ -291,6 +333,16 @@ pub fn export_json_of(
         "count": items.len(),
         "items": items,
     }))
+}
+
+/// Distinct posts on X and YouTube videos among a piece's media.
+fn embed_count(media: &[(String, String)]) -> usize {
+    media
+        .iter()
+        .filter(|(k, _)| k == "tweet" || k == "youtube")
+        .map(|(_, u)| u)
+        .collect::<std::collections::HashSet<_>>()
+        .len()
 }
 
 /// The game a piece is about: the latest one stored with an article of the source kind its rule required
@@ -1281,6 +1333,10 @@ mod tests {
     fn setup(tmp: &std::path::Path) -> (Config, Db) {
         let mut cfg = Config::load(std::path::Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
         cfg.root = tmp.to_path_buf();
+        // The embed minimum has its own test; the rest look at other rules.
+        for a in &mut cfg.areas {
+            a.settings.export.embeds_min.clear();
+        }
         let db = Db::open_in_memory().unwrap();
         let day = tmp.join("output/nba/2026-12-11");
         std::fs::create_dir_all(&day).unwrap();
@@ -1672,6 +1728,55 @@ mod tests {
         assert_eq!(v["items"][0]["piece_type"], "pronostico");
         assert_eq!(v["items"][0]["image"], serde_json::Value::Null);
         assert_eq!(v["skipped_no_image"][0]["story_id"], 3);
+    }
+
+    #[test]
+    fn export_needs_an_embed_where_the_type_asks_for_one_and_takes_the_story_videos() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (mut cfg, db) = setup(tmp.path());
+        let area = cfg.areas.iter_mut().find(|a| a.id() == "nba").unwrap();
+        area.settings.export.embeds_min.insert("noticia".into(), 1);
+        area.settings.export.embeds_min.insert("cronica".into(), 1);
+        // Story 3 (market news) has no embed of its own: skipped until a matched video joins the story.
+        db.test_label(3, "ESPN", "trade", "none").unwrap();
+        let v = export_json(&cfg, cfg.area("nba").unwrap(), &db, "2026-12-11").unwrap();
+        let skipped = v["skipped"].as_array().unwrap();
+        assert!(
+            skipped
+                .iter()
+                .any(|s| s["story_id"] == 3 && s["reason"] == "no post on X or YouTube video"),
+            "{skipped:?}"
+        );
+        // Story 1 carries a tweet and a video in its draft: kept.
+        assert!(
+            v["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|i| i["story_id"] == 1)
+        );
+        db.upsert_videos(
+            "nba",
+            &[crate::db::Video {
+                id: "vid12345678".into(),
+                channel_id: "UCWJ2lWNubArHWmf3FIHbfcQ".into(),
+                channel_title: Some("NBA".into()),
+                title: "Trade talk".into(),
+                published_at: "2026-12-11T10:00:00Z".into(),
+                embeddable: Some(true),
+            }],
+        )
+        .unwrap();
+        db.link_story_video(3, "vid12345678", 3).unwrap();
+        let v = export_json(&cfg, cfg.area("nba").unwrap(), &db, "2026-12-11").unwrap();
+        let it = v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["story_id"] == 3)
+            .expect("story 3 now has a video");
+        assert_eq!(it["has"]["youtube"], true);
+        assert_eq!(v["coverage"]["items_with_tweet_and_youtube"], 1);
     }
 
     #[test]

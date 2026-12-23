@@ -231,6 +231,38 @@ pub struct AreaSettings {
     /// Piece typing for the JSON export (optional).
     #[serde(default)]
     pub export: ExportSettings,
+    /// Videos from official YouTube channels matched to stories (optional, ADR 033).
+    #[serde(default)]
+    pub youtube: Option<YouTubeSettings>,
+}
+
+/// `[youtube]`: official channels whose uploads are matched to stories by KB entities (ADR 033). Read with the
+/// YouTube Data API (`YOUTUBE_API_KEY` in `env.local`); without the key the stage is skipped.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct YouTubeSettings {
+    /// Channel ids (`UC` + 22 characters); their uploads playlist is read every run (1 quota unit each).
+    pub channels: Vec<String>,
+    /// Videos published from `window_days` before a story's draft day to the day after it can match it.
+    #[serde(default = "default_video_window")]
+    pub window_days: u32,
+    /// Videos attached to one story at most.
+    #[serde(default = "default_videos_per_story")]
+    pub max_per_story: usize,
+    /// Data API searches per run (100 quota units each) for stories of `search_piece_types` that still have
+    /// no tweet or video after the uploads were matched; 0 = never search.
+    #[serde(default)]
+    pub search_budget: usize,
+    #[serde(default)]
+    pub search_piece_types: Vec<String>,
+}
+
+fn default_video_window() -> u32 {
+    2
+}
+
+fn default_videos_per_story() -> usize {
+    1
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -434,6 +466,10 @@ pub struct ExportSettings {
     /// Piece types the consumer accepts without a cover image (others are skipped and listed without one).
     #[serde(default)]
     pub image_optional: Vec<String>,
+    /// piece_type -> embeds (posts on X plus YouTube videos) a piece needs to be exported; others are skipped and
+    /// listed with the reason.
+    #[serde(default)]
+    pub embeds_min: BTreeMap<String, usize>,
     /// piece_type -> slug template for pieces about one game, e.g. "x-{home}-vs-{away}-{day}-{month}-{year}":
     /// `{home}`/`{away}` = last word of the team's name, the date is the game day. Without a game: title slug.
     #[serde(default)]
@@ -1038,6 +1074,46 @@ impl Area {
                 ));
             }
         }
+        for (t, n) in &ex.embeds_min {
+            if !ex.piece_types.contains(t) {
+                err(format!(
+                    "export.embeds_min: '{t}' is not in export.piece_types"
+                ));
+            }
+            if *n == 0 {
+                err(format!("export.embeds_min.{t}: 0 means no rule, remove it"));
+            }
+        }
+        if let Some(yt) = &s.youtube {
+            if yt.channels.is_empty() {
+                err("youtube.channels: empty".into());
+            }
+            let mut seen = std::collections::HashSet::new();
+            for c in &yt.channels {
+                let ok = c.len() == 24
+                    && c.starts_with("UC")
+                    && c.chars()
+                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_');
+                if !ok {
+                    err(format!(
+                        "youtube.channels: '{c}' is not a channel id (UC + 22 characters)"
+                    ));
+                }
+                if !seen.insert(c) {
+                    err(format!("youtube.channels: '{c}' listed twice"));
+                }
+            }
+            if yt.max_per_story == 0 {
+                err("youtube.max_per_story: must be at least 1".into());
+            }
+            for t in &yt.search_piece_types {
+                if !ex.piece_types.contains(t) {
+                    err(format!(
+                        "youtube.search_piece_types: '{t}' is not in export.piece_types"
+                    ));
+                }
+            }
+        }
         for (t, tpl) in &ex.slugs {
             if !ex.piece_types.contains(t) {
                 err(format!("export.slugs: '{t}' is not in export.piece_types"));
@@ -1307,6 +1383,11 @@ mod tests {
             },
         );
         area.settings.export.image_optional.push("video".into());
+        area.settings.export.embeds_min.insert("video".into(), 1);
+        if let Some(yt) = area.settings.youtube.as_mut() {
+            yt.channels.push("not-a-channel".into());
+            yt.search_piece_types.push("video".into());
+        }
         area.sources.retain(|s| s.kind != SourceKind::Schedule);
         let errors = area.validate(&root.join("config/skills")).join("\n");
         assert!(
@@ -1318,6 +1399,12 @@ mod tests {
             "{errors}"
         );
         assert!(errors.contains("image_optional: 'video'"), "{errors}");
+        assert!(errors.contains("embeds_min: 'video'"), "{errors}");
+        assert!(
+            errors.contains("'not-a-channel' is not a channel id"),
+            "{errors}"
+        );
+        assert!(errors.contains("search_piece_types: 'video'"), "{errors}");
         assert!(
             errors.contains("writer 'preview': requires_source Schedule"),
             "{errors}"

@@ -99,6 +99,7 @@ piece_types = ["cronica", "pronostico", "noticia"]
 # rules without it keep their subtype (an attributed injury report is still "lesiones").
 default = { piece_type = "noticia", subtype = "general", rumour_subtype = "rumores" }
 image_optional = ["pronostico", "cronica"]      # consumer can make the cover later; every other piece needs an image
+embeds_min = { noticia = 1 }                    # a news piece needs a post on X or a YouTube video (both preferred)
 # Pronóstico URLs the consumer site uses, dated with the game day: nba-pronostico-bucks-vs-magic-9-marzo-2026
 slugs = { pronostico = "nba-pronostico-{home}-vs-{away}-{day}-{month}-{year}" }
 # Embed titles (Contentful requires one), first template whose data exists: {author} = "@handle" of a post or
@@ -114,3 +115,44 @@ injuries = { piece_type = "noticia", subtype = "lesiones" }
 
 [export.writers]
 explainer = { piece_type = "noticia", subtype = "explicativo" }
+
+# Official channels (NBA + the 30 teams) whose uploads are matched to stories by KB entities (ADR 033): a shared
+# person, or both teams of a game. Ids resolved from the channels' handles with the Data API, 2026-12-23.
+[youtube]
+window_days = 2
+max_per_story = 1
+search_budget = 15                  # 100 quota units each; uploads cost 1 per channel; free quota = 10,000/day
+search_piece_types = ["noticia"]
+channels = [
+  "UCWJ2lWNubArHWmf3FIHbfcQ",  # NBA
+  "UCpfcwELvR1wtcRJ0UxNXHYw",  # Atlanta Hawks
+  "UCMfT9dr6xC_RIWoA9hI0meQ",  # Boston Celtics
+  "UCTenKHt0h3VjdMvRWP6Lbvw",  # Brooklyn Nets
+  "UCPhFI5lIFnSggz7HgY9UuuQ",  # Charlotte Hornets
+  "UCvZi1jVVZ2yq0k5kkjzmuGw",  # Chicago Bulls
+  "UCOdS-I1sYkKWhtTjMUWP_TA",  # Cleveland Cavaliers
+  "UCZywaCS_y9YOSSAC9z3dIeg",  # Dallas Mavericks
+  "UCl8hzdP5wVlhuzNG3WCJa1w",  # Denver Nuggets
+  "UCtcSBo9EzOtXHxiPhU6RN8A",  # Detroit Pistons
+  "UCeYc_OjHs3QNxIjti2whKzg",  # Golden State Warriors
+  "UCVD7l69MVGFq_wzQvbk9HbQ",  # Houston Rockets
+  "UCUQDCnAwU-35cOo8WCzg6zA",  # Indiana Pacers
+  "UCoK6pw3iIVF9WAWnQd3hj-g",  # LA Clippers
+  "UC8CSt-oVqy8pUAoKSApTxQw",  # Los Angeles Lakers
+  "UCCK5EpWKYrAmILfaZThCV-Q",  # Memphis Grizzlies
+  "UC8bZbiKoPNRi3taABIaFeBw",  # Miami Heat
+  "UCRZDEVva3Z8h_Q0VetTgDUA",  # Milwaukee Bucks
+  "UCXWDN5NKVFgnPt25CMh98Cg",  # Minnesota Timberwolves
+  "UCHvG7tf62PwI04ZRfoptRSw",  # New Orleans Pelicans
+  "UC0hb8f0OXHEzDrJDUq-YVVw",  # New York Knicks
+  "UCpXdQhy6kb5CTD8hKlmOL3w",  # Oklahoma City Thunder
+  "UCxHFH-yfbhUrsWY4prPx3oQ",  # Orlando Magic
+  "UC5qJUyng_ezl0TVjVJFqtfQ",  # Philadelphia 76ers
+  "UCLxlWVVHz2a8SdCfxzVXzQw",  # Phoenix Suns
+  "UCXk66yyzXo7-2M1BMqLhltQ",  # Portland Trail Blazers
+  "UCSgFigczGdNMilV1K23JgUQ",  # Sacramento Kings
+  "UCEZHE-0CoHqeL1LGFa2EmQw",  # San Antonio Spurs
+  "UCYBFE432C2AmNRDGEXE4uVg",  # Toronto Raptors
+  "UCv9iSdeI9IzWfV8yTDsMYWA",  # Utah Jazz
+  "UChvzoBPvORuNGtHTMzjUsIQ",  # Washington Wizards
+]

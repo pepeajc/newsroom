@@ -46,6 +46,7 @@ template for the next one.
 | [030-game-previews.md](decisions/030-game-previews.md) | Previews: category `previews` + writer `preview` from RSS + ESPN scoreboard calendar; NBA.com unusable (403) |
 | [031-game-chronicles.md](decisions/031-game-chronicles.md) | Game chronicles: ESPN box score per finished game (`kind = "results"`), quota `games = 8`, editor rule |
 | [032-box-scores-new-story.md](decisions/032-box-scores-new-story.md) | Box scores always create a new story; never join preview stories (same teams, different events) |
+| [033-youtube-videos.md](decisions/033-youtube-videos.md) | YouTube videos: official channels via Data API (RSS disallowed by robots.txt), matched to stories by KB entities, budgeted search for noticias |
 | [000](decisions/000-template.md) | Template for the next ADR |
 
 ## Notes

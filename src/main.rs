@@ -24,6 +24,7 @@ mod sysd;
 mod verifier;
 mod verifier_b;
 mod writer;
+mod youtube;
 
 use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
@@ -143,6 +144,11 @@ enum Command {
         #[arg(long)]
         digest: Option<String>,
     },
+    /// Match uploads of the area's official YouTube channels to recent stories (ADR 033; needs YOUTUBE_API_KEY).
+    Videos {
+        #[arg(long)]
+        area: Option<String>,
+    },
     /// Write the day's publishable drafts as `export.json` (for another app; independent of the email).
     Export {
         #[arg(long)]
@@ -257,6 +263,7 @@ fn main() -> Result<()> {
             force,
             digest.as_deref(),
         ),
+        Command::Videos { area } => match_videos(&cfg, area.as_deref()),
         Command::Export { area, day } => export_day(&cfg, area.as_deref(), day.as_deref()),
         Command::Serve { port } => tokio::runtime::Runtime::new()?.block_on(serve::run(&cfg, port)),
         Command::Run { area, dry_run } => run_pipeline(&cfg, area.as_deref(), dry_run),
@@ -809,7 +816,12 @@ fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
         let mut stages = Vec::new();
         if dry_run {
             println!(
-                "\n- {id}: would run fetch, evaluate, facts, write, verify, publish{}",
+                "\n- {id}: would run fetch, evaluate, facts, write, verify, {}publish{}",
+                if area.settings.youtube.is_some() {
+                    "videos, "
+                } else {
+                    ""
+                },
                 if roster_due { ", rosters" } else { "" }
             );
         } else {
@@ -855,6 +867,29 @@ fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
                     stages.push(StageResult::skipped(name, "Ollama not reachable"));
                     progress::update_stage(id, name, progress::StageStatus::Skipped);
                 }
+            }
+
+            // Videos stage (ADR 033): official channel uploads matched to the stories, before publish/export.
+            if area.settings.youtube.is_some() {
+                progress::update_stage(id, "videos", progress::StageStatus::Running);
+                let result = videos_of(cfg, area, &db, today);
+                stages.push(match result {
+                    Ok(None) => {
+                        StageResult::skipped("videos", &format!("{} not set", youtube::KEY_VAR))
+                    }
+                    other => StageResult::from("videos", other.map(|_| ())),
+                });
+                progress::update_stage(
+                    id,
+                    "videos",
+                    match stages.last().unwrap() {
+                        s if s.failed() => progress::StageStatus::Failed,
+                        s if matches!(s.outcome, pipeline::Outcome::Skipped(_)) => {
+                            progress::StageStatus::Skipped
+                        }
+                        _ => progress::StageStatus::Completed,
+                    },
+                );
             }
 
             // Publish stage
@@ -909,6 +944,46 @@ fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
 
     if failed {
         bail!("one or more stages failed (see summary above; a re-run resumes the pending work)");
+    }
+    Ok(())
+}
+
+/// The videos stage for one area, printed; `Ok(None)` = skipped (no `[youtube]` or no key).
+fn videos_of(
+    cfg: &Config,
+    area: &config::Area,
+    db: &db::Db,
+    today: jiff::civil::Date,
+) -> Result<Option<youtube::Report>> {
+    let report = youtube::run(cfg, area, db, today)?;
+    match &report {
+        Some(r) => println!(
+            "Videos: {} uploads from {}/{} channels, {} stories checked, {} videos linked, {} searches.",
+            r.uploads,
+            r.channels - r.channels_failed,
+            r.channels,
+            r.stories,
+            r.linked,
+            r.searches
+        ),
+        None => println!(
+            "Videos: skipped ({}).",
+            if area.settings.youtube.is_none() {
+                "no [youtube] in the area"
+            } else {
+                "YOUTUBE_API_KEY not set"
+            }
+        ),
+    }
+    Ok(report)
+}
+
+fn match_videos(cfg: &Config, area: Option<&str>) -> Result<()> {
+    let db = db::Db::open(&cfg.root.join(DB_PATH))?;
+    let today = jiff::ZonedDateTime::now().date();
+    for area in cfg.selected_areas(area)? {
+        println!("# Area {}", area.id());
+        videos_of(cfg, area, &db, today)?;
     }
     Ok(())
 }

@@ -141,3 +141,17 @@ guessed, so fields we cannot fill are left out rather than defaulted.
   `--force` or another day send it anyway. The dashboard shows one row per digest with preview and send buttons.
 - Timers (with the ADR 019 amendment): deliver at 09:00, 11:30 (late approvals) and 17:00 (previews of the 15:00
   run, plus updates).
+
+## Amendment (2026-12-23): story-wide media and a minimum of embeds per type
+
+- **Media of the whole story**: a piece's media used to come only from its draft front matter (the main article).
+  Now the draft's media come first, then those of the story's other articles and the videos matched to it
+  (ADR 033), deduplicated by URL, by canonical post URL and by YouTube video id. All of it comes from sources about
+  the same event or from the official channels, so nothing is made up.
+- **`[export] embeds_min`** per piece type (NBA: `noticia = 1`): a piece needs that many distinct posts on X or
+  YouTube videos to be exported or emailed; it is left out with the reason "no post on X or YouTube video". Keys
+  must be piece types and values above 0 (`config check`).
+- `export.json` adds `skipped` (every left-out piece with its reason) next to `skipped_no_image` (kept for the
+  consumer), and `coverage.items_with_tweet_and_youtube`.
+- First day (2026-12-23): crónicas with a video went from 0/4 to 4/4. Noticias: 1 of 4 kept; the other 3 had no post
+  and name no person the KB knows (a GM, the expansion franchise), so no video matched or was searched.

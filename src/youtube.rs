@@ -1,0 +1,546 @@
+//! Videos from the area's official YouTube channels for its stories (ADR 033).
+//!
+//! Every run reads the latest uploads of each `[youtube] channels` entry (Data API `playlistItems`, 1 quota unit
+//! per channel) into `videos`, then matches them to the stories drafted in the last `window_days` by KB entities
+//! in the titles: a shared person, or both teams of a game. Only public, embeddable videos are linked
+//! (`story_videos`); `Db::story_media` then serves them with the source pages' own media. Stories of
+//! `search_piece_types` that still have no post on X or video get one Data API search each (100 units), within
+//! `search_budget` per run, keeping only results from the configured channels.
+//!
+//! youtube.com's robots.txt disallows `/feeds/videos.xml`, so the channel RSS feeds are not used. The API key
+//! (`YOUTUBE_API_KEY`, in `env.local`) travels in the query string: no URL of this module is ever logged.
+
+use crate::config::{Area, Config, YouTubeSettings};
+use crate::db::{Db, Video};
+use crate::dedup::Entities;
+use crate::fetcher::extract::MediaKind;
+use crate::kb::{Kb, Tagger};
+use anyhow::{Context, Result, anyhow, bail};
+use jiff::civil::Date;
+use std::collections::{HashMap, HashSet};
+use std::time::Duration;
+
+/// Environment variable with the Data API key.
+pub const KEY_VAR: &str = "YOUTUBE_API_KEY";
+const API: &str = "https://www.googleapis.com/youtube/v3";
+/// Uploads read per channel and run (the API's page size).
+const UPLOADS_PER_CHANNEL: usize = 50;
+/// Person names a search asks for, at most.
+const SEARCH_NAMES: usize = 2;
+
+/// What one run of the stage did.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    pub channels: usize,
+    pub channels_failed: usize,
+    pub uploads: usize,
+    pub stories: usize,
+    pub linked: usize,
+    pub searches: usize,
+}
+
+/// Minimal Data API v3 client. Errors carry the status and the API's message, never the URL (it holds the key).
+pub struct Api {
+    client: reqwest::Client,
+    base: String,
+    key: String,
+}
+
+impl Api {
+    pub fn new(user_agent: &str, key: String) -> Result<Self> {
+        Self::with_base(user_agent, key, API)
+    }
+
+    fn with_base(user_agent: &str, key: String, base: &str) -> Result<Self> {
+        let client = reqwest::Client::builder()
+            .user_agent(user_agent)
+            .timeout(Duration::from_secs(30))
+            .build()
+            .context("cannot build HTTP client")?;
+        Ok(Self {
+            client,
+            base: base.trim_end_matches('/').to_string(),
+            key,
+        })
+    }
+
+    async fn get(&self, endpoint: &str, params: &[(&str, &str)]) -> Result<serde_json::Value> {
+        let mut url = url::Url::parse(&format!("{}/{endpoint}", self.base))
+            .map_err(|e| anyhow!("YouTube {endpoint}: bad base URL: {e}"))?;
+        url.query_pairs_mut()
+            .extend_pairs(params)
+            .append_pair("key", &self.key);
+        let resp = self
+            .client
+            .get(url)
+            .send()
+            .await
+            .map_err(|e| anyhow!("YouTube {endpoint}: {}", e.without_url()))?;
+        let status = resp.status();
+        let body = resp
+            .text()
+            .await
+            .map_err(|e| anyhow!("YouTube {endpoint}: {}", e.without_url()))?;
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap_or_default();
+        if !status.is_success() {
+            let msg = json["error"]["message"].as_str().unwrap_or("no message");
+            bail!("YouTube {endpoint}: HTTP {status}: {msg}");
+        }
+        Ok(json)
+    }
+
+    /// Latest public uploads of a channel (`UC…` → its uploads playlist `UU…`).
+    pub async fn uploads(&self, channel: &str) -> Result<Vec<Video>> {
+        let playlist = format!("UU{}", channel.strip_prefix("UC").unwrap_or(channel));
+        let max = UPLOADS_PER_CHANNEL.to_string();
+        let v = self
+            .get(
+                "playlistItems",
+                &[
+                    ("part", "snippet,status"),
+                    ("playlistId", &playlist),
+                    ("maxResults", &max),
+                ],
+            )
+            .await?;
+        Ok(parse_uploads(&v))
+    }
+
+    /// Which of `ids` are public and embeddable (absent ids — deleted or private — are not).
+    pub async fn embeddable(&self, ids: &[String]) -> Result<HashMap<String, bool>> {
+        let mut out: HashMap<String, bool> = ids.iter().map(|id| (id.clone(), false)).collect();
+        for chunk in ids.chunks(50) {
+            let v = self
+                .get("videos", &[("part", "status"), ("id", &chunk.join(","))])
+                .await?;
+            for it in v["items"].as_array().into_iter().flatten() {
+                if let Some(id) = it["id"].as_str() {
+                    let ok = it["status"]["embeddable"].as_bool() == Some(true)
+                        && it["status"]["privacyStatus"].as_str() == Some("public");
+                    out.insert(id.to_string(), ok);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// Videos matching `query` published after `after` (RFC 3339), only from `channels`.
+    pub async fn search(
+        &self,
+        query: &str,
+        after: &str,
+        channels: &HashSet<&str>,
+    ) -> Result<Vec<Video>> {
+        let v = self
+            .get(
+                "search",
+                &[
+                    ("part", "snippet"),
+                    ("type", "video"),
+                    ("q", query),
+                    ("publishedAfter", after),
+                    ("maxResults", "25"),
+                ],
+            )
+            .await?;
+        Ok(parse_search(&v, channels))
+    }
+}
+
+fn parse_uploads(v: &serde_json::Value) -> Vec<Video> {
+    v["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|it| it["status"]["privacyStatus"].as_str() == Some("public"))
+        .filter_map(|it| {
+            let s = &it["snippet"];
+            Some(Video {
+                id: s["resourceId"]["videoId"].as_str()?.to_string(),
+                channel_id: s["channelId"].as_str()?.to_string(),
+                channel_title: s["channelTitle"].as_str().map(String::from),
+                title: s["title"].as_str()?.trim().to_string(),
+                published_at: s["publishedAt"].as_str()?.to_string(),
+                embeddable: None,
+            })
+        })
+        .collect()
+}
+
+fn parse_search(v: &serde_json::Value, channels: &HashSet<&str>) -> Vec<Video> {
+    v["items"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|it| {
+            let s = &it["snippet"];
+            let channel = s["channelId"].as_str()?;
+            if !channels.contains(channel) {
+                return None;
+            }
+            Some(Video {
+                id: it["id"]["videoId"].as_str()?.to_string(),
+                channel_id: channel.to_string(),
+                channel_title: s["channelTitle"].as_str().map(unescape),
+                // search.list escapes HTML in titles (playlistItems does not).
+                title: unescape(s["title"].as_str()?.trim()),
+                published_at: s["publishedAt"].as_str()?.to_string(),
+                embeddable: None,
+            })
+        })
+        .collect()
+}
+
+fn unescape(s: &str) -> String {
+    s.replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}
+
+/// How well a video fits a story: `None` unless they share both teams (the game) or a person (player, coach,
+/// executive) plus one more entity (another person or a team). One shared star alone is not enough: a LeBron
+/// short does not illustrate a story that only names LeBron in passing. Persons weigh double.
+pub fn score(story: &Entities, video: &Entities) -> Option<usize> {
+    let teams = story.teams.intersection(&video.teams).count();
+    let persons = story
+        .all
+        .intersection(&video.all)
+        .filter(|c| !story.teams.contains(c) && !video.teams.contains(c))
+        .count();
+    ((persons >= 1 && persons + teams >= 2) || teams >= 2).then_some(2 * persons + teams)
+}
+
+/// The publication window a story's videos must fall in: `[day - window_days, day + 2)` as RFC 3339 bounds.
+fn window(day: Date, window_days: u32) -> Result<(String, String)> {
+    let from = day.checked_sub(jiff::Span::new().days(i64::from(window_days)))?;
+    let to = day.checked_add(jiff::Span::new().days(2))?;
+    Ok((format!("{from}T00:00:00Z"), format!("{to}T00:00:00Z")))
+}
+
+/// Draft day (`output/<area>/<day>/…`) of every story drafted since `since`, newest day kept, with one writer.
+fn recent_stories(db: &Db, area: &str, since: Date) -> Result<Vec<(i64, Date, String)>> {
+    let mut out: HashMap<i64, (Date, String)> = HashMap::new();
+    for row in db.drafts_of_area(area, false)? {
+        let Some(day) = row
+            .file_path
+            .split('/')
+            .nth(2)
+            .and_then(|d| d.parse::<Date>().ok())
+        else {
+            continue;
+        };
+        if day < since {
+            continue;
+        }
+        let e = out
+            .entry(row.story_id)
+            .or_insert((day, row.writer_id.clone()));
+        if day > e.0 {
+            *e = (day, row.writer_id);
+        }
+    }
+    let mut v: Vec<_> = out.into_iter().map(|(id, (d, w))| (id, d, w)).collect();
+    v.sort();
+    Ok(v)
+}
+
+/// Links up to `max_per_story` new embeddable videos to one story; returns how many it linked.
+async fn match_story(
+    api: &Api,
+    db: &Db,
+    tagger: &Tagger,
+    area: &str,
+    yt: &YouTubeSettings,
+    story_id: i64,
+    day: Date,
+) -> Result<usize> {
+    let linked = db.story_video_ids(story_id)?;
+    if linked.len() >= yt.max_per_story {
+        return Ok(0);
+    }
+    let story = tagger.entities(&db.story_titles(story_id)?.join("\n"), day);
+    if story.all.is_empty() {
+        return Ok(0);
+    }
+    let (from, to) = window(day, yt.window_days)?;
+    let mut candidates: Vec<(usize, Video)> = db
+        .videos_between(area, &from, &to)?
+        .into_iter()
+        .filter(|v| !linked.contains(&v.id) && v.embeddable != Some(false))
+        .filter_map(|v| {
+            let date = v.published_at.get(..10)?.parse::<Date>().ok()?;
+            score(&story, &tagger.entities(&v.title, date)).map(|s| (s, v))
+        })
+        .collect();
+    candidates.sort_by(|(a, va), (b, vb)| b.cmp(a).then(va.published_at.cmp(&vb.published_at)));
+    let unknown: Vec<String> = candidates
+        .iter()
+        .filter(|(_, v)| v.embeddable.is_none())
+        .map(|(_, v)| v.id.clone())
+        .collect();
+    let answers = if unknown.is_empty() {
+        HashMap::new()
+    } else {
+        api.embeddable(&unknown).await?
+    };
+    for (id, ok) in &answers {
+        db.set_embeddable(id, *ok)?;
+    }
+    let mut n = 0;
+    for (s, v) in candidates {
+        if linked.len() + n >= yt.max_per_story {
+            break;
+        }
+        if v.embeddable.or_else(|| answers.get(&v.id).copied()) == Some(true) {
+            db.link_story_video(story_id, &v.id, s)?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
+/// The stage: uploads → matches → budgeted searches. `Ok(None)` when the area has no `[youtube]` or the key is
+/// missing (the stage is then skipped, not failed).
+pub fn run(cfg: &Config, area: &Area, db: &Db, today: Date) -> Result<Option<Report>> {
+    let Some(yt) = &area.settings.youtube else {
+        return Ok(None);
+    };
+    let Some(key) = std::env::var(KEY_VAR).ok().filter(|k| !k.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let api = Api::new(&cfg.global.scraping.user_agent, key)?;
+    let tagger = Tagger::new(Kb::load(&cfg.root, area.id())?)?;
+    tokio::runtime::Runtime::new()?
+        .block_on(run_with(&api, area, db, &tagger, yt, today))
+        .map(Some)
+}
+
+async fn run_with(
+    api: &Api,
+    area: &Area,
+    db: &Db,
+    tagger: &Tagger,
+    yt: &YouTubeSettings,
+    today: Date,
+) -> Result<Report> {
+    let mut report = Report {
+        channels: yt.channels.len(),
+        ..Report::default()
+    };
+    for channel in &yt.channels {
+        match api.uploads(channel).await {
+            Ok(videos) => report.uploads += db.upsert_videos(area.id(), &videos)?,
+            Err(e) => {
+                report.channels_failed += 1;
+                eprintln!("[warn] YouTube channel {channel}: {e:#}");
+            }
+        }
+    }
+    if report.channels_failed == report.channels && report.channels > 0 {
+        bail!("no YouTube channel could be read (key, quota or network)");
+    }
+    let since = today.checked_sub(jiff::Span::new().days(i64::from(yt.window_days)))?;
+    let stories = recent_stories(db, area.id(), since)?;
+    report.stories = stories.len();
+    for (story_id, day, _) in &stories {
+        report.linked += match_story(api, db, tagger, area.id(), yt, *story_id, *day).await?;
+    }
+    let channels: HashSet<&str> = yt.channels.iter().map(String::as_str).collect();
+    for (story_id, day, writer) in &stories {
+        if report.searches >= yt.search_budget {
+            break;
+        }
+        let piece = crate::deliver::piece(area, db, *story_id, writer)?;
+        if !piece.is_some_and(|p| yt.search_piece_types.contains(&p.piece_type))
+            || db.video_searched(*story_id)?
+        {
+            continue;
+        }
+        let has_embed = db
+            .story_media(*story_id)?
+            .iter()
+            .any(|m| matches!(m.kind, MediaKind::YouTube | MediaKind::Tweet));
+        if has_embed {
+            continue;
+        }
+        let ents = tagger.entities(&db.story_titles(*story_id)?.join("\n"), *day);
+        let mut names: Vec<&str> = ents
+            .all
+            .iter()
+            .filter(|c| !ents.teams.contains(c))
+            .map(|&c| tagger.kb.cards[c].name.as_str())
+            .collect();
+        names.sort();
+        names.truncate(SEARCH_NAMES);
+        if names.is_empty() {
+            continue; // a team-only story would match any of the team's clips
+        }
+        let (from, _) = window(*day, yt.window_days)?;
+        report.searches += 1;
+        match api.search(&names.join(" "), &from, &channels).await {
+            Ok(found) => {
+                db.upsert_videos(area.id(), &found)?;
+                db.record_video_search(*story_id, found.len())?;
+                report.linked +=
+                    match_story(api, db, tagger, area.id(), yt, *story_id, *day).await?;
+            }
+            Err(e) => eprintln!("[warn] YouTube search for story {story_id}: {e:#}"),
+        }
+    }
+    Ok(report)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    fn ents(all: &[usize], teams: &[usize]) -> Entities {
+        Entities {
+            all: all.iter().copied().collect(),
+            teams: teams.iter().copied().collect(),
+        }
+    }
+
+    #[test]
+    fn a_video_fits_by_a_person_and_one_more_entity_or_both_teams() {
+        // story: players 1 and 2 of team 10
+        let story = ents(&[1, 2, 10], &[10]);
+        // the player alone: a clip of a star, not of this story
+        assert_eq!(score(&story, &ents(&[1, 11], &[11])), None);
+        assert_eq!(score(&story, &ents(&[1, 10], &[10])), Some(3));
+        assert_eq!(score(&story, &ents(&[1, 2], &[])), Some(4));
+        // only the team: any clip of the team, not this story
+        assert_eq!(score(&story, &ents(&[3, 10], &[10])), None);
+        // a game: both teams
+        let game = ents(&[10, 11], &[10, 11]);
+        assert_eq!(score(&game, &ents(&[10, 11], &[10, 11])), Some(2));
+        assert_eq!(score(&game, &ents(&[10, 12], &[10, 12])), None);
+    }
+
+    #[test]
+    fn window_runs_from_days_before_to_the_day_after() {
+        let (from, to) = window("2026-12-23".parse().unwrap(), 2).unwrap();
+        assert_eq!(from, "2026-12-21T00:00:00Z");
+        assert_eq!(to, "2026-12-25T00:00:00Z");
+    }
+
+    #[test]
+    fn uploads_keep_public_videos_and_search_keeps_listed_channels() {
+        let up = serde_json::json!({"items": [
+            {"snippet": {"resourceId": {"videoId": "a1"}, "channelId": "UCx", "channelTitle": "NBA",
+                         "title": " PISTONS at THUNDER | FULL GAME HIGHLIGHTS ", "publishedAt": "2026-12-23T03:52:44Z"},
+             "status": {"privacyStatus": "public"}},
+            {"snippet": {"resourceId": {"videoId": "a2"}, "channelId": "UCx", "title": "Private video",
+                         "publishedAt": "2026-12-23T03:00:00Z"},
+             "status": {"privacyStatus": "private"}}
+        ]});
+        let v = parse_uploads(&up);
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].title, "PISTONS at THUNDER | FULL GAME HIGHLIGHTS");
+        assert_eq!(v[0].channel_title.as_deref(), Some("NBA"));
+        let found = serde_json::json!({"items": [
+            {"id": {"videoId": "b1"}, "snippet": {"channelId": "UCx", "channelTitle": "NBA",
+              "title": "Flagg&#39;s block &amp; slam", "publishedAt": "2026-12-23T04:25:40Z"}},
+            {"id": {"videoId": "b2"}, "snippet": {"channelId": "UCfan", "channelTitle": "Fan",
+              "title": "Flagg reaction", "publishedAt": "2026-12-23T05:00:00Z"}}
+        ]});
+        let v = parse_search(&found, &HashSet::from(["UCx"]));
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].title, "Flagg's block & slam");
+    }
+
+    #[tokio::test]
+    async fn api_errors_never_carry_the_key() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/playlistItems"))
+            .and(query_param("playlistId", "UUabc"))
+            .respond_with(
+                ResponseTemplate::new(403)
+                    .set_body_json(serde_json::json!({"error": {"message": "quotaExceeded"}})),
+            )
+            .mount(&server)
+            .await;
+        let api = Api::with_base("test", "SECRET-KEY".into(), &server.uri()).unwrap();
+        let err = format!("{:#}", api.uploads("UCabc").await.unwrap_err());
+        assert!(
+            err.contains("403") && err.contains("quotaExceeded"),
+            "{err}"
+        );
+        assert!(!err.contains("SECRET-KEY"), "{err}");
+        // A network error (nothing listening) neither.
+        let api = Api::with_base("test", "SECRET-KEY".into(), "http://127.0.0.1:9").unwrap();
+        let err = format!("{:#}", api.uploads("UCabc").await.unwrap_err());
+        assert!(!err.contains("SECRET-KEY"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn embeddable_answers_absent_ids_as_no() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/videos"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"items": [
+                    {"id": "ok", "status": {"embeddable": true, "privacyStatus": "public"}},
+                    {"id": "noembed", "status": {"embeddable": false, "privacyStatus": "public"}}
+                ]})),
+            )
+            .mount(&server)
+            .await;
+        let api = Api::with_base("test", "k".into(), &server.uri()).unwrap();
+        let ids = ["ok", "noembed", "gone"].map(String::from);
+        let got = api.embeddable(&ids).await.unwrap();
+        assert!(got["ok"]);
+        assert!(!got["noembed"]);
+        assert!(!got["gone"]);
+    }
+
+    #[test]
+    fn linked_videos_join_the_story_media_once() {
+        use crate::fetcher::extract::MediaItem;
+        let db = Db::open_in_memory().unwrap();
+        let story = 7;
+        db.test_insert_draft(story, "news", "output/nba/2026-12-23/x.md", "verified")
+            .unwrap();
+        let embed = MediaItem {
+            kind: MediaKind::YouTube,
+            url: "https://www.youtube.com/embed/dup".into(),
+            ..Default::default()
+        };
+        db.test_media(story, &serde_json::to_string(&[embed]).unwrap())
+            .unwrap();
+        let video = |id: &str| Video {
+            id: id.into(),
+            channel_id: "UCx".into(),
+            channel_title: Some("NBA".into()),
+            title: format!("clip {id}"),
+            published_at: "2026-12-23T04:00:00Z".into(),
+            embeddable: Some(true),
+        };
+        db.upsert_videos("nba", &[video("dup"), video("new")])
+            .unwrap();
+        db.link_story_video(story, "dup", 2).unwrap();
+        db.link_story_video(story, "new", 3).unwrap();
+        let media = db.story_media(story).unwrap();
+        let urls: Vec<&str> = media.iter().map(|m| m.url.as_str()).collect();
+        assert_eq!(
+            urls,
+            [
+                "https://www.youtube.com/embed/dup",
+                "https://www.youtube.com/watch?v=new"
+            ]
+        );
+        assert_eq!(media[1].title.as_deref(), Some("clip new"));
+        assert_eq!(media[1].author.as_deref(), Some("NBA"));
+        assert_eq!(
+            db.videos_between("nba", "2026-12-23T00:00:00Z", "2026-12-24T00:00:00Z")
+                .unwrap()
+                .len(),
+            2
+        );
+    }
+}

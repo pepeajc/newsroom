@@ -36,3 +36,10 @@ Status: accepted (2026-12-11). Implements PLAN §10 Phase 8.
   (tonight's schedule for previews, plus fresh news; ready before the 17:00 previews digest). Both are full runs:
   the pipeline is idempotent per story, so the second run only adds what is new. `Persistent=true` kept.
 - The dashboard lists every `OnCalendar` of a timer (`systemctl show` repeats `TimersCalendar`).
+
+## Amendment (2026-12-23): `videos` stage
+
+- A `videos` stage (ADR 033) runs after `verify` and before `publish`, for areas with `[youtube]` only: official
+  channel uploads matched to the recent stories, so `publish`, the digests and `export.json` already see them. It
+  needs no Ollama; without `YOUTUBE_API_KEY` it is skipped, not failed. Stage list: fetch, evaluate, facts, write,
+  verify, videos, publish, rosters.

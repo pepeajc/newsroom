@@ -113,6 +113,32 @@ fn migrations() -> Vec<String> {
         .to_string(),
         // ADR 028 amendment (feed v2): the game a `schedule` / `results` item reports, as JSON.
         "ALTER TABLE articles ADD COLUMN game_json TEXT;".to_string(),
+        // ADR 033: uploads of the area's official YouTube channels, the ones matched to a story, and the stories
+        // already searched for (a search costs quota: one per story).
+        format!(
+            "
+        CREATE TABLE videos (
+          id TEXT PRIMARY KEY,
+          area TEXT NOT NULL, channel_id TEXT NOT NULL, channel_title TEXT,
+          title TEXT NOT NULL, published_at TEXT NOT NULL,
+          embeddable INTEGER,
+          fetched_at TEXT NOT NULL DEFAULT {NOW_SQL}
+        );
+        CREATE INDEX idx_videos_area_published ON videos(area, published_at);
+        CREATE TABLE story_videos (
+          story_id INTEGER NOT NULL REFERENCES stories(id),
+          video_id TEXT NOT NULL REFERENCES videos(id),
+          score INTEGER NOT NULL,
+          matched_at TEXT NOT NULL DEFAULT {NOW_SQL},
+          PRIMARY KEY (story_id, video_id)
+        );
+        CREATE TABLE video_searches (
+          story_id INTEGER PRIMARY KEY REFERENCES stories(id),
+          results INTEGER NOT NULL,
+          searched_at TEXT NOT NULL DEFAULT {NOW_SQL}
+        );
+        "
+        ),
     ]
 }
 
@@ -190,6 +216,18 @@ pub struct ToWrite {
 }
 
 /// A stored draft with the fact sheet it was written from.
+/// An upload of an official YouTube channel (ADR 033). `published_at` is RFC 3339 (UTC).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Video {
+    pub id: String,
+    pub channel_id: String,
+    pub channel_title: Option<String>,
+    pub title: String,
+    pub published_at: String,
+    /// `None` until the Data API said whether it can be embedded.
+    pub embeddable: Option<bool>,
+}
+
 #[derive(Debug, Clone)]
 pub struct DraftRow {
     pub story_id: i64,
@@ -748,11 +786,132 @@ impl Db {
         let rows = stmt.query_map([story_id], |r| r.get::<_, String>(0))?;
         let mut out = Vec::new();
         for json in rows {
-            if let Ok(items) = serde_json::from_str::<Vec<crate::fetcher::extract::MediaItem>>(&json?) {
+            if let Ok(items) =
+                serde_json::from_str::<Vec<crate::fetcher::extract::MediaItem>>(&json?)
+            {
                 out.extend(items);
             }
         }
+        // Videos of the official channels matched to the story (ADR 033), best match first.
+        let mut stmt = self.conn.prepare(
+            "SELECT v.id, v.title, v.channel_title FROM story_videos sv JOIN videos v ON v.id = sv.video_id
+             WHERE sv.story_id = ?1 ORDER BY sv.score DESC, v.published_at",
+        )?;
+        let rows = stmt.query_map([story_id], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, Option<String>>(2)?,
+            ))
+        })?;
+        for row in rows {
+            let (id, title, channel) = row?;
+            let known = out.iter().any(|m| {
+                m.kind == crate::fetcher::extract::MediaKind::YouTube
+                    && crate::fetcher::extract::youtube_video_id(&m.url).as_deref() == Some(&id)
+            });
+            if !known {
+                out.push(crate::fetcher::extract::MediaItem {
+                    kind: crate::fetcher::extract::MediaKind::YouTube,
+                    url: format!("https://www.youtube.com/watch?v={id}"),
+                    title: Some(title),
+                    author: channel,
+                    ..Default::default()
+                });
+            }
+        }
         Ok(out)
+    }
+
+    /// Titles of the story's articles (the reference title first): what its videos are matched against.
+    pub fn story_titles(&self, story_id: i64) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT ref_title FROM stories WHERE id = ?1
+             UNION ALL SELECT title FROM articles WHERE story_id = ?1",
+        )?;
+        let rows = stmt.query_map([story_id], |r| r.get(0))?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
+    }
+
+    /// Stores channel uploads; a known video keeps its `embeddable` answer.
+    pub fn upsert_videos(&self, area: &str, videos: &[Video]) -> Result<usize> {
+        let mut n = 0;
+        for v in videos {
+            n += self.conn.execute(
+                "INSERT INTO videos (id, area, channel_id, channel_title, title, published_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(id) DO UPDATE SET title = excluded.title, channel_title = excluded.channel_title",
+                params![v.id, area, v.channel_id, v.channel_title, v.title, v.published_at],
+            )?;
+        }
+        Ok(n)
+    }
+
+    /// Videos of the area published in `[from, to)` (RFC 3339 strings compare in time order).
+    pub fn videos_between(&self, area: &str, from: &str, to: &str) -> Result<Vec<Video>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, channel_id, channel_title, title, published_at, embeddable FROM videos
+             WHERE area = ?1 AND published_at >= ?2 AND published_at < ?3 ORDER BY published_at",
+        )?;
+        let rows = stmt.query_map(params![area, from, to], |r| {
+            Ok(Video {
+                id: r.get(0)?,
+                channel_id: r.get(1)?,
+                channel_title: r.get(2)?,
+                title: r.get(3)?,
+                published_at: r.get(4)?,
+                embeddable: r.get(5)?,
+            })
+        })?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn set_embeddable(&self, video_id: &str, embeddable: bool) -> Result<()> {
+        self.conn.execute(
+            "UPDATE videos SET embeddable = ?2 WHERE id = ?1",
+            params![video_id, embeddable],
+        )?;
+        Ok(())
+    }
+
+    /// Ids of the videos already matched to the story.
+    pub fn story_video_ids(&self, story_id: i64) -> Result<Vec<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT video_id FROM story_videos WHERE story_id = ?1")?;
+        let rows = stmt.query_map([story_id], |r| r.get(0))?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
+    }
+
+    pub fn link_story_video(&self, story_id: i64, video_id: &str, score: usize) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO story_videos (story_id, video_id, score) VALUES (?1, ?2, ?3)",
+            params![story_id, video_id, i64::try_from(score)?],
+        )?;
+        Ok(())
+    }
+
+    pub fn video_searched(&self, story_id: i64) -> Result<bool> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT 1 FROM video_searches WHERE story_id = ?1",
+                [story_id],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+    }
+
+    pub fn record_video_search(&self, story_id: i64, results: usize) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO video_searches (story_id, results) VALUES (?1, ?2)",
+            params![story_id, i64::try_from(results)?],
+        )?;
+        Ok(())
     }
 
     /// `(source, game JSON)` of the story's articles that carry game data, oldest first.

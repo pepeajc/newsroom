@@ -384,10 +384,12 @@ fn image_item(doc: &Html, url: String) -> MediaItem {
         })
     };
     let ld_credit = ld.as_ref().and_then(|i| {
-        ["creditText", "copyrightHolder", "author"].iter().find_map(|k| match &i[*k] {
-            serde_json::Value::String(s) => Some(s.trim().to_string()),
-            v => v["name"].as_str().map(|s| s.trim().to_string()),
-        })
+        ["creditText", "copyrightHolder", "author"]
+            .iter()
+            .find_map(|k| match &i[*k] {
+                serde_json::Value::String(s) => Some(s.trim().to_string()),
+                v => v["name"].as_str().map(|s| s.trim().to_string()),
+            })
     });
     MediaItem {
         kind: MediaKind::Image,
@@ -403,7 +405,8 @@ fn image_item(doc: &Html, url: String) -> MediaItem {
 /// The JSON-LD article's own `image` (an object, or the first of a list), not logos.
 fn ld_image(doc: &Html) -> Option<serde_json::Value> {
     for script in doc.select(&LD_SEL) {
-        let Ok(v) = serde_json::from_str::<serde_json::Value>(&script.text().collect::<String>()) else {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&script.text().collect::<String>())
+        else {
             continue;
         };
         let nodes = match &v {
@@ -442,7 +445,7 @@ fn context(el: ElementRef) -> Option<String> {
 }
 
 /// Extracts the YouTube video ID from a URL (embed or watch).
-fn youtube_video_id(url: &str) -> Option<String> {
+pub fn youtube_video_id(url: &str) -> Option<String> {
     // https://www.youtube.com/embed/<ID>
     if let Some(rest) = url.split("youtube.com/embed/").nth(1) {
         let id = rest.split(['?', '/', '&', '"']).next()?;
@@ -469,7 +472,7 @@ fn is_tweet_url(url: &str) -> bool {
 }
 
 /// Normalizes a tweet URL to the canonical `https://x.com/<user>/status/<id>` form.
-fn normalize_tweet_url(url: &str) -> String {
+pub fn normalize_tweet_url(url: &str) -> String {
     // Strip protocol and leading www
     let stripped = url
         .trim_start_matches("https://")
@@ -538,10 +541,19 @@ mod tests {
         assert_eq!((img.width, img.height), (Some(1296), Some(729)));
         assert_eq!(img.caption.as_deref(), Some("Davis dunks"));
         assert_eq!(img.credit.as_deref(), Some("AP Photo"));
-        let posts: Vec<_> = media.iter().filter(|m| m.kind == MediaKind::Tweet).collect();
+        let posts: Vec<_> = media
+            .iter()
+            .filter(|m| m.kind == MediaKind::Tweet)
+            .collect();
         assert_eq!(posts.len(), 1, "{media:?}");
-        assert_eq!(posts[0].url, "https://x.com/Boardroom/status/1870000000000000000");
-        assert_eq!(posts[0].context.as_deref(), Some("As Boardroom reported, Davis is back."));
+        assert_eq!(
+            posts[0].url,
+            "https://x.com/Boardroom/status/1870000000000000000"
+        );
+        assert_eq!(
+            posts[0].context.as_deref(),
+            Some("As Boardroom reported, Davis is back.")
+        );
         // Stored rows from before these fields still read.
         let old: Vec<MediaItem> =
             serde_json::from_str(r#"[{"kind":"tweet","url":"u","caption":null}]"#).unwrap();

@@ -616,6 +616,7 @@ Step-by-step plan: `docs/notes/phase5-plan.md`.
 - [ ] (Optional) Structured game data (box scores) as an extra S source, more reliable than prose for stats.
 - [ ] (Optional) Semantic dedup with local embeddings.
 - [x] Local dashboard `serve` (timer state, schedule, pipeline, controls; ADR 021) and optional cloud backend (ADR 020), added after the original Phase 8 list.
+- [x] Digests per content type (crónicas / noticias / previas, ADR 028 amendment) and YouTube videos from official channels with an embed minimum for noticias (ADR 033), added 2026-12-23.
 
 ### Phase 9 — Second area
 - [ ] Create a second area from `_template/` following `docs/notes/new-area.md`; refine the template and guide with what was learned.

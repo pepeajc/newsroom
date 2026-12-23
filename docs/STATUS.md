@@ -11,6 +11,7 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Noticias need an embed; YouTube videos from official channels (2026-12-23, ADR 033 + ADR 028/019 amendments): new stage `videos` (and `newsroom videos --area nba`) reads the uploads of the NBA + 30 team channels with the Data API (`YOUTUBE_API_KEY` in `env.local`; RSS is disallowed by robots.txt), links a video when it shares both teams or a person plus one more entity with the story (KB tagger), checks it is embeddable, and spends up to 15 searches a run on noticias with no embed. The export takes media from the whole story (draft first, then other articles, then videos) and `[export] embeds_min = { noticia = 1 }` leaves out a noticia with no post on X or video (`skipped` list with reasons). First day: crónicas with video 0/4 → 4/4; noticias kept 1/4 (the other 3 name nobody the KB knows).
 - One digest per content type (2026-12-23, ADR 028 + 019 amendments): `[[delivery.digests]]` Crónicas / Noticias / Previas (`not_before = "16:30"`), each its own email with its own JSON attachment; `deliver --digest <id>`; dashboard row per digest. Timers: run 07:00 + 15:00, deliver 09:00 / 11:30 / 17:00; the dashboard shows every `OnCalendar`. Next: phase 3 (noticias need image + X/YouTube).
 - Previews unblocked (2026-12-23, ADR 030 amendment): scoreboard previews get their own story (like box scores) and a per-category threshold `category_threshold = { previews = 5 }` (they scored 4–6 under 7; one preview in five days). Release binary rebuilt; to observe in the 24-dic morning run. Phases 2 and 3 follow below/above.
 - Dashboard warns when the release binary is older than the code (2026-12-23, ADR 021 amendment): "Release binary" card + status-bar item.
@@ -99,6 +100,8 @@ found no DNS and stored 0 articles.
   phases 0–8 log in `docs/notes/history.md`.
 
 ## Next step
+- **Embeds for noticias** (ADR 033): watch `skipped` in the next exports. If noticias keep dropping for lack of a
+  known person, options are KB cards for executives (GMs) or a team-plus-keyword search; decide with the data.
 0. **Feed v2 follow-up**: tell the app team the phase 3 defaults to confirm (embed title wording, `featured_player`
    = higher ESPN rating, captions in the source language or null, post `text` null because X disallows its oEmbed).
    Check the next morning export: `game` on crónicas, `featured_player` on pronósticos, embed anchors.

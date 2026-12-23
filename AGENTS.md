@@ -37,6 +37,7 @@ cargo run -- verify --area nba [--all] [--story ID] [--no-llm]   # A + B on pend
 cargo run -- verify --area nba --labelled tests/eval/nba/verifier.toml [--model cloud:<id>]   # trap battery, no DB writes (ADR 020)
 cargo run -- run [--area <id>] [--dry-run]   # whole pipeline per area + publish (ADR 019); needs Ollama
 cargo run -- deliver --area nba [--dry-run] [--force] [--digest previas]   # one email per [[delivery.digests]] (ADR 028)
+cargo run -- videos --area nba             # official YouTube channel uploads → story videos (ADR 033; needs YOUTUBE_API_KEY in env.local)
 cargo run -- export --area nba [--day D]     # day's ready drafts as output/<area>/<day>/export.json for another app (ADR 028); image mandatory
 cargo run -- serve [--port 8787]             # local dashboard: timer status, schedule, pipeline, controls (ADR 021)
 ```
@@ -68,6 +69,7 @@ cargo run -- serve [--port 8787]             # local dashboard: timer status, sc
 | serve.rs + web/index.html | `serve`: loopback dashboard (status, schedule, pipeline, install/enable/run actions; ADR 021) | 8 |
 | sysd.rs | `systemctl --user` wrapper: parse state, fixed actions, render unit files (ADR 021) | 8 |
 | deliver.rs | `deliver`: ready drafts → sectioned HTML/text digest, Resend or file transport, idempotent per day (ADR 028) | post-8 |
+| youtube.rs | `videos`: official channel uploads (Data API), embeddable check, KB-entity match to stories, budgeted search (ADR 033) | post-8 |
 | pipeline.rs | `run` helpers: stage results, weekly roster due, summary (ADR 019) | 8 |
 
 ## Repo layout

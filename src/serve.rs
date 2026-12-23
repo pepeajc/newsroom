@@ -25,7 +25,7 @@ const MAX_BODY: usize = 4 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// What each pipeline stage does, in run order (shown in the dashboard).
-const STAGES: [(&str, &str); 7] = [
+const STAGES: [(&str, &str); 8] = [
     (
         "fetch",
         "Download the listings of the active sources, store new articles and group the same story across sources.",
@@ -45,6 +45,10 @@ const STAGES: [(&str, &str); 7] = [
     (
         "verify",
         "Deterministic checks plus a sentence-level verifier; one rewrite on failure; the draft ends verified or needs_review.",
+    ),
+    (
+        "videos",
+        "Uploads of the official YouTube channels matched to the stories by KB entities (needs YOUTUBE_API_KEY).",
     ),
     (
         "publish",
