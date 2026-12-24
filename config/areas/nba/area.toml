@@ -14,6 +14,8 @@ max_age_hours = 36
 extra_daily_quota = { previews = 5, games = 8 }
 # A routine preview of a scheduled game scores 4–6 with the editor; with its own quota it only needs 5 (ADR 030 amendment).
 category_threshold = { previews = 5 }
+# `run` writes the box-score chronicles first, up to publish, then fetches again and does the rest (ADR 034).
+first_pass = "results"
 
 [prefilter]
 include_words = []

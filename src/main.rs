@@ -290,7 +290,7 @@ fn main() -> Result<()> {
         Command::Evaluate {
             labelled: Some(_), ..
         } => bail!("--labelled requires --area"),
-        Command::Evaluate { area, limit, .. } => evaluate(&cfg, area.as_deref(), limit),
+        Command::Evaluate { area, limit, .. } => evaluate(&cfg, area.as_deref(), limit, None),
         Command::Facts { area, limit, model } => {
             let model = parse_model(model.as_deref())?;
             build_facts(&cfg, area.as_deref(), limit, model.as_ref())
@@ -532,14 +532,19 @@ fn write_drafts(
     Ok(())
 }
 
-fn evaluate(cfg: &Config, area: Option<&str>, limit: Option<usize>) -> Result<()> {
+fn evaluate(
+    cfg: &Config,
+    area: Option<&str>,
+    limit: Option<usize>,
+    only: Option<config::SourceKind>,
+) -> Result<()> {
     let areas = cfg.selected_areas(area)?;
     let ollama = llm::Llm::new(&cfg.global)?;
     let mut db = db::Db::open(&cfg.root.join(DB_PATH))?;
     let runtime = tokio::runtime::Runtime::new()?;
     for area in areas {
         println!("# Area {}", area.id());
-        runtime.block_on(editor::run(cfg, area, &mut db, &ollama, limit))?;
+        runtime.block_on(editor::run(cfg, area, &mut db, &ollama, limit, only))?;
     }
     Ok(())
 }
@@ -816,7 +821,11 @@ fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
         let mut stages = Vec::new();
         if dry_run {
             println!(
-                "\n- {id}: would run fetch, evaluate, facts, write, verify, {}publish{}",
+                "\n- {id}: would run {}fetch, evaluate, facts, write, verify, {}publish{}",
+                area.settings
+                    .general
+                    .first_pass
+                    .map_or_else(String::new, |k| format!("a first pass for {k:?}, then ")),
                 if area.settings.youtube.is_some() {
                     "videos, "
                 } else {
@@ -826,6 +835,41 @@ fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
             );
         } else {
             println!("\n# Area {id}");
+
+            // First pass (ADR 034): only the stories of one source kind, up to publish; the full pass below
+            // fetches again, so what was not there yet (a late game) is picked up.
+            if let Some(kind) = area.settings.general.first_pass.filter(|_| ollama_up) {
+                println!("\n## First pass: {kind:?}");
+                type Step<'a> = (&'static str, &'static str, &'a dyn Fn() -> Result<()>);
+                let steps: [Step; 6] = [
+                    ("first pass: fetch", "fetch", &|| fetch_store(cfg, Some(id))),
+                    ("first pass: evaluate", "evaluate", &|| {
+                        evaluate(cfg, Some(id), None, Some(kind))
+                    }),
+                    ("first pass: facts", "facts", &|| {
+                        build_facts(cfg, Some(id), None, None)
+                    }),
+                    ("first pass: write", "write", &|| {
+                        write_drafts(cfg, Some(id), None, None)
+                    }),
+                    ("first pass: verify", "verify", &|| {
+                        verify(cfg, Some(id), false, None, false, false, None)
+                    }),
+                    ("first pass: publish", "publish", &|| {
+                        // Chronicles go out with their video; without a key or on error they go without it.
+                        if let Err(e) = videos_of(cfg, area, &db, today) {
+                            println!("Videos: failed ({e:#}), retried in the full pass.");
+                        }
+                        output::publish(&cfg.root, &db, id).map(|_| ())
+                    }),
+                ];
+                for (name, shown, step) in steps {
+                    progress::update_stage(id, shown, progress::StageStatus::Running);
+                    stages.push(StageResult::from(name, step()));
+                }
+                println!("\n## Full pass");
+                progress::start(id);
+            }
 
             // Fetch stage
             progress::update_stage(id, "fetch", progress::StageStatus::Running);
@@ -842,7 +886,7 @@ fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
             );
 
             let llm: [(&'static str, &dyn Fn() -> Result<()>); 4] = [
-                ("evaluate", &|| evaluate(cfg, Some(id), None)),
+                ("evaluate", &|| evaluate(cfg, Some(id), None, None)),
                 ("facts", &|| build_facts(cfg, Some(id), None, None)),
                 ("write", &|| write_drafts(cfg, Some(id), None, None)),
                 ("verify", &|| {

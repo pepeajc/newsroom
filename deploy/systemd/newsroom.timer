@@ -1,9 +1,10 @@
 [Unit]
-Description=Run the newsroom pipeline twice a day: 07:00 for the night's games and news, 15:00 for tonight's previews
+Description=Run the newsroom pipeline twice a day: 06:30 for the night's games, then news, 15:00 for tonight's previews
 
 [Timer]
-# 07:00: West Coast games end around 06:30-07:00 Madrid time; the run takes 40-70 min, ready before the 09:00 mail.
-OnCalendar=*-*-* 07:00:00 Europe/Madrid
+# 06:30: first pass = chronicles only (ready for the 09:00 mail), then a new fetch and the rest (10:30 mail).
+# West Coast games end around 06:30-07:00 Madrid time: the second pass picks them up (ADR 034).
+OnCalendar=*-*-* 06:30:00 Europe/Madrid
 # 15:00: tonight's schedule and fresh news; previews go out at 17:00, other new drafts as updates.
 OnCalendar=*-*-* 15:00:00 Europe/Madrid
 # If the machine was off, run once when it is back.

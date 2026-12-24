@@ -313,6 +313,10 @@ pub struct AreaGeneral {
     /// e.g. `{ previews = 5 }`, because a routine game preview rarely scores 7 yet has its own quota.
     #[serde(default)]
     pub category_threshold: BTreeMap<String, u8>,
+    /// `run` first takes only the stories of this source kind from evaluate to publish, then does a full pass with a
+    /// new fetch (ADR 034): `results` = the night's game chronicles are ready before anything else is written.
+    #[serde(default)]
+    pub first_pass: Option<SourceKind>,
 }
 
 impl AreaGeneral {
@@ -893,6 +897,13 @@ impl Area {
                 ));
             }
         }
+        if let Some(k) = s.general.first_pass
+            && !self.sources.iter().any(|x| x.active && x.kind == k)
+        {
+            err(format!(
+                "general.first_pass: no active source has kind {k:?}"
+            ));
+        }
         for (cat, n) in &s.general.extra_daily_quota {
             if cat == DISCARD || !unique.contains(cat.as_str()) {
                 err(format!(
@@ -1237,6 +1248,14 @@ impl Area {
             .into_iter()
             .filter_map(|n| self.sources.iter().find(|s| s.name == n).map(|s| s.kind))
             .collect()
+    }
+
+    /// Whether at least one of `writers` can work on a story with sources of these kinds (`requires_source`).
+    pub fn can_write(&self, writers: &[String], kinds: &HashSet<SourceKind>) -> bool {
+        writers.iter().any(|w| {
+            self.writer(w)
+                .is_ok_and(|p| p.requires_source.is_none_or(|k| kinds.contains(&k)))
+        })
     }
 
     /// The piece a draft is for the export, or `None` when the area has no export typing.
@@ -1590,6 +1609,27 @@ mod tests {
         assert!(load_err(tmp.path()).contains("extra_daily_quota"));
         edit(&area, "ghost = 2", "previews = 0");
         assert!(load_err(tmp.path()).contains("must be > 0"));
+    }
+
+    #[test]
+    fn first_pass_needs_an_active_source_of_that_kind() {
+        let tmp = temp_repo();
+        let area = tmp.path().join("config/areas/nba/area.toml");
+        edit(&area, "first_pass = \"results\"", "first_pass = \"html\"");
+        let sources = tmp.path().join("config/areas/nba/sources.toml");
+        let text = std::fs::read_to_string(&sources).unwrap();
+        std::fs::write(&sources, text.replace("kind = \"html\"", "kind = \"rss\"")).unwrap();
+        assert!(load_err(tmp.path()).contains("general.first_pass"));
+    }
+
+    #[test]
+    fn a_story_needs_a_writer_whose_required_source_it_has() {
+        let cfg = Config::load(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
+        let nba = cfg.area("nba").unwrap();
+        let preview = ["preview".to_string()];
+        assert!(!nba.can_write(&preview, &HashSet::from([SourceKind::Rss])));
+        assert!(nba.can_write(&preview, &HashSet::from([SourceKind::Schedule])));
+        assert!(nba.can_write(&["recap".into()], &HashSet::from([SourceKind::Rss])));
     }
 
     #[test]

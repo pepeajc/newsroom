@@ -47,6 +47,7 @@ template for the next one.
 | [031-game-chronicles.md](decisions/031-game-chronicles.md) | Game chronicles: ESPN box score per finished game (`kind = "results"`), quota `games = 8`, editor rule |
 | [032-box-scores-new-story.md](decisions/032-box-scores-new-story.md) | Box scores always create a new story; never join preview stories (same teams, different events) |
 | [033-youtube-videos.md](decisions/033-youtube-videos.md) | YouTube videos: official channels via Data API (RSS disallowed by robots.txt), matched to stories by KB entities, budgeted search for noticias |
+| [034-chronicles-first-pass.md](decisions/034-chronicles-first-pass.md) | `run` writes the game chronicles first (`first_pass`), then everything else; 06:30 timer |
 | [000](decisions/000-template.md) | Template for the next ADR |
 
 ## Notes

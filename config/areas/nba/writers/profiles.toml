@@ -48,6 +48,6 @@ model = "gemma4-26b-a4b:q4km"
 temperature = 0.4
 persona = "prompts/preview.md"
 skills = ["skills/game_preview.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
-word_range = [120, 450]
+word_range = [70, 450]                # a scoreboard item gives ~7 facts: live drafts have 83-101 words (ADR 024)
 section = "Previas"                  # digest section (ADR 028)
 requires_source = "schedule"          # only stories with an ESPN calendar item (a market story routed here is skipped)

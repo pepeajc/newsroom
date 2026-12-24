@@ -43,3 +43,6 @@ Status: accepted (2026-12-11). Implements PLAN §10 Phase 8.
   channel uploads matched to the recent stories, so `publish`, the digests and `export.json` already see them. It
   needs no Ollama; without `YOUTUBE_API_KEY` it is skipped, not failed. Stage list: fetch, evaluate, facts, write,
   verify, videos, publish, rosters.
+
+## Amendment (2026-12-24): 06:30 and a first pass
+- The morning run starts at 06:30 and does the game chronicles first; deliver also runs at 10:30. See ADR 034.

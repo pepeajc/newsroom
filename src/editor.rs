@@ -3,7 +3,7 @@
 //! Schema. The model only proposes; category, writers and the rumour policy are re-checked here
 //! against the area config, and the daily cap is applied deterministically.
 
-use crate::config::{Area, Config, DISCARD, ModelSpec, RumourPolicy};
+use crate::config::{Area, Config, DISCARD, ModelSpec, RumourPolicy, SourceKind};
 use crate::db::{Article, Db, ENTITY_WINDOW, Evaluation, Judged, state};
 use crate::dedup::{self, Entities};
 use crate::llm::Llm;
@@ -282,13 +282,15 @@ pub fn decide(area: &Area, v: &Verdict) -> std::result::Result<(), String> {
     Ok(())
 }
 
-/// Runs prefilter + editor + daily selection for one area.
+/// Runs prefilter + editor + daily selection for one area. With `only`, just the articles from sources of that
+/// kind are judged and just the stories holding one can be approved (first pass of `run`, ADR 034).
 pub async fn run(
     cfg: &Config,
     area: &Area,
     db: &mut Db,
     ollama: &Llm,
     limit: Option<usize>,
+    only: Option<SourceKind>,
 ) -> Result<()> {
     let general = &area.settings.general;
     let now = Timestamp::now();
@@ -297,6 +299,9 @@ pub async fn run(
     let mut kept = Vec::new();
     let mut dropped = 0;
     for a in db.new_articles(area.id())? {
+        if only.is_some_and(|k| !area.source_kinds([a.source.as_str()]).contains(&k)) {
+            continue;
+        }
         match prefilter::check(
             &area.settings.prefilter,
             general.max_age_hours,
@@ -435,8 +440,24 @@ pub async fn run(
         .count();
     let slots = general.max_stories_per_day.saturating_sub(used);
     let not_before = now - SignedDuration::from_hours(i64::from(general.max_age_hours));
-    let (extra, waiting): (Vec<Judged>, Vec<Judged>) = db
-        .waiting_candidates(area.id(), not_before)?
+    let mut candidates = Vec::new();
+    for j in db.waiting_candidates(area.id(), not_before)? {
+        let (story_id, writers) = db.story_and_writers(j.id)?;
+        let sources = db.story_sources(story_id)?;
+        let kinds = area.source_kinds(sources.iter().map(String::as_str));
+        if only.is_some_and(|k| !kinds.contains(&k)) {
+            continue;
+        }
+        // A story none of its writers may write must not take a slot from one that can be written.
+        if !area.can_write(&writers, &kinds) {
+            let why = "no writer can use it (requires_source)";
+            db.set_state(j.id, state::DISCARDED, Some(why))?;
+            println!("  UNUSABLE [{:>2}] {} — {why}", j.score, j.title.trim());
+            continue;
+        }
+        candidates.push(j);
+    }
+    let (extra, waiting): (Vec<Judged>, Vec<Judged>) = candidates
         .into_iter()
         .partition(|j| quotas.contains_key(&j.category));
     println!(

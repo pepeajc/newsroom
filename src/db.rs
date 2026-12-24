@@ -580,6 +580,18 @@ impl Db {
         )
     }
 
+    /// Story and chosen writers of an evaluated article.
+    pub fn story_and_writers(&self, article_id: i64) -> Result<(i64, Vec<String>)> {
+        let (story, writers): (i64, Option<String>) = self.conn.query_row(
+            "SELECT a.story_id, e.writers FROM articles a JOIN evaluations e ON e.article_id = a.id
+             WHERE a.id = ?1",
+            [article_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let writers = writers.map_or_else(|| Ok(Vec::new()), |w| serde_json::from_str(&w))?;
+        Ok((story, writers))
+    }
+
     /// Articles of `area` approved at or after `since` (any later state), best score first.
     pub fn approved_after(&self, area: &str, since: Timestamp) -> Result<Vec<Judged>> {
         self.judged(
@@ -1741,6 +1753,10 @@ mod tests {
                 waiting[0].category.as_str()
             ),
             (a.id, 8, "Kings fire Doug Christie", "games")
+        );
+        assert_eq!(
+            db.story_and_writers(a.id).unwrap(),
+            (a.story_id, vec!["recap".to_string()])
         );
         assert!(db.approved_after("nba", hour_ago).unwrap().is_empty());
         db.approve(a.id).unwrap();

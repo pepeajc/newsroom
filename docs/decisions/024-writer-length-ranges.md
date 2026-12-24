@@ -36,3 +36,6 @@ The writers covered all S facts in those drafts; reaching the old minimums would
   drafts still go to a human.
 - If future writers/sources routinely produce even leaner sheets, re-measure and adjust the profile ranges (not the gate).
 - Story 301 re-verifies as `verified` with `cargo run -- verify --area nba --all --story 301`.
+
+## Amendment (2026-12-24): previews
+- `preview` minimum 120 → **70**: scoreboard items give ~7 facts and faithful drafts have 83–101 words (ADR 034).

@@ -98,8 +98,8 @@ ssh -L 8787:127.0.0.1:8787 user@host     # then open http://127.0.0.1:8787 local
 
 ## Scheduling
 
-A systemd user timer runs the pipeline at 07:00 and 15:00 (Europe/Madrid, `Persistent=true`); the digests go out
-at 09:00, 11:30 and 17:00 (`newsroom-deliver.timer`, one email per content type). The units
+A systemd user timer runs the pipeline at 06:30 (chronicles first, ADR 034) and 15:00 (Europe/Madrid, `Persistent=true`); the digests go out
+at 09:00, 10:30, 11:30 and 17:00 (`newsroom-deliver.timer`, one email per content type). The units
 live in `deploy/systemd/`; the dashboard writes them with this repo's path, or copy them by hand:
 
 ```bash
