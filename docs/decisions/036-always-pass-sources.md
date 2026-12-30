@@ -14,6 +14,8 @@ Lowering `category_threshold` again (ADR 030) would also let weak press items of
   writers and "not a rumour" come from config, and the score is raised to the category's threshold if it is lower.
 - The editor still scores these items: its score ranks the games inside the daily quota (8 and 5, unchanged). If it gives
   no answer the item passes at the threshold. Ties go to the first item listed, i.e. the earliest game.
+- These items skip the duplicate guard (ADR 029): on 2026-12-30 it dropped Thunder–Bucks and 76ers–Kings as repeats of
+  press stories about those teams' previous games. Press stories are still compared with them.
 - An article of such a source represents its story. Validation: the category needs an `extra_daily_quota` and must
   route to those writers.
 

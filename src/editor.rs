@@ -12,7 +12,7 @@ use crate::prefilter;
 use anyhow::{Context, Result};
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
 
 pub const EDITOR_PROMPT: &str = "system_prompts/editor.md";
@@ -479,6 +479,7 @@ pub async fn run(
     let slots = general.max_stories_per_day.saturating_sub(used);
     let not_before = now - SignedDuration::from_hours(i64::from(general.max_age_hours));
     let mut candidates = Vec::new();
+    let mut unique = HashSet::new();
     for j in db.waiting_candidates(area.id(), not_before)? {
         let (story_id, writers) = db.story_and_writers(j.id)?;
         let sources = db.story_sources(story_id)?;
@@ -492,6 +493,9 @@ pub async fn run(
             db.set_state(j.id, state::DISCARDED, Some(why))?;
             println!("  UNUSABLE [{:>2}] {} — {why}", j.score, j.title.trim());
             continue;
+        }
+        if kinds.iter().any(|k| general.always_pass.contains_key(k)) {
+            unique.insert(j.id);
         }
         candidates.push(j);
     }
@@ -520,7 +524,7 @@ pub async fn run(
         })
     };
     let recent = db.approved_after(area.id(), now - SignedDuration::from_hours(48))?;
-    let (mut chosen, mut dups) = choose(waiting, &recent, slots, &entities);
+    let (mut chosen, mut dups) = choose(waiting, &recent, slots, &entities, &unique);
     for (cat, cap) in quotas {
         let used = today.iter().filter(|j| &j.category == cat).count();
         let candidates: Vec<Judged> = extra
@@ -532,7 +536,13 @@ pub async fn run(
             "  quota '{cat}': {used}/{cap} approved today, {} waiting.",
             candidates.len()
         );
-        let (c, d) = choose(candidates, &recent, cap.saturating_sub(used), &entities);
+        let (c, d) = choose(
+            candidates,
+            &recent,
+            cap.saturating_sub(used),
+            &entities,
+            &unique,
+        );
         chosen.extend(c);
         dups.extend(d);
     }
@@ -559,12 +569,14 @@ pub async fn run(
 /// Daily selection (ADR 008 + ADR 029): walks the waiting candidates best first and approves up to `slots`.
 /// A candidate that is the same single-subject event as an already approved item (`approved`, or one chosen
 /// earlier in this pass) of the same category within `ENTITY_WINDOW` is returned as a duplicate with the title of
-/// the item it repeats, and does not use a slot. Returns `(to approve, duplicates)`.
+/// the item it repeats, and does not use a slot. Ids in `unique` are never duplicates: one scoreboard item is one game,
+/// and a story about the same star's previous game is another event (ADR 036). Returns `(to approve, duplicates)`.
 pub fn choose(
     waiting: Vec<Judged>,
     approved: &[Judged],
     slots: usize,
     entities: &dyn Fn(&Judged) -> Entities,
+    unique: &HashSet<i64>,
 ) -> (Vec<Judged>, Vec<(Judged, String)>) {
     let mut taken: Vec<(Judged, Entities)> =
         approved.iter().map(|j| (j.clone(), entities(j))).collect();
@@ -575,7 +587,8 @@ pub fn choose(
         }
         let ents = entities(&cand);
         let twin = taken.iter().find(|(t, te)| {
-            t.category == cand.category
+            !unique.contains(&cand.id)
+                && t.category == cand.category
                 && (t.when - cand.when).abs() <= ENTITY_WINDOW
                 && dedup::same_subject_event(te, &ents)
         });
@@ -918,7 +931,7 @@ mod tests {
             judged(3, "injuries", 12, "Another Raptors player hurt"),
             judged(4, "trades", 12, "Unrelated"),
         ];
-        let (chosen, dups) = choose(waiting, &[], 3, &ents);
+        let (chosen, dups) = choose(waiting, &[], 3, &ents, &HashSet::new());
         let ids: Vec<i64> = chosen.iter().map(|j| j.id).collect();
         assert_eq!(ids, [1, 3, 4]);
         assert_eq!(dups.len(), 1);
@@ -937,6 +950,7 @@ mod tests {
             &earlier,
             5,
             &ents,
+            &HashSet::new(),
         );
         assert!(c.is_empty() && d.len() == 1);
         // other category, or more than 24 h apart: a different story.
@@ -945,6 +959,7 @@ mod tests {
             &earlier,
             5,
             &ents,
+            &HashSet::new(),
         );
         assert_eq!((c.len(), d.len()), (1, 0));
         let (c, d) = choose(
@@ -952,10 +967,26 @@ mod tests {
             &earlier,
             5,
             &ents,
+            &HashSet::new(),
+        );
+        assert_eq!((c.len(), d.len()), (1, 0));
+        // a scoreboard item is its own game even if it looks like an approved story (ADR 036).
+        let (c, d) = choose(
+            vec![judged(2, "injuries", 3, "Kawhi, again")],
+            &earlier,
+            5,
+            &ents,
+            &HashSet::from([2]),
         );
         assert_eq!((c.len(), d.len()), (1, 0));
         // duplicates do not use slots; no slots left approves nothing.
-        let (c, _) = choose(vec![judged(4, "trades", 3, "x")], &earlier, 0, &ents);
+        let (c, _) = choose(
+            vec![judged(4, "trades", 3, "x")],
+            &earlier,
+            0,
+            &ents,
+            &HashSet::new(),
+        );
         assert!(c.is_empty());
     }
 }
