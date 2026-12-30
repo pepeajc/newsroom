@@ -2,7 +2,7 @@
 //! from the feed's own fields. Nothing is added or computed beyond formatting what the feed says (zero invention).
 
 use super::Item;
-use crate::config::Source;
+use crate::config::{ReaderTime, Source};
 use anyhow::{Context, Result};
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -113,20 +113,20 @@ fn game_team(t: &Value, score: Option<u32>) -> GameTeam {
 }
 
 /// Games starting within this window after "now" are previewed.
-const HORIZON: SignedDuration = SignedDuration::from_hours(48);
+const HORIZON: SignedDuration = SignedDuration::from_hours(72);
 
 /// Scoreboard dates (`YYYYMMDD`) to request. ESPN's days follow the US calendar, so the first day starts 8 h
-/// before `now` (the evening still being played there) and three days are asked; `parse` keeps what starts in time.
-pub fn dates(now: Timestamp) -> [String; 3] {
+/// before `now` (the evening still being played there) and four days are asked; `parse` keeps what starts in time.
+pub fn dates(now: Timestamp) -> [String; 4] {
     let day = |h: i64| {
         (now + SignedDuration::from_hours(h))
             .strftime("%Y%m%d")
             .to_string()
     };
-    [day(-8), day(16), day(40)]
+    [day(-8), day(16), day(40), day(64)]
 }
 
-/// Items of one scoreboard document: scheduled (`pre`) games that start between `now` and `now + 48 h`.
+/// Items of one scoreboard document: scheduled (`pre`) games that start between `now` and `now + 72 h`.
 pub fn parse(src: &Source, json: &str, now: Timestamp) -> Result<Vec<Item>> {
     let doc: Value = serde_json::from_str(json).context("scoreboard is not valid JSON")?;
     let events = doc["events"].as_array().cloned().unwrap_or_default();
@@ -162,7 +162,13 @@ pub fn parse(src: &Source, json: &str, now: Timestamp) -> Result<Vec<Item>> {
         };
         let title = format!("Preview: {away_name} at {home_name}");
         // The editor judges title + summary only: give it the same facts the body carries.
-        let text = body(e, comp, home, away, &home_name, &away_name, start);
+        let zone = src.reader_time.as_ref().map_or("UTC", |rt| &rt.timezone);
+        let as_of = now.in_tz(zone)?.strftime("%B %-d, %Y").to_string();
+        let when = match &src.reader_time {
+            Some(rt) => reader_when(start, rt)?,
+            None => feed_when(e, start),
+        };
+        let text = body(comp, home, away, &home_name, &away_name, &when, &as_of);
         let game = e["id"].as_str().map(|id| {
             game(
                 id,
@@ -218,23 +224,38 @@ fn record_line(team: &Value, name: &str) -> Option<String> {
     Some(s)
 }
 
+/// Start of the game in UTC plus the feed's own time text.
+fn feed_when(e: &Value, start: Timestamp) -> String {
+    let utc = start.strftime("%Y-%m-%d at %H:%M UTC");
+    match e["status"]["type"]["detail"].as_str() {
+        Some(d) if !d.is_empty() => format!("{utc}. The schedule lists the game as: {d}."),
+        _ => format!("{utc}."),
+    }
+}
+
+/// Start of the game in the readers' time zone, the only time the item states: with two zones in the text the
+/// models would pick or mix them. The time has its own sentence: inside the first one the facts model left it out.
+fn reader_when(start: Timestamp, rt: &ReaderTime) -> Result<String> {
+    let local = start.in_tz(&rt.timezone)?;
+    Ok(format!(
+        "{}. The game starts at {} ({}).",
+        local.strftime("%A, %B %-d, %Y"),
+        local.strftime("%H:%M"),
+        rt.label
+    ))
+}
+
 fn body(
-    e: &Value,
     comp: &Value,
     home: &Value,
     away: &Value,
     home_name: &str,
     away_name: &str,
-    start: Timestamp,
+    when: &str,
+    as_of: &str,
 ) -> String {
     let mut p = Vec::new();
-    let utc = start.strftime("%Y-%m-%d at %H:%M UTC");
-    let detail = e["status"]["type"]["detail"].as_str().unwrap_or_default();
-    let mut first = format!("{away_name} play {home_name} on {utc}.");
-    if !detail.is_empty() {
-        first.push_str(&format!(" The schedule lists the game as: {detail}."));
-    }
-    p.push(first);
+    p.push(format!("{away_name} play {home_name} on {when}"));
     if let Some(name) = comp["venue"]["fullName"].as_str() {
         let place = [
             comp["venue"]["address"]["city"].as_str(),
@@ -250,10 +271,15 @@ fn body(
             format!("The game is at {name} in {place}.")
         });
     }
-    for (t, n) in [(away, away_name), (home, home_name)] {
-        if let Some(l) = record_line(t, n) {
-            p.push(l);
-        }
+    let records: Vec<String> = [(away, away_name), (home, home_name)]
+        .into_iter()
+        .filter_map(|(t, n)| record_line(t, n))
+        .collect();
+    if !records.is_empty() {
+        p.extend(records);
+        // The preview comes out up to 72 h ahead and a team may play again before the game. Its own sentence: as
+        // "As of ..." inside each record the facts model left the date out.
+        p.push(format!("Both records are updated to {as_of}."));
     }
     let channels: Vec<&str> = comp["broadcasts"]
         .as_array()
@@ -576,6 +602,7 @@ mod tests {
             link_selector: None,
             body_selector: None,
             url_contains: None,
+            reader_time: None,
             max_items: 30,
         }
     }
@@ -614,7 +641,42 @@ mod tests {
         // 06:30 UTC is still the evening of the previous US day there: that day comes first.
         assert_eq!(
             dates("2026-12-19T06:30:00Z".parse().unwrap()),
-            ["20261218", "20261219", "20261220"]
+            ["20261218", "20261219", "20261220", "20261221"]
+        );
+    }
+
+    #[test]
+    fn reader_time_is_the_only_time_and_moves_the_day() {
+        let rt = ReaderTime {
+            timezone: "Europe/Madrid".into(),
+            label: "Spanish peninsular time".into(),
+        };
+        let at = |t: &str| reader_when(t.parse().unwrap(), &rt).unwrap();
+        assert_eq!(
+            at("2026-12-26T01:00:00Z"),
+            "Saturday, December 26, 2026. The game starts at 02:00 (Spanish peninsular time)."
+        );
+        // Between the US and the European clock changes, and in summer time.
+        assert!(at("2026-03-10T23:30:00Z").contains("March 11, 2026. The game starts at 00:30"));
+        assert!(at("2026-06-05T00:30:00Z").contains("June 5, 2026. The game starts at 02:30"));
+
+        let json = include_str!("../../tests/fixtures/fetcher/scoreboard.json");
+        let first: Value = serde_json::from_str(json).unwrap();
+        let start = parse_ts(first["events"][0]["date"].as_str().unwrap()).unwrap();
+        let mut s = src();
+        s.reader_time = Some(rt);
+        let items = parse(&s, json, start - SignedDuration::from_hours(10)).unwrap();
+        let b = items[0].body.as_deref().unwrap();
+        assert!(b.contains("(Spanish peninsular time)."), "{b}");
+        let today = (start - SignedDuration::from_hours(10))
+            .in_tz("Europe/Madrid")
+            .unwrap()
+            .strftime("Both records are updated to %B %-d, %Y.")
+            .to_string();
+        assert!(b.contains(&today), "{b}");
+        assert!(
+            !b.contains("UTC") && !b.contains("EST") && !b.contains("EDT"),
+            "{b}"
         );
     }
 

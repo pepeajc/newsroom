@@ -120,6 +120,7 @@ mod tests {
             link_selector: Some("article h2 a".into()),
             body_selector: None,
             url_contains: None,
+            reader_time: None,
             max_items,
         }
     }

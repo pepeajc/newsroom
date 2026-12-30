@@ -50,7 +50,7 @@ images = false                       # hotlink lead images (rights stay with the
 
 # One email per content type (ADR 028 amendment), by export piece type. A scheduled `deliver` skips a digest before
 # its `not_before` (local time); --digest <id> or --force send it anyway. Timers: run 06:30 + 15:00, deliver
-# 09:00 (crónicas) + 10:30 (noticias) + 11:30 (late approvals) + 17:00. Every piece type an active area exports must be in exactly one digest.
+# 09:00 (crónicas) + 10:30 (noticias, previas) + 11:30 (late approvals) + 17:00 (the 15:00 run). Every piece type an active area exports must be in exactly one digest.
 [[delivery.digests]]
 id = "cronicas"
 title = "Crónicas"
@@ -65,4 +65,4 @@ piece_types = ["noticia"]
 id = "previas"
 title = "Previas"
 piece_types = ["pronostico"]
-not_before = "16:30"
+not_before = "10:00"                  # after the crónicas of 09:00; previews are written 1-3 days ahead

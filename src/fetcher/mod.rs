@@ -190,6 +190,7 @@ mod tests {
             link_selector: None,
             body_selector: Some("div.article-body p".into()),
             url_contains: None,
+            reader_time: None,
             max_items: 30,
         };
         let items = fetch_source(&http, &src).await.unwrap();

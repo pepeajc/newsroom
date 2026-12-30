@@ -44,3 +44,19 @@ The daily digest should carry three formats: news, game recaps and game previews
   (`AreaGeneral::threshold_for`, validated: routable category, 1..=10). The quota of 5 still caps the volume.
 - Fix (2): items of a `kind = "schedule"` source create their own story, like `results` (ADR 032): the source kind
   decides in `main.rs`, `db::store_item_as(own_story)`.
+
+## Amendment (2026-12-24): times in the readers' time zone
+- Previews said "8:00 PM EST", the feed's own text, to readers in Spain. A `schedule` source may now set
+  `reader_time = { timezone, label }`: the item body states the start only in that zone, date included (a 20:00 EST
+  game is the next day at 02:00), converted by code from the feed's UTC start. Without it the body is as before.
+- One zone only in the text, so the models have nothing to convert or mix. The export keeps `game.date` (US game day,
+  used by the pronóstico slug) and `start_time_utc` unchanged; `event_date` is the readers' day.
+
+## Amendment (2026-12-24): previews up to 72 h ahead
+- Previews reached the reader ~32 h before a normal game (48 h window, sent at 17:00). The window is now **72 h** and
+  the Previas digest goes out at **10:30** (`not_before = "10:00"`), ~63 h before a 01:30 game (Madrid time).
+- Four ESPN days per fetch; `max_items` 15 → 45 (a full window can hold ~40 games and the list is cut in date order).
+- A team can play again before the previewed game, so the item dates its records: "Both records are updated to
+  December 24, 2026." Time and date have their own sentence because the facts model dropped them from inside another.
+- `facts` accepts an `event_date` up to 84 h after publication (was 48 h).
+- Known cost: late absences are not in a preview written this early; the quota (5 a day) is unchanged.

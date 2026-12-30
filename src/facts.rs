@@ -30,9 +30,10 @@ const MIN_EVIDENCE_CHARS: usize = 4;
 /// the prompt; what is cut is also what evidence is checked against.
 pub const MAX_BODY_CHARS: usize = 12_000;
 const MAX_TOKENS: u32 = 3500;
-/// The event date must be this close to the publication date, or it is discarded.
+/// The event date must be this close to the publication date, or it is discarded. After: previews cover games up to
+/// 72 h ahead, whose readers' day at noon can be 78 h away.
 const DATE_WINDOW_BEFORE: SignedDuration = SignedDuration::from_hours(24 * 7);
-const DATE_WINDOW_AFTER: SignedDuration = SignedDuration::from_hours(48);
+const DATE_WINDOW_AFTER: SignedDuration = SignedDuration::from_hours(84);
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Fact {
@@ -1016,6 +1017,8 @@ mod tests {
             plausible_date("2026-12-01", p).as_deref(),
             Some("2026-12-01")
         );
+        assert!(plausible_date("2026-12-11", p).is_some(), "72 h ahead");
+        assert_eq!(plausible_date("2026-12-12", p), None, "too far ahead");
         assert_eq!(plausible_date("2026-11-20", p), None, "too old");
         assert_eq!(plausible_date("2027-01-01", p), None, "in the future");
         assert_eq!(plausible_date("2026-02-30", p), None, "not a date");

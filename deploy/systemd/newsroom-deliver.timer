@@ -1,14 +1,14 @@
 [Unit]
-Description=Send the newsroom digests (crónicas, noticias, previas): 09:00 crónicas, 10:30 noticias, 11:30 late approvals, 17:00 previews
+Description=Send the newsroom digests (crónicas, noticias, previas): 09:00 crónicas, 10:30 noticias and previas, 11:30 late approvals, 17:00 afternoon run
 
 [Timer]
 # One email per digest of [[delivery.digests]]; each digest goes out once a day plus updates with new drafts only.
 OnCalendar=*-*-* 09:00:00 Europe/Madrid
-# Noticias: written after the crónicas in the 06:30 run (ADR 034).
+# Noticias and previas (not_before 10:00): written after the crónicas in the 06:30 run (ADR 034).
 OnCalendar=*-*-* 10:30:00 Europe/Madrid
 # Late approvals: only drafts not carried yet (nothing new = no email).
 OnCalendar=*-*-* 11:30:00 Europe/Madrid
-# Previews (not_before 16:30) after the 15:00 run; new crónicas/noticias of that run go as updates.
+# New drafts of the 15:00 run go as updates.
 OnCalendar=*-*-* 17:00:00 Europe/Madrid
 # If the machine was off, send once when it is back (idempotent per draft).
 Persistent=true

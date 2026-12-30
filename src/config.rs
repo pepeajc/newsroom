@@ -399,8 +399,19 @@ pub struct Source {
     pub body_selector: Option<String>,
     /// Keep only items whose URL contains this substring (e.g. a site-wide feed filtered to `/nba/`).
     pub url_contains: Option<String>,
+    /// `schedule` only: game times are written in the readers' time zone instead of the feed's (ADR 030 amendment).
+    pub reader_time: Option<ReaderTime>,
     #[serde(default = "default_max_items")]
     pub max_items: usize,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReaderTime {
+    /// IANA name, e.g. `Europe/Madrid`.
+    pub timezone: String,
+    /// How the item names that time, e.g. "Spanish peninsular time".
+    pub label: String,
 }
 
 fn default_max_items() -> usize {
@@ -988,6 +999,20 @@ impl Area {
                     src.name
                 ));
             }
+            if let Some(rt) = &src.reader_time {
+                if src.kind != SourceKind::Schedule {
+                    err(format!(
+                        "source '{}': reader_time is only for kind = \"schedule\"",
+                        src.name
+                    ));
+                }
+                if jiff::tz::TimeZone::get(&rt.timezone).is_err() || rt.label.trim().is_empty() {
+                    err(format!(
+                        "source '{}': reader_time needs a known timezone and a label",
+                        src.name
+                    ));
+                }
+            }
             if src.kind == SourceKind::Html && src.link_selector.is_none() {
                 err(format!(
                     "source '{}': kind = \"html\" requires link_selector",
@@ -1540,6 +1565,14 @@ mod tests {
     }
 
     #[test]
+    fn reader_time_needs_a_known_timezone() {
+        let tmp = temp_repo();
+        let sources = tmp.path().join("config/areas/nba/sources.toml");
+        edit(&sources, "Europe/Madrid", "Europe/Nowhere");
+        assert!(load_err(tmp.path()).contains("known timezone"));
+    }
+
+    #[test]
     fn html_source_requires_link_selector() {
         let tmp = temp_repo();
         add_source(tmp.path(), r#"kind = "html""#);
@@ -1669,9 +1702,9 @@ mod tests {
             "piece_types = [\"noticia\"]\nnot_before",
             "piece_types = [\"pronostico\"]\nnot_before",
         );
-        edit(&global, "not_before = \"16:30\"", "not_before = \"tarde\"");
+        edit(&global, "not_before = \"10:00\"", "not_before = \"tarde\"");
         assert!(load_err(tmp.path()).contains("not_before must be HH:MM"));
-        edit(&global, "not_before = \"tarde\"", "not_before = \"16:30\"");
+        edit(&global, "not_before = \"tarde\"", "not_before = \"10:00\"");
         edit(&global, "id = \"previas\"", "id = \"noticias\"");
         assert!(load_err(tmp.path()).contains("id 'noticias' must be unique"));
     }
