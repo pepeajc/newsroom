@@ -58,6 +58,7 @@ pub struct Outcome {
 /// Publishable drafts of `day` (the output day folder) in digest order.
 pub fn collect(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<Vec<Item>> {
     let mut items = Vec::new();
+    let unplayable = db.unplayable_videos()?;
     for row in db.drafts_of_area(area.id(), false)? {
         if !matches!(row.verification.as_str(), "verified" | "approved_manual") {
             continue;
@@ -102,6 +103,12 @@ pub fn collect(cfg: &Config, area: &Area, db: &Db, day: &str) -> Result<Vec<Item
                         k => (k.to_string(), m.url),
                     }),
             )
+            // The draft's front matter still lists a video found unplayable for the readers (ADR 033).
+            .filter(|(k, u)| {
+                k != "youtube"
+                    || !crate::fetcher::extract::youtube_video_id(u)
+                        .is_some_and(|id| unplayable.contains(&id))
+            })
             .fold(Vec::new(), |mut seen: Vec<(String, String)>, m| {
                 // The same link twice (a quoted tweet, a repeated embed, a video as embed and watch URL) goes
                 // out once.
@@ -1763,7 +1770,6 @@ mod tests {
                 channel_title: Some("NBA".into()),
                 title: "Trade talk".into(),
                 published_at: "2026-12-11T10:00:00Z".into(),
-                embeddable: Some(true),
             }],
         )
         .unwrap();
@@ -1777,6 +1783,27 @@ mod tests {
             .expect("story 3 now has a video");
         assert_eq!(it["has"]["youtube"], true);
         assert_eq!(v["coverage"]["items_with_tweet_and_youtube"], 1);
+        // Every video found blocked in the readers' country, the one in story 1's front matter included.
+        let ids: Vec<String> = v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .flat_map(|i| i["embeds"].as_array().unwrap())
+            .filter_map(|e| crate::fetcher::extract::youtube_video_id(e["url"].as_str()?))
+            .collect();
+        assert!(ids.len() >= 2, "{ids:?}");
+        for id in &ids {
+            db.record_video_check(id, false).unwrap();
+        }
+        let v = export_json(&cfg, cfg.area("nba").unwrap(), &db, "2026-12-11").unwrap();
+        assert_eq!(v["coverage"]["items_with_youtube"], 0);
+        assert!(
+            v["skipped"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["story_id"] == 3)
+        );
     }
 
     #[test]

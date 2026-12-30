@@ -2,8 +2,8 @@
 //!
 //! Every run reads the latest uploads of each `[youtube] channels` entry (Data API `playlistItems`, 1 quota unit
 //! per channel) into `videos`, then matches them to the stories drafted in the last `window_days` by KB entities
-//! in the titles: a shared person, or both teams of a game. Only public, embeddable videos are linked
-//! (`story_videos`); `Db::story_media` then serves them with the source pages' own media. Stories of
+//! in the titles: a shared person, or both teams of a game. Only public, embeddable videos that play in
+//! the readers' country (`region`) are linked (`story_videos`), and the videos embedded in articles are checked too; `Db::story_media` then serves them with the source pages' own media. Stories of
 //! `search_piece_types` that still have no post on X or video get one Data API search each (100 units), within
 //! `search_budget` per run, keeping only results from the configured channels.
 //!
@@ -13,7 +13,7 @@
 use crate::config::{Area, Config, YouTubeSettings};
 use crate::db::{Db, Video};
 use crate::dedup::Entities;
-use crate::fetcher::extract::MediaKind;
+use crate::fetcher::extract::{MediaKind, youtube_video_id};
 use crate::kb::{Kb, Tagger};
 use anyhow::{Context, Result, anyhow, bail};
 use jiff::civil::Date;
@@ -36,6 +36,8 @@ pub struct Report {
     pub uploads: usize,
     pub stories: usize,
     pub linked: usize,
+    /// Earlier links removed because the readers cannot play the video.
+    pub unlinked: usize,
     pub searches: usize,
 }
 
@@ -106,17 +108,22 @@ impl Api {
         Ok(parse_uploads(&v))
     }
 
-    /// Which of `ids` are public and embeddable (absent ids — deleted or private — are not).
-    pub async fn embeddable(&self, ids: &[String]) -> Result<HashMap<String, bool>> {
+    /// Which of `ids` the readers in `region` can play on another site: public, embeddable and not blocked in
+    /// that country (absent ids, deleted or private, are not).
+    pub async fn playable(&self, ids: &[String], region: &str) -> Result<HashMap<String, bool>> {
         let mut out: HashMap<String, bool> = ids.iter().map(|id| (id.clone(), false)).collect();
         for chunk in ids.chunks(50) {
             let v = self
-                .get("videos", &[("part", "status"), ("id", &chunk.join(","))])
+                .get(
+                    "videos",
+                    &[("part", "status,contentDetails"), ("id", &chunk.join(","))],
+                )
                 .await?;
             for it in v["items"].as_array().into_iter().flatten() {
                 if let Some(id) = it["id"].as_str() {
                     let ok = it["status"]["embeddable"].as_bool() == Some(true)
-                        && it["status"]["privacyStatus"].as_str() == Some("public");
+                        && it["status"]["privacyStatus"].as_str() == Some("public")
+                        && plays_in(&it["contentDetails"]["regionRestriction"], region);
                     out.insert(id.to_string(), ok);
                 }
             }
@@ -130,6 +137,7 @@ impl Api {
         query: &str,
         after: &str,
         channels: &HashSet<&str>,
+        region: &str,
     ) -> Result<Vec<Video>> {
         let v = self
             .get(
@@ -139,12 +147,25 @@ impl Api {
                     ("type", "video"),
                     ("q", query),
                     ("publishedAfter", after),
+                    ("regionCode", region),
+                    ("videoEmbeddable", "true"),
                     ("maxResults", "25"),
                 ],
             )
             .await?;
         Ok(parse_search(&v, channels))
     }
+}
+
+/// Whether a `contentDetails.regionRestriction` lets `region` play the video: it has either an `allowed` list
+/// (only those countries) or a `blocked` one; none = everywhere.
+fn plays_in(restriction: &serde_json::Value, region: &str) -> bool {
+    let lists = |key: &str| {
+        restriction[key]
+            .as_array()
+            .map(|a| a.iter().any(|c| c.as_str() == Some(region)))
+    };
+    lists("allowed").unwrap_or(true) && !lists("blocked").unwrap_or(false)
 }
 
 fn parse_uploads(v: &serde_json::Value) -> Vec<Video> {
@@ -161,7 +182,6 @@ fn parse_uploads(v: &serde_json::Value) -> Vec<Video> {
                 channel_title: s["channelTitle"].as_str().map(String::from),
                 title: s["title"].as_str()?.trim().to_string(),
                 published_at: s["publishedAt"].as_str()?.to_string(),
-                embeddable: None,
             })
         })
         .collect()
@@ -185,7 +205,6 @@ fn parse_search(v: &serde_json::Value, channels: &HashSet<&str>) -> Vec<Video> {
                 // search.list escapes HTML in titles (playlistItems does not).
                 title: unescape(s["title"].as_str()?.trim()),
                 published_at: s["publishedAt"].as_str()?.to_string(),
-                embeddable: None,
             })
         })
         .collect()
@@ -246,7 +265,7 @@ fn recent_stories(db: &Db, area: &str, since: Date) -> Result<Vec<(i64, Date, St
     Ok(v)
 }
 
-/// Links up to `max_per_story` new embeddable videos to one story; returns how many it linked.
+/// Links up to `max_per_story` new playable videos to one story; returns how many it linked.
 async fn match_story(
     api: &Api,
     db: &Db,
@@ -268,37 +287,65 @@ async fn match_story(
     let mut candidates: Vec<(usize, Video)> = db
         .videos_between(area, &from, &to)?
         .into_iter()
-        .filter(|v| !linked.contains(&v.id) && v.embeddable != Some(false))
+        .filter(|v| !linked.contains(&v.id))
         .filter_map(|v| {
             let date = v.published_at.get(..10)?.parse::<Date>().ok()?;
             score(&story, &tagger.entities(&v.title, date)).map(|s| (s, v))
         })
         .collect();
     candidates.sort_by(|(a, va), (b, vb)| b.cmp(a).then(va.published_at.cmp(&vb.published_at)));
-    let unknown: Vec<String> = candidates
-        .iter()
-        .filter(|(_, v)| v.embeddable.is_none())
-        .map(|(_, v)| v.id.clone())
-        .collect();
-    let answers = if unknown.is_empty() {
-        HashMap::new()
-    } else {
-        api.embeddable(&unknown).await?
-    };
-    for (id, ok) in &answers {
-        db.set_embeddable(id, *ok)?;
-    }
+    let ids: Vec<String> = candidates.iter().map(|(_, v)| v.id.clone()).collect();
+    let playable = check(api, db, &ids, &yt.region).await?;
     let mut n = 0;
     for (s, v) in candidates {
         if linked.len() + n >= yt.max_per_story {
             break;
         }
-        if v.embeddable.or_else(|| answers.get(&v.id).copied()) == Some(true) {
+        if playable.get(&v.id) == Some(&true) {
             db.link_story_video(story_id, &v.id, s)?;
             n += 1;
         }
     }
     Ok(n)
+}
+
+/// Asks whether the readers can play `ids` and stores the answers. Always asked again, never cached: it costs 1
+/// unit per 50 ids and the owner can change the countries after the upload.
+async fn check(api: &Api, db: &Db, ids: &[String], region: &str) -> Result<HashMap<String, bool>> {
+    let answers = api.playable(ids, region).await?;
+    for (id, ok) in &answers {
+        db.record_video_check(id, *ok)?;
+    }
+    Ok(answers)
+}
+
+/// Checks the videos the stories already have (matched before, or embedded in their articles) and removes the
+/// matched ones the readers cannot play, so the story can get another. Returns how many it removed.
+async fn recheck(
+    api: &Api,
+    db: &Db,
+    stories: &[(i64, Date, String)],
+    region: &str,
+) -> Result<usize> {
+    let mut ids = HashSet::new();
+    for (story_id, _, _) in stories {
+        for m in db.story_media_all(*story_id)? {
+            if m.kind == MediaKind::YouTube {
+                ids.extend(youtube_video_id(&m.url));
+            }
+        }
+    }
+    let ids: Vec<String> = ids.into_iter().collect();
+    let playable = check(api, db, &ids, region).await?;
+    let mut removed = 0;
+    for (story_id, _, _) in stories {
+        for id in db.story_video_ids(*story_id)? {
+            if playable.get(&id) == Some(&false) && db.unlink_story_video(*story_id, &id)? {
+                removed += 1;
+            }
+        }
+    }
+    Ok(removed)
 }
 
 /// The stage: uploads → matches → budgeted searches. `Ok(None)` when the area has no `[youtube]` or the key is
@@ -344,6 +391,7 @@ async fn run_with(
     let since = today.checked_sub(jiff::Span::new().days(i64::from(yt.window_days)))?;
     let stories = recent_stories(db, area.id(), since)?;
     report.stories = stories.len();
+    report.unlinked = recheck(api, db, &stories, &yt.region).await?;
     for (story_id, day, _) in &stories {
         report.linked += match_story(api, db, tagger, area.id(), yt, *story_id, *day).await?;
     }
@@ -379,7 +427,10 @@ async fn run_with(
         }
         let (from, _) = window(*day, yt.window_days)?;
         report.searches += 1;
-        match api.search(&names.join(" "), &from, &channels).await {
+        match api
+            .search(&names.join(" "), &from, &channels, &yt.region)
+            .await
+        {
             Ok(found) => {
                 db.upsert_videos(area.id(), &found)?;
                 db.record_video_search(*story_id, found.len())?;
@@ -478,25 +529,82 @@ mod tests {
         assert!(!err.contains("SECRET-KEY"), "{err}");
     }
 
+    fn status(id: &str, embeddable: bool, restriction: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({
+            "id": id,
+            "status": {"embeddable": embeddable, "privacyStatus": "public"},
+            "contentDetails": {"regionRestriction": restriction}
+        })
+    }
+
+    #[test]
+    fn region_restriction_allows_or_blocks_countries() {
+        use serde_json::json;
+        assert!(plays_in(&json!(null), "ES"));
+        assert!(plays_in(&json!({"blocked": ["CN", "TW"]}), "ES"));
+        assert!(!plays_in(&json!({"blocked": ["CN", "ES"]}), "ES"));
+        assert!(plays_in(&json!({"allowed": ["ES", "US"]}), "ES"));
+        // The NBA channel's full-game highlights: a list of countries without Spain.
+        assert!(!plays_in(&json!({"allowed": ["AR", "US"]}), "ES"));
+        // An empty `allowed` list means blocked everywhere.
+        assert!(!plays_in(&json!({"allowed": []}), "ES"));
+    }
+
     #[tokio::test]
-    async fn embeddable_answers_absent_ids_as_no() {
+    async fn playable_needs_embeddable_public_and_the_region() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/videos"))
+            .and(query_param("part", "status,contentDetails"))
             .respond_with(
                 ResponseTemplate::new(200).set_body_json(serde_json::json!({"items": [
-                    {"id": "ok", "status": {"embeddable": true, "privacyStatus": "public"}},
-                    {"id": "noembed", "status": {"embeddable": false, "privacyStatus": "public"}}
+                    status("ok", true, serde_json::Value::Null),
+                    status("noembed", false, serde_json::Value::Null),
+                    status("abroad", true, serde_json::json!({"allowed": ["US"]}))
                 ]})),
             )
             .mount(&server)
             .await;
         let api = Api::with_base("test", "k".into(), &server.uri()).unwrap();
-        let ids = ["ok", "noembed", "gone"].map(String::from);
-        let got = api.embeddable(&ids).await.unwrap();
+        let ids = ["ok", "noembed", "abroad", "gone"].map(String::from);
+        let got = api.playable(&ids, "ES").await.unwrap();
         assert!(got["ok"]);
         assert!(!got["noembed"]);
+        assert!(!got["abroad"]);
         assert!(!got["gone"]);
+    }
+
+    #[tokio::test]
+    async fn recheck_unlinks_videos_blocked_in_the_region() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/videos"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(serde_json::json!({"items": [
+                    status("free", true, serde_json::Value::Null),
+                    status("abroad", true, serde_json::json!({"allowed": ["US"]}))
+                ]})),
+            )
+            .mount(&server)
+            .await;
+        let api = Api::with_base("test", "k".into(), &server.uri()).unwrap();
+        let db = Db::open_in_memory().unwrap();
+        db.test_insert_draft(7, "news", "output/nba/2026-12-23/x.md", "verified")
+            .unwrap();
+        let video = |id: &str| Video {
+            id: id.into(),
+            channel_id: "UCx".into(),
+            channel_title: None,
+            title: id.into(),
+            published_at: "2026-12-23T04:00:00Z".into(),
+        };
+        db.upsert_videos("nba", &[video("free"), video("abroad")])
+            .unwrap();
+        db.link_story_video(7, "free", 2).unwrap();
+        db.link_story_video(7, "abroad", 3).unwrap();
+        let stories = [(7, "2026-12-23".parse().unwrap(), "news".to_string())];
+        assert_eq!(recheck(&api, &db, &stories, "ES").await.unwrap(), 1);
+        assert_eq!(db.story_video_ids(7).unwrap(), ["free"]);
     }
 
     #[test]
@@ -519,7 +627,6 @@ mod tests {
             channel_title: Some("NBA".into()),
             title: format!("clip {id}"),
             published_at: "2026-12-23T04:00:00Z".into(),
-            embeddable: Some(true),
         };
         db.upsert_videos("nba", &[video("dup"), video("new")])
             .unwrap();

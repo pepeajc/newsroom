@@ -1033,12 +1033,13 @@ fn videos_of(
     let report = youtube::run(cfg, area, db, today)?;
     match &report {
         Some(r) => println!(
-            "Videos: {} uploads from {}/{} channels, {} stories checked, {} videos linked, {} searches.",
+            "Videos: {} uploads from {}/{} channels, {} stories checked, {} videos linked, {} links removed (not playable for the readers), {} searches.",
             r.uploads,
             r.channels - r.channels_failed,
             r.channels,
             r.stories,
             r.linked,
+            r.unlinked,
             r.searches
         ),
         None => println!(

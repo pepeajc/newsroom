@@ -139,6 +139,18 @@ fn migrations() -> Vec<String> {
         );
         "
         ),
+        // ADR 033 amendment: can the readers play a video (public, embeddable, not blocked in their country)?
+        // Also for videos embedded in articles; replaces `videos.embeddable`, which ignored the country.
+        format!(
+            "
+        CREATE TABLE video_checks (
+          video_id TEXT PRIMARY KEY,
+          playable INTEGER NOT NULL,
+          checked_at TEXT NOT NULL DEFAULT {NOW_SQL}
+        );
+        ALTER TABLE videos DROP COLUMN embeddable;
+        "
+        ),
     ]
 }
 
@@ -224,8 +236,6 @@ pub struct Video {
     pub channel_title: Option<String>,
     pub title: String,
     pub published_at: String,
-    /// `None` until the Data API said whether it can be embedded.
-    pub embeddable: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -790,8 +800,24 @@ impl Db {
     }
 
     /// What the story's source pages said about their media (`articles.media`), every article in id order.
-    /// Rows that do not parse are skipped: the export then has fewer details, never wrong ones.
+    /// Rows that do not parse are skipped: the export then has fewer details, never wrong ones. Videos the readers
+    /// cannot play are left out (ADR 033).
     pub fn story_media(&self, story_id: i64) -> Result<Vec<crate::fetcher::extract::MediaItem>> {
+        let unplayable = self.unplayable_videos()?;
+        let mut media = self.story_media_all(story_id)?;
+        media.retain(|m| {
+            m.kind != crate::fetcher::extract::MediaKind::YouTube
+                || !crate::fetcher::extract::youtube_video_id(&m.url)
+                    .is_some_and(|id| unplayable.contains(&id))
+        });
+        Ok(media)
+    }
+
+    /// `story_media` with the unplayable videos too: what the videos stage has to check.
+    pub fn story_media_all(
+        &self,
+        story_id: i64,
+    ) -> Result<Vec<crate::fetcher::extract::MediaItem>> {
         let mut stmt = self.conn.prepare(
             "SELECT media FROM articles WHERE story_id = ?1 AND media IS NOT NULL ORDER BY id",
         )?;
@@ -846,7 +872,7 @@ impl Db {
             .map_err(Into::into)
     }
 
-    /// Stores channel uploads; a known video keeps its `embeddable` answer.
+    /// Stores channel uploads; a known video gets its current title.
     pub fn upsert_videos(&self, area: &str, videos: &[Video]) -> Result<usize> {
         let mut n = 0;
         for v in videos {
@@ -863,7 +889,7 @@ impl Db {
     /// Videos of the area published in `[from, to)` (RFC 3339 strings compare in time order).
     pub fn videos_between(&self, area: &str, from: &str, to: &str) -> Result<Vec<Video>> {
         let mut stmt = self.conn.prepare(
-            "SELECT id, channel_id, channel_title, title, published_at, embeddable FROM videos
+            "SELECT id, channel_id, channel_title, title, published_at FROM videos
              WHERE area = ?1 AND published_at >= ?2 AND published_at < ?3 ORDER BY published_at",
         )?;
         let rows = stmt.query_map(params![area, from, to], |r| {
@@ -873,19 +899,37 @@ impl Db {
                 channel_title: r.get(2)?,
                 title: r.get(3)?,
                 published_at: r.get(4)?,
-                embeddable: r.get(5)?,
             })
         })?;
         rows.collect::<std::result::Result<_, _>>()
             .map_err(Into::into)
     }
 
-    pub fn set_embeddable(&self, video_id: &str, embeddable: bool) -> Result<()> {
+    /// Stores whether the readers can play a video (the latest answer wins).
+    pub fn record_video_check(&self, video_id: &str, playable: bool) -> Result<()> {
         self.conn.execute(
-            "UPDATE videos SET embeddable = ?2 WHERE id = ?1",
-            params![video_id, embeddable],
+            "INSERT OR REPLACE INTO video_checks (video_id, playable) VALUES (?1, ?2)",
+            params![video_id, playable],
         )?;
         Ok(())
+    }
+
+    /// Ids of the videos last found unplayable for the readers.
+    pub fn unplayable_videos(&self) -> Result<std::collections::HashSet<String>> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT video_id FROM video_checks WHERE playable = 0")?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
+    }
+
+    /// Removes a matched video from a story; returns whether it was linked.
+    pub fn unlink_story_video(&self, story_id: i64, video_id: &str) -> Result<bool> {
+        Ok(self.conn.execute(
+            "DELETE FROM story_videos WHERE story_id = ?1 AND video_id = ?2",
+            params![story_id, video_id],
+        )? > 0)
     }
 
     /// Ids of the videos already matched to the story.

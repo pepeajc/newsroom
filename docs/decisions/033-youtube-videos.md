@@ -44,3 +44,17 @@ had a video. The sources link few videos, but the league and the 30 teams upload
   franchise) finds nothing and is not searched. That is the main reason a noticia stays without an embed.
 - Links are never removed; a wrong match would need a manual `DELETE FROM story_videos`.
 - Video titles stay in the source language (English).
+
+## Amendment (2026-12-30): the video must play in the readers' country
+14 of the 45 videos linked so far did not play in Spain: the `FULL GAME HIGHLIGHTS` of the NBA channel are allowed
+in 24 countries only. YouTube still reports them as `embeddable`, the only thing we checked.
+- `[youtube] region = "ES"` (required): `videos?part=status,contentDetails` (same 1 unit) and `regionRestriction`
+  (`allowed` without the region, or `blocked` with it) decide.
+- Answers go to `video_checks` (replaces `videos.embeddable`) and are asked again every run: owners can change them.
+- Every run also checks the videos the recent stories already have: matched ones that fail are unlinked, so the
+  story can get another; the ones embedded in source articles are left out of digest and export (one was blocked).
+- Searches pass `regionCode` and `videoEmbeddable`.
+- A noticia whose only embed is blocked is now skipped by `embeds_min`. If the stage is skipped or fails, videos
+  embedded in articles go out unchecked; matched ones are always checked before linking.
+- Cost in coverage: on a copy of the database, 6 recent links were removed and only 1 story got another video. A
+  crónica without a video still goes out; no video is better than one the readers cannot play.

@@ -243,6 +243,8 @@ pub struct AreaSettings {
 pub struct YouTubeSettings {
     /// Channel ids (`UC` + 22 characters); their uploads playlist is read every run (1 quota unit each).
     pub channels: Vec<String>,
+    /// Country of the readers (ISO 3166-1 alpha-2, e.g. "ES"): videos YouTube does not play there are never used.
+    pub region: String,
     /// Videos published from `window_days` before a story's draft day to the day after it can match it.
     #[serde(default = "default_video_window")]
     pub window_days: u32,
@@ -1159,6 +1161,12 @@ impl Area {
             if yt.channels.is_empty() {
                 err("youtube.channels: empty".into());
             }
+            if yt.region.len() != 2 || !yt.region.chars().all(|c| c.is_ascii_uppercase()) {
+                err(format!(
+                    "youtube.region: '{}' is not a two-letter country code (ISO 3166-1, upper case)",
+                    yt.region
+                ));
+            }
             let mut seen = std::collections::HashSet::new();
             for c in &yt.channels {
                 let ok = c.len() == 24
@@ -1465,6 +1473,7 @@ mod tests {
         area.settings.export.embeds_min.insert("video".into(), 1);
         if let Some(yt) = area.settings.youtube.as_mut() {
             yt.channels.push("not-a-channel".into());
+            yt.region = "Spain".into();
             yt.search_piece_types.push("video".into());
         }
         area.sources.retain(|s| s.kind != SourceKind::Schedule);
@@ -1484,6 +1493,7 @@ mod tests {
             "{errors}"
         );
         assert!(errors.contains("search_piece_types: 'video'"), "{errors}");
+        assert!(errors.contains("youtube.region: 'Spain'"), "{errors}");
         assert!(
             errors.contains("writer 'preview': requires_source Schedule"),
             "{errors}"
