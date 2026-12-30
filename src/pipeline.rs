@@ -6,9 +6,66 @@
 use anyhow::Result;
 use jiff::civil::Date;
 use std::path::Path;
+use std::time::Duration;
 
 /// The roster check runs when the newest report is at least this many days old.
 pub const ROSTER_CHECK_EVERY_DAYS: i64 = 7;
+
+/// How long a scheduled command waits for the network or Ollama: the timers fire as soon as the machine boots or
+/// resumes, before either is up (ADR 035).
+pub const STARTUP_WAIT: Duration = Duration::from_secs(300);
+pub const STARTUP_POLL: Duration = Duration::from_secs(5);
+
+/// Polls `probe` until it answers true or `max` has passed; returns whether it did. Says so when it has to wait.
+pub async fn wait_until(
+    what: &str,
+    max: Duration,
+    every: Duration,
+    probe: impl AsyncFn() -> bool,
+) -> bool {
+    let start = std::time::Instant::now();
+    let mut announced = false;
+    loop {
+        if probe().await {
+            if announced {
+                println!("{what}: ready after {} s.", start.elapsed().as_secs());
+            }
+            return true;
+        }
+        if start.elapsed() >= max {
+            println!("{what}: not reachable after {} s.", max.as_secs());
+            return false;
+        }
+        if !announced {
+            println!(
+                "{what}: not reachable yet, waiting up to {} s.",
+                max.as_secs()
+            );
+            announced = true;
+        }
+        tokio::time::sleep(every).await;
+    }
+}
+
+/// Whether the host of at least one of `urls` resolves and accepts a connection (nothing is requested).
+pub async fn any_host_reachable(urls: &[String]) -> bool {
+    for url in urls {
+        let Ok(url) = reqwest::Url::parse(url) else {
+            continue;
+        };
+        let (Some(host), Some(port)) = (url.host_str(), url.port_or_known_default()) else {
+            continue;
+        };
+        let connect = tokio::net::TcpStream::connect((host, port));
+        if matches!(
+            tokio::time::timeout(Duration::from_secs(3), connect).await,
+            Ok(Ok(_))
+        ) {
+            return true;
+        }
+    }
+    false
+}
 
 /// Outcome of one stage for one area.
 #[derive(Debug)]
@@ -105,6 +162,28 @@ mod tests {
 
     fn d(s: &str) -> Date {
         s.parse().unwrap()
+    }
+
+    #[tokio::test]
+    async fn waits_until_ready_or_gives_up() {
+        let calls = std::cell::Cell::new(0);
+        let tick = Duration::from_millis(1);
+        let third = async || {
+            calls.set(calls.get() + 1);
+            calls.get() == 3
+        };
+        assert!(wait_until("x", Duration::from_secs(5), tick, third).await);
+        assert_eq!(calls.get(), 3);
+        assert!(!wait_until("x", Duration::from_millis(5), tick, async || false).await);
+    }
+
+    #[tokio::test]
+    async fn one_reachable_host_is_enough() {
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let up = format!("http://{}/feed", server.local_addr().unwrap());
+        let bad = "http://127.0.0.1:1/".to_string();
+        assert!(any_host_reachable(&[bad.clone(), up]).await);
+        assert!(!any_host_reachable(&[bad, "not a url".into()]).await);
     }
 
     #[test]

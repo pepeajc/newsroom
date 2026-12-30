@@ -48,6 +48,8 @@ template for the next one.
 | [032-box-scores-new-story.md](decisions/032-box-scores-new-story.md) | Box scores always create a new story; never join preview stories (same teams, different events) |
 | [033-youtube-videos.md](decisions/033-youtube-videos.md) | YouTube videos: official channels via Data API (RSS disallowed by robots.txt), matched to stories by KB entities, budgeted search for noticias |
 | [034-chronicles-first-pass.md](decisions/034-chronicles-first-pass.md) | `run` writes the game chronicles first (`first_pass`), then everything else; 06:30 timer |
+| [035-wait-and-retry.md](decisions/035-wait-and-retry.md) | `run` and `deliver` wait for network/Ollama; systemd retries failures |
+| [036-always-pass-sources.md](decisions/036-always-pass-sources.md) | Scoreboard games pass whatever the editor scores (`always_pass`); the score only ranks |
 | [000](decisions/000-template.md) | Template for the next ADR |
 
 ## Notes

@@ -282,6 +282,35 @@ pub fn decide(area: &Area, v: &Verdict) -> std::result::Result<(), String> {
     Ok(())
 }
 
+/// Applies `[general.always_pass]` (ADR 036) to an item of source kind `kind`: category, writers and "not a rumour" come
+/// from config and the score is at least the category's threshold. The model's score, when there is one, only ranks.
+pub fn always_pass(
+    area: &Area,
+    kind: Option<SourceKind>,
+    verdict: Result<Verdict>,
+) -> Result<Verdict> {
+    let general = &area.settings.general;
+    let Some(rule) = kind.and_then(|k| general.always_pass.get(&k)) else {
+        return verdict;
+    };
+    let floor = general.threshold_for(&rule.category);
+    let (score, reason, mut fixes) = match verdict {
+        Ok(v) => (v.score, v.reason, v.fixes),
+        Err(e) => (0, format!("no editor answer: {e:#}"), Vec::new()),
+    };
+    if score < floor {
+        fixes.push(format!("always_pass: score {score} raised to {floor}"));
+    }
+    Ok(Verdict {
+        category: rule.category.clone(),
+        score: score.max(floor),
+        rumour: "none".into(),
+        writers: rule.writers.clone(),
+        reason,
+        fixes,
+    })
+}
+
 /// Runs prefilter + editor + daily selection for one area. With `only`, just the articles from sources of that
 /// kind are judged and just the stories holding one can be approved (first pass of `run`, ADR 034).
 pub async fn run(
@@ -336,9 +365,14 @@ pub async fn run(
             }
             continue;
         }
-        // Representative: the longest summary (more context for the editor), then the oldest.
+        // Representative: an article of an `always_pass` source (its rule goes by the representative's source), then
+        // the longest summary (more context for the editor), then the oldest.
         arts.sort_by_key(|a| {
             (
+                !area
+                    .source_kinds([a.source.as_str()])
+                    .iter()
+                    .any(|k| general.always_pass.contains_key(k)),
                 std::cmp::Reverse(a.summary.as_deref().map_or(0, str::len)),
                 a.id,
             )
@@ -385,7 +419,11 @@ pub async fn run(
                     .remove(&id)
                     .unwrap_or_else(|| Err(anyhow::anyhow!("no answer for this item"))),
             };
-            match verdict {
+            let kind = area
+                .source_kinds([c.article.source.as_str()])
+                .into_iter()
+                .next();
+            match always_pass(area, kind, verdict) {
                 Ok(v) => {
                     let decision = decide(area, &v);
                     let ev = Evaluation {
@@ -794,6 +832,38 @@ mod tests {
         // Previews have their own threshold (5 in the NBA area): a routine preview scored 6 passes.
         assert!(decide(area, &v("previews", 6, "none")).is_ok());
         assert!(decide(area, &v("previews", 4, "none")).is_err());
+    }
+
+    #[test]
+    fn scoreboard_items_pass_whatever_the_editor_says() {
+        let cfg = cfg();
+        let area = cfg.area("nba").unwrap();
+        let v = |score| Verdict {
+            category: DISCARD.into(),
+            score,
+            rumour: "unattributed".into(),
+            writers: vec![],
+            reason: String::new(),
+            fixes: vec![],
+        };
+        let results = Some(SourceKind::Results);
+        let low = always_pass(area, results, Ok(v(4))).unwrap();
+        assert_eq!((low.category.as_str(), low.score), ("games", 7));
+        assert_eq!(low.writers, ["recap"]);
+        assert!(decide(area, &low).is_ok());
+        // A higher score is kept: it ranks the games inside the quota.
+        assert_eq!(always_pass(area, results, Ok(v(9))).unwrap().score, 9);
+        // No answer from the model does not hold the item back either.
+        let none = always_pass(area, Some(SourceKind::Schedule), Err(anyhow::anyhow!("x")));
+        let none = none.unwrap();
+        assert_eq!((none.category.as_str(), none.score), ("previews", 5));
+        assert!(decide(area, &none).is_ok());
+        // Every other source keeps the editor's verdict.
+        assert_eq!(
+            always_pass(area, Some(SourceKind::Rss), Ok(v(4))).unwrap(),
+            v(4)
+        );
+        assert!(always_pass(area, None, Err(anyhow::anyhow!("x"))).is_err());
     }
 
     #[test]

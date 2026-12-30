@@ -466,6 +466,7 @@ fn fetch_store(cfg: &Config, area: Option<&str>) -> Result<()> {
             None
         };
         let results = runtime.block_on(fetcher::fetch_area(&http, area));
+        let all_failed = !results.is_empty() && results.iter().all(|r| r.items.is_err());
         let (mut new_total, mut joined_total) = (0, 0);
         for r in results {
             let items = match r.items {
@@ -501,6 +502,9 @@ fn fetch_store(cfg: &Config, area: Option<&str>) -> Result<()> {
             joined_total += joined;
         }
         println!("Stored {new_total} new articles, {joined_total} grouped into existing stories.");
+        if all_failed {
+            bail!("no source of area '{}' could be read", area.id());
+        }
         let groups = db.multi_article_stories(area.id(), 10)?;
         if !groups.is_empty() {
             println!("\nLatest multi-source stories:");
@@ -752,6 +756,16 @@ fn deliver_digest(
     let db = db::Db::open(&cfg.root.join(DB_PATH))?;
     let rt = tokio::runtime::Runtime::new()?;
     let mut failed = false;
+    let d = &cfg.global.delivery;
+    if d.enabled && !dry_run && d.transport == "resend" {
+        let urls = [d.api_url.clone()];
+        rt.block_on(pipeline::wait_until(
+            "Email API",
+            pipeline::STARTUP_WAIT,
+            pipeline::STARTUP_POLL,
+            async || pipeline::any_host_reachable(&urls).await,
+        ));
+    }
     for area in cfg.selected_areas(area)? {
         let opts = deliver::Options {
             dry_run,
@@ -802,8 +816,25 @@ fn run_pipeline(cfg: &Config, area: Option<&str>, dry_run: bool) -> Result<()> {
     let today = jiff::ZonedDateTime::now().date();
     let db = db::Db::open(&cfg.root.join(DB_PATH))?;
     let ollama = llm::Llm::new(&cfg.global)?;
-    let ollama_up = !dry_run && tokio::runtime::Runtime::new()?.block_on(ollama.ping());
-    let mut failed = false;
+    // The timer fires as soon as the machine is on, before the network or Ollama are up (ADR 035).
+    let ollama_up = !dry_run
+        && tokio::runtime::Runtime::new()?.block_on(async {
+            use pipeline::{STARTUP_POLL as POLL, STARTUP_WAIT as WAIT, wait_until};
+            let urls: Vec<String> = areas
+                .iter()
+                .flat_map(|a| &a.sources)
+                .filter(|s| s.active)
+                .map(|s| s.url.clone())
+                .collect();
+            if !urls.is_empty() {
+                // Without network the run goes on: the pending work of earlier runs needs only Ollama.
+                let probe = async || pipeline::any_host_reachable(&urls).await;
+                wait_until("Network", WAIT, POLL, probe).await;
+            }
+            wait_until("Ollama", WAIT, POLL, async || ollama.ping().await).await
+        });
+    // Skipped LLM stages are pending work: exit with an error so that systemd tries again.
+    let mut failed = !dry_run && !ollama_up;
 
     // Start progress tracking
     if !dry_run {

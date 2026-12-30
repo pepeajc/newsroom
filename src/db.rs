@@ -607,7 +607,7 @@ impl Db {
             "SELECT a.id, e.score, a.title, a.summary, e.category, COALESCE(a.published_at, a.created_at)
              FROM articles a JOIN evaluations e ON e.article_id = a.id
              WHERE a.area = ?1 AND {filter}
-             ORDER BY e.score DESC, COALESCE(a.published_at, a.created_at) DESC"
+             ORDER BY e.score DESC, COALESCE(a.published_at, a.created_at) DESC, a.id"
         ))?;
         let rows = stmt
             .query_map(params![area, ts, st], |r| {

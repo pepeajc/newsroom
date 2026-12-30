@@ -2,6 +2,8 @@
 Description=Newsroom daily pipeline (fetch → evaluate → facts → write → verify → publish)
 After=network-online.target ollama.service
 Wants=network-online.target
+StartLimitIntervalSec=3h
+StartLimitBurst=4
 
 [Service]
 Type=oneshot
@@ -11,3 +13,6 @@ ExecStart=%h/Escritorio/Proyectos/editoralMultiAgent/target/release/newsroom run
 # A full run with the 26B model takes well over an hour on the P1000.
 TimeoutStartSec=6h
 Nice=10
+# No network yet, a source or the email API down: try again (ADR 035). What is done is not repeated.
+Restart=on-failure
+RestartSec=10min

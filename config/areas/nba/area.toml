@@ -17,6 +17,12 @@ category_threshold = { previews = 5 }
 # `run` writes the box-score chronicles first, up to publish, then fetches again and does the rest (ADR 034).
 first_pass = "results"
 
+# Games from the ESPN scoreboard always pass (ADR 036): the source says what they are; the editor's score only ranks them
+# inside the daily quotas above.
+[general.always_pass]
+results = { category = "games", writers = ["recap"] }
+schedule = { category = "previews", writers = ["preview"] }
+
 [prefilter]
 include_words = []
 exclude_words = ["betting", "odds", "fantasy", "sponsored", "apuestas"]

@@ -2,6 +2,8 @@
 Description=Newsroom daily digest email (ready drafts of today)
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=3h
+StartLimitBurst=4
 
 [Service]
 Type=oneshot
@@ -9,3 +11,6 @@ WorkingDirectory=%h/Escritorio/Proyectos/editoralMultiAgent
 Environment=NEWSROOM_ROOT=%h/Escritorio/Proyectos/editoralMultiAgent
 ExecStart=%h/Escritorio/Proyectos/editoralMultiAgent/target/release/newsroom deliver
 TimeoutStartSec=10min
+# No network yet, a source or the email API down: try again (ADR 035). What is done is not repeated.
+Restart=on-failure
+RestartSec=10min

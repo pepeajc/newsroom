@@ -317,6 +317,17 @@ pub struct AreaGeneral {
     /// new fetch (ADR 034): `results` = the night's game chronicles are ready before anything else is written.
     #[serde(default)]
     pub first_pass: Option<SourceKind>,
+    /// Stories from a source of this kind always pass, with this category and writers (ADR 036): the source already
+    /// says what the item is, so the editor's score only ranks them inside the daily quota.
+    #[serde(default)]
+    pub always_pass: BTreeMap<SourceKind, AlwaysPass>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AlwaysPass {
+    pub category: String,
+    pub writers: Vec<String>,
 }
 
 impl AreaGeneral {
@@ -376,7 +387,7 @@ struct SourcesFile {
     sources: Vec<Source>,
 }
 
-#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceKind {
     Rss,
@@ -914,6 +925,30 @@ impl Area {
             err(format!(
                 "general.first_pass: no active source has kind {k:?}"
             ));
+        }
+        for (kind, p) in &s.general.always_pass {
+            if !self.sources.iter().any(|x| x.kind == *kind) {
+                err(format!("general.always_pass: no source has kind {kind:?}"));
+            }
+            // Without its own quota a guaranteed pass could fill the general slots every day.
+            if !s.general.extra_daily_quota.contains_key(&p.category) {
+                err(format!(
+                    "general.always_pass: category '{}' needs an extra_daily_quota",
+                    p.category
+                ));
+            }
+            let routed = s.routing.get(&p.category);
+            if p.writers.is_empty()
+                || !p
+                    .writers
+                    .iter()
+                    .all(|w| routed.is_some_and(|r| r.contains(w)))
+            {
+                err(format!(
+                    "general.always_pass: writers of {kind:?} must be routed for category '{}'",
+                    p.category
+                ));
+            }
         }
         for (cat, n) in &s.general.extra_daily_quota {
             if cat == DISCARD || !unique.contains(cat.as_str()) {
@@ -1642,6 +1677,21 @@ mod tests {
         assert!(load_err(tmp.path()).contains("extra_daily_quota"));
         edit(&area, "ghost = 2", "previews = 0");
         assert!(load_err(tmp.path()).contains("must be > 0"));
+    }
+
+    #[test]
+    fn always_pass_needs_a_quota_and_routed_writers() {
+        let tmp = temp_repo();
+        let area = tmp.path().join("config/areas/nba/area.toml");
+        let rule = "results = { category = \"games\", writers = [\"recap\"] }";
+        edit(&area, rule, &rule.replace("recap", "market"));
+        assert!(load_err(tmp.path()).contains("must be routed"));
+        edit(
+            &area,
+            &rule.replace("recap", "market"),
+            "results = { category = \"trades\", writers = [\"market\"] }",
+        );
+        assert!(load_err(tmp.path()).contains("needs an extra_daily_quota"));
     }
 
     #[test]
