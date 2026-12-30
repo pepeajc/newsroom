@@ -58,3 +58,15 @@ in 24 countries only. YouTube still reports them as `embeddable`, the only thing
   embedded in articles go out unchecked; matched ones are always checked before linking.
 - Cost in coverage: on a copy of the database, 6 recent links were removed and only 1 story got another video. A
   crónica without a video still goes out; no video is better than one the readers cannot play.
+
+## Amendment (2026-12-30): team channels as the source of a game's video
+With the NBA channel's highlights blocked, the video of a crónica has to come from the teams, whose titles often
+name only the rival ("Cooper Flagg … vs. Miami Heat"). For stories with a finished game (`game_json`, `final`):
+- when the title names a team of the game, the team of the channel (KB entities of the channel title) counts as
+  named too; a title naming neither team still matches nothing;
+- only videos published after the game started fit (a crónica had got the shootaround of that morning).
+
+For every story, ties are now broken by `[youtube] prefer_titles` (NBA: "highlights"), then by the fewest people the
+story does not name (game highlights before one player's), then by the earliest. On a copy of the database, 7 of the
+8 crónicas of 2026-12-30 got a playable video (1 of them a press conference: that team published no highlights).
+Links already stored are not re-ranked.

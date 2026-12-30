@@ -14,6 +14,7 @@ use crate::config::{Area, Config, YouTubeSettings};
 use crate::db::{Db, Video};
 use crate::dedup::Entities;
 use crate::fetcher::extract::{MediaKind, youtube_video_id};
+use crate::fetcher::schedule::Game;
 use crate::kb::{Kb, Tagger};
 use anyhow::{Context, Result, anyhow, bail};
 use jiff::civil::Date;
@@ -231,6 +232,44 @@ pub fn score(story: &Entities, video: &Entities) -> Option<usize> {
     ((persons >= 1 && persons + teams >= 2) || teams >= 2).then_some(2 * persons + teams)
 }
 
+/// The entities of a video for the story of a finished game: a team's own channel usually names only the rival
+/// ("… vs. Miami Heat"), so when the title names a team of the game, the channel's team counts as named too.
+fn with_channel_team(story: &Entities, mut video: Entities, channel: &Entities) -> Entities {
+    if story.teams.intersection(&video.teams).next().is_some() {
+        video.teams.extend(&channel.teams);
+        video.all.extend(&channel.teams);
+    }
+    video
+}
+
+/// Order of two equally scored videos, lowest first: a preferred title, then the fewest people the story does not
+/// name (the game's highlights before one player's), then the earliest.
+fn tie_break(
+    story: &Entities,
+    video: &Entities,
+    v: &Video,
+    prefer: &[String],
+) -> (bool, usize, String) {
+    let title = v.title.to_lowercase();
+    let preferred = prefer.iter().any(|p| title.contains(&p.to_lowercase()));
+    let others = video
+        .all
+        .iter()
+        .filter(|c| !video.teams.contains(c) && !story.all.contains(c))
+        .count();
+    (!preferred, others, v.published_at.clone())
+}
+
+/// Start (RFC 3339, UTC) of the finished game the story reports, if it is one.
+fn finished_game_start(db: &Db, story_id: i64) -> Result<Option<String>> {
+    Ok(db
+        .story_games(story_id)?
+        .iter()
+        .filter_map(|(_, json)| serde_json::from_str::<Game>(json).ok())
+        .rfind(|g| g.status == "final")
+        .map(|g| g.start_time_utc))
+}
+
 /// The publication window a story's videos must fall in: `[day - window_days, day + 2)` as RFC 3339 bounds.
 fn window(day: Date, window_days: u32) -> Result<(String, String)> {
     let from = day.checked_sub(jiff::Span::new().days(i64::from(window_days)))?;
@@ -284,20 +323,29 @@ async fn match_story(
         return Ok(0);
     }
     let (from, to) = window(day, yt.window_days)?;
-    let mut candidates: Vec<(usize, Video)> = db
+    let game_start = finished_game_start(db, story_id)?;
+    let mut candidates: Vec<_> = db
         .videos_between(area, &from, &to)?
         .into_iter()
         .filter(|v| !linked.contains(&v.id))
+        // The report of a game never carries a video from before it (a shootaround, an earlier meeting).
+        .filter(|v| game_start.as_ref().is_none_or(|s| v.published_at >= *s))
         .filter_map(|v| {
             let date = v.published_at.get(..10)?.parse::<Date>().ok()?;
-            score(&story, &tagger.entities(&v.title, date)).map(|s| (s, v))
+            let mut video = tagger.entities(&v.title, date);
+            if game_start.is_some() {
+                let channel = tagger.entities(v.channel_title.as_deref().unwrap_or(""), date);
+                video = with_channel_team(&story, video, &channel);
+            }
+            let s = score(&story, &video)?;
+            Some((s, tie_break(&story, &video, &v, &yt.prefer_titles), v))
         })
         .collect();
-    candidates.sort_by(|(a, va), (b, vb)| b.cmp(a).then(va.published_at.cmp(&vb.published_at)));
-    let ids: Vec<String> = candidates.iter().map(|(_, v)| v.id.clone()).collect();
+    candidates.sort_by(|(a, ta, _), (b, tb, _)| b.cmp(a).then_with(|| ta.cmp(tb)));
+    let ids: Vec<String> = candidates.iter().map(|(_, _, v)| v.id.clone()).collect();
     let playable = check(api, db, &ids, &yt.region).await?;
     let mut n = 0;
-    for (s, v) in candidates {
+    for (s, _, v) in candidates {
         if linked.len() + n >= yt.max_per_story {
             break;
         }
@@ -470,6 +518,40 @@ mod tests {
         let game = ents(&[10, 11], &[10, 11]);
         assert_eq!(score(&game, &ents(&[10, 11], &[10, 11])), Some(2));
         assert_eq!(score(&game, &ents(&[10, 12], &[10, 12])), None);
+    }
+
+    #[test]
+    fn the_channel_team_counts_only_when_the_title_names_the_rival() {
+        let game = ents(&[10, 11], &[10, 11]);
+        let channel = ents(&[10], &[10]);
+        // "Player 3 vs. team 11" on team 10's channel
+        let v = with_channel_team(&game, ents(&[3, 11], &[11]), &channel);
+        assert_eq!(score(&game, &v), Some(2));
+        // "Player 3 at practice" on the same channel: not of this game
+        let v = with_channel_team(&game, ents(&[3], &[]), &channel);
+        assert_eq!(score(&game, &v), None);
+        // a third team's channel adds nothing
+        let v = with_channel_team(&game, ents(&[11], &[11]), &ents(&[12], &[12]));
+        assert_eq!(score(&game, &v), None);
+    }
+
+    #[test]
+    fn ties_go_to_the_game_highlights() {
+        let game = ents(&[10, 11], &[10, 11]);
+        let video = |title: &str, at: &str| Video {
+            id: "x".into(),
+            channel_id: "UCx".into(),
+            channel_title: None,
+            title: title.into(),
+            published_at: at.into(),
+        };
+        let prefer = ["highlights".to_string()];
+        let team = ents(&[10, 11], &[10, 11]);
+        let player = ents(&[3, 10, 11], &[10, 11]);
+        let press = tie_break(&game, &team, &video("Press conference", "1"), &prefer);
+        let one = tie_break(&game, &player, &video("Player 3 Highlights", "2"), &prefer);
+        let full = tie_break(&game, &team, &video("FULL GAME HIGHLIGHTS", "3"), &prefer);
+        assert!(full < one && one < press);
     }
 
     #[test]

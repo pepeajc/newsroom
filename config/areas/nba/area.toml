@@ -130,6 +130,7 @@ explainer = { piece_type = "noticia", subtype = "explicativo" }
 region = "ES"                       # readers' country: videos blocked there are never used (full-game highlights of the NBA channel)
 window_days = 2
 max_per_story = 1
+prefer_titles = ["highlights"]        # wins ties: highlights before press conferences and interviews
 search_budget = 15                  # 100 quota units each; uploads cost 1 per channel; free quota = 10,000/day
 search_piece_types = ["noticia"]
 channels = [

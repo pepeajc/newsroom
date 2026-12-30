@@ -245,6 +245,9 @@ pub struct YouTubeSettings {
     pub channels: Vec<String>,
     /// Country of the readers (ISO 3166-1 alpha-2, e.g. "ES"): videos YouTube does not play there are never used.
     pub region: String,
+    /// Words in a video title that win a tie between equally good matches, in any case (e.g. "highlights").
+    #[serde(default)]
+    pub prefer_titles: Vec<String>,
     /// Videos published from `window_days` before a story's draft day to the day after it can match it.
     #[serde(default = "default_video_window")]
     pub window_days: u32,
@@ -1181,6 +1184,9 @@ impl Area {
                 if !seen.insert(c) {
                     err(format!("youtube.channels: '{c}' listed twice"));
                 }
+            }
+            if yt.prefer_titles.iter().any(|t| t.trim().is_empty()) {
+                err("youtube.prefer_titles: empty entry".into());
             }
             if yt.max_per_story == 0 {
                 err("youtube.max_per_story: must be at least 1".into());
