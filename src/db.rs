@@ -799,6 +799,22 @@ impl Db {
             .map_err(Into::into)
     }
 
+    /// The editor's score of the same evaluation [`Self::story_label`] reads.
+    pub fn story_score(&self, story_id: i64) -> Result<Option<u8>> {
+        self.conn
+            .query_row(
+                "SELECT e.score
+                 FROM evaluations e JOIN articles a ON a.id = e.article_id
+                 WHERE a.story_id = ?1 AND e.category IS NOT NULL AND e.score IS NOT NULL
+                 ORDER BY e.approved_at IS NULL, e.score DESC, a.id
+                 LIMIT 1",
+                [story_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(Into::into)
+    }
+
     /// What the story's source pages said about their media (`articles.media`), every article in id order.
     /// Rows that do not parse are skipped: the export then has fewer details, never wrong ones. Videos the readers
     /// cannot play are left out (ADR 033).

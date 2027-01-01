@@ -224,15 +224,27 @@ pub fn export_json_of(
         .iter()
         .map(|(it, _, _, _)| skipped_json(it, "no image"))
         .collect();
-    // Pieces of the types in `embeds_min` also need that many posts on X or YouTube videos (ADR 028 amendment).
-    let (items, few_embeds): (Vec<_>, Vec<_>) = items.into_iter().partition(|(it, piece, _, _)| {
-        let min = piece
-            .as_ref()
-            .and_then(|p| area.settings.export.embeds_min.get(&p.piece_type))
-            .copied()
-            .unwrap_or(0);
-        embed_count(&it.media) >= min
-    });
+    // Pieces of the types in `embeds_min` also need that many posts on X or YouTube videos, unless the editor scored
+    // the story high enough for `embeds_optional_from` (ADR 028 amendments).
+    let export = &area.settings.export;
+    let mut few_embeds = Vec::new();
+    let mut kept = Vec::new();
+    for entry in items {
+        let (it, piece, _, _) = &entry;
+        let of_type = piece.as_ref().map(|p| p.piece_type.as_str()).unwrap_or("");
+        let min = export.embeds_min.get(of_type).copied().unwrap_or(0);
+        let enough = embed_count(&it.media) >= min
+            || match export.embeds_optional_from.get(of_type) {
+                Some(from) => db.story_score(it.story_id)?.is_some_and(|s| s >= *from),
+                None => false,
+            };
+        if enough {
+            kept.push(entry);
+        } else {
+            few_embeds.push(entry);
+        }
+    }
+    let items = kept;
     let skipped_all: Vec<serde_json::Value> = skipped
         .iter()
         .cloned()
@@ -1762,6 +1774,24 @@ mod tests {
                 .iter()
                 .any(|i| i["story_id"] == 1)
         );
+        // Main news (test_label scores 8) goes out without an embed from the configured score on, not below it.
+        for (from, kept) in [(8, true), (9, false)] {
+            let area = cfg.areas.iter_mut().find(|a| a.id() == "nba").unwrap();
+            area.settings
+                .export
+                .embeds_optional_from
+                .insert("noticia".into(), from);
+            let v = export_json(&cfg, cfg.area("nba").unwrap(), &db, "2026-12-11").unwrap();
+            let it = v["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|i| i["story_id"] == 3);
+            assert_eq!(it.is_some(), kept, "from {from}");
+            if let Some(it) = it {
+                assert_eq!(it["embeds"], serde_json::json!([]));
+            }
+        }
         db.upsert_videos(
             "nba",
             &[crate::db::Video {

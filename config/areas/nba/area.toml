@@ -108,6 +108,7 @@ piece_types = ["cronica", "pronostico", "noticia"]
 default = { piece_type = "noticia", subtype = "general", rumour_subtype = "rumores" }
 image_optional = ["pronostico", "cronica"]      # consumer can make the cover later; every other piece needs an image
 embeds_min = { noticia = 1 }                    # a news piece needs a post on X or a YouTube video (both preferred)
+embeds_optional_from = { noticia = 9 }          # ...except the day's main news: editor score 9-10 goes out without one
 # Pronóstico URLs the consumer site uses, dated with the game day: nba-pronostico-bucks-vs-magic-9-marzo-2026
 slugs = { pronostico = "nba-pronostico-{home}-vs-{away}-{day}-{month}-{year}" }
 # Embed titles (Contentful requires one), first template whose data exists: {author} = "@handle" of a post or

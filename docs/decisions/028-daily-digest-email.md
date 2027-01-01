@@ -155,3 +155,10 @@ guessed, so fields we cannot fill are left out rather than defaulted.
   consumer), and `coverage.items_with_tweet_and_youtube`.
 - First day (2026-12-23): crónicas with a video went from 0/4 to 4/4. Noticias: 1 of 4 kept; the other 3 had no post
   and name no person the KB knows (a GM, the expansion franchise), so no video matched or was searched.
+
+## Amendment (2027-01-01): main news goes out without an embed
+`embeds_min` left the biggest stories out of the export (the Anthony Davis trade, DeRozan's release): of the 33 noticias
+skipped between 2026-12-23 and 2027-01-01, 15 had an editor score of 9. `[export] embeds_optional_from` (piece type →
+score; NBA `noticia = 9`) lifts the embed rule from that score on; lower-scored noticias still need one, and the image
+stays mandatory. The score is the one of the evaluation that gives the story its category (`db::story_score`). Those
+items carry `embeds: []`; `schema_version` does not change. `config check`: the type needs an `embeds_min` rule, 1–10.

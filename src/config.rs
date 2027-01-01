@@ -501,6 +501,10 @@ pub struct ExportSettings {
     /// listed with the reason.
     #[serde(default)]
     pub embeds_min: BTreeMap<String, usize>,
+    /// piece_type -> editor score from which `embeds_min` does not apply: the day's main news goes out even when
+    /// nobody posted a usable embed.
+    #[serde(default)]
+    pub embeds_optional_from: BTreeMap<String, u8>,
     /// piece_type -> slug template for pieces about one game, e.g. "x-{home}-vs-{away}-{day}-{month}-{year}":
     /// `{home}`/`{away}` = last word of the team's name, the date is the game day. Without a game: title slug.
     #[serde(default)]
@@ -1160,6 +1164,18 @@ impl Area {
                 err(format!("export.embeds_min.{t}: 0 means no rule, remove it"));
             }
         }
+        for (t, score) in &ex.embeds_optional_from {
+            if !ex.embeds_min.contains_key(t) {
+                err(format!(
+                    "export.embeds_optional_from: '{t}' has no export.embeds_min rule"
+                ));
+            }
+            if !(1..=10).contains(score) {
+                err(format!(
+                    "export.embeds_optional_from.{t}: {score} is not a score (1-10)"
+                ));
+            }
+        }
         if let Some(yt) = &s.youtube {
             if yt.channels.is_empty() {
                 err("youtube.channels: empty".into());
@@ -1477,6 +1493,8 @@ mod tests {
         );
         area.settings.export.image_optional.push("video".into());
         area.settings.export.embeds_min.insert("video".into(), 1);
+        area.settings.export.embeds_optional_from =
+            BTreeMap::from([("cronica".into(), 9), ("noticia".into(), 11)]);
         if let Some(yt) = area.settings.youtube.as_mut() {
             yt.channels.push("not-a-channel".into());
             yt.region = "Spain".into();
@@ -1494,6 +1512,14 @@ mod tests {
         );
         assert!(errors.contains("image_optional: 'video'"), "{errors}");
         assert!(errors.contains("embeds_min: 'video'"), "{errors}");
+        assert!(
+            errors.contains("embeds_optional_from: 'cronica' has no"),
+            "{errors}"
+        );
+        assert!(
+            errors.contains("embeds_optional_from.noticia: 11 is not a score"),
+            "{errors}"
+        );
         assert!(
             errors.contains("'not-a-channel' is not a channel id"),
             "{errors}"

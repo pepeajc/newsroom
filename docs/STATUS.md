@@ -11,6 +11,7 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Main news exported without an embed (2027-01-01, ADR 028 amendment): `[export] embeds_optional_from = { noticia = 9 }`. To confirm with the app team: noticias may now arrive with `embeds: []`.
 - Source team wins over an outdated KB card (2027-01-01, ADR 014 amendment, incident 739): cards older than a trade were overwriting correct box-score teams. 16 cards updated the same day (`kb/_proposals/nba/done/card-updates-2027-01-01.patch`). Still open in `rosters-2027-01-01.md`: McCullar Jr. and Beekman (no exit date), 4 players without a card. Watch `KB outdated` in the run log.
 - Videos must play in Spain (2026-12-30, ADR 033 amendment): 14 of 45 linked videos were blocked there (NBA channel full-game highlights, `embeddable` but limited to 24 countries). `[youtube] region = "ES"`; `videos` checks `regionRestriction` every run, unlinks blocked videos and looks for another; blocked article embeds stay out of digest and export. Crónicas now take team-channel videos (the channel counts as its team, only after tip-off, "highlights" win ties): 7/8 on a copy of the DB. To observe: the 31 December morning run. Restart `serve` after this change.
 - Wait and retry at boot (2026-12-30, ADR 035): the timers fired at boot before DNS/Ollama were up and lost the mornings of 28-30 December; `run` and `deliver` now wait up to 5 min and systemd retries failures every 10 min (4 starts in 3 h). To observe: the next cold boot.
@@ -107,7 +108,7 @@ found no DNS and stored 0 articles.
   phases 0–8 log in `docs/notes/history.md`.
 
 ## Next step
-- **Embeds for noticias** (ADR 033): watch `skipped` in the next exports. If noticias keep dropping for lack of a
+- **Embeds for noticias** (ADR 033): score 9-10 no longer needs one (2027-01-01). Watch `skipped` for the rest; if they keep dropping for lack of a
   known person, options are KB cards for executives (GMs) or a team-plus-keyword search; decide with the data.
 0. **Feed v2 follow-up**: tell the app team the phase 3 defaults to confirm (embed title wording, `featured_player`
    = higher ESPN rating, captions in the source language or null, post `text` null because X disallows its oEmbed).
