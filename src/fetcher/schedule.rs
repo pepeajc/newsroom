@@ -348,7 +348,9 @@ fn of(v: &str) -> String {
     v.replace('-', " of ")
 }
 
-fn team_totals(team: &Value, name: &str) -> Option<String> {
+/// Two short sentences, shooting and the rest: in one they pass the 200 characters a fact's evidence may have
+/// (`facts::MAX_EVIDENCE_CHARS`), and the cut copy was dropped as not literal.
+fn team_totals(team: &Value, name: &str) -> Option<Vec<String>> {
     let fg = stat(team, "fieldGoalsMade-fieldGoalsAttempted")?;
     let mut parts = vec![format!(
         "{} field goals ({}%)",
@@ -370,6 +372,8 @@ fn team_totals(team: &Value, name: &str) -> Option<String> {
     ) {
         parts.push(format!("{} free throws ({p}%)", of(t)));
     }
+    let mut lines = vec![format!("{name} team shooting: {}.", parts.join(", "))];
+    parts.clear();
     for (key, label) in [
         ("totalRebounds", "rebounds"),
         ("assists", "assists"),
@@ -383,7 +387,10 @@ fn team_totals(team: &Value, name: &str) -> Option<String> {
             parts.push(format!("{v} {label}"));
         }
     }
-    Some(format!("{name} team totals: {}.", parts.join(", ")))
+    if !parts.is_empty() {
+        lines.push(format!("{name} team totals: {}.", parts.join(", ")));
+    }
+    Some(lines)
 }
 
 /// Players that played, most points first: one sentence each, in plain words (no "45/50"-style shorthand).
@@ -555,8 +562,8 @@ pub fn parse_result(src: &Source, summary_json: &str, now: Timestamp) -> Result<
         .cloned()
         .unwrap_or_default();
     for t in &box_teams {
-        if let Some(line) = team_totals(t, t["team"]["displayName"].as_str().unwrap_or_default()) {
-            p.push(line);
+        if let Some(lines) = team_totals(t, t["team"]["displayName"].as_str().unwrap_or_default()) {
+            p.extend(lines);
         }
     }
     for pl in doc["boxscore"]["players"].as_array().into_iter().flatten() {
@@ -715,6 +722,13 @@ mod tests {
         );
         assert!(b.contains("5 of 12 field goals"), "{b}");
         assert!(b.contains("33 of 87 field goals (38%)"), "{b}");
+        assert!(b.contains("Orlando Magic team shooting: "), "{b}");
+        assert!(b.contains("Orlando Magic team totals: "), "{b}");
+        // A fact copies its sentence as evidence: a longer one would be cut and dropped as not literal.
+        for l in b.lines() {
+            let n = l.chars().count();
+            assert!(n <= crate::facts::MAX_EVIDENCE_CHARS, "{n} chars: {l}");
+        }
         // No "5-12" shorthand: every ratio is spelled "x of y".
         assert!(!b.contains("5-12"), "{b}");
         // Do-not-plays never appear.

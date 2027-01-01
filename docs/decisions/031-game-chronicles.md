@@ -34,3 +34,10 @@ run; ESPN's site API, already used for previews, has the final box score.
   late approvals go out as an update (11:30); lower `games` if the morning run does not finish in time.
 - Undocumented API (ADR 030 caveat); if ESPN objects set the source `active = false`.
 - Supersedes the NBA.com-based `box-scores` worktree for NBA stats.
+
+## Amendment 2027-01-01 — team totals in two sentences
+The single totals line of each team was 200–229 characters, over the 200 a fact's evidence may have (ADR 005): the model
+copied it cut and the fact was dropped as not literal (15 times in 39 games). `schedule::team_totals` now writes
+"<team> team shooting: …" and "<team> team totals: …" (up to ~145 characters); a test checks every line of the item.
+Checked with the real model on one game (story 1219, in a copy): 18 S facts as before, none dropped, no player lost, and
+the shooting of both teams instead of one. The model did not pick the second line (rebounds, assists…) that time.

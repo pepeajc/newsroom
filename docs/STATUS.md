@@ -11,6 +11,7 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
+- Team totals no longer lost (2027-01-01, ADR 031 amendment): each team's box-score line is split in two, under the evidence limit. Applies to games fetched from now on.
 - Repeated events caught before approval (2027-01-01, ADR 037): `[general] same_event_check`; the editor model finds and confirms the pair (10 of 89 approved stories were repeats). Watch `DUPLICATE` lines in the run log for false ones.
 - Main news exported without an embed (2027-01-01, ADR 028 amendment): `[export] embeds_optional_from = { noticia = 9 }`. To confirm with the app team: noticias may now arrive with `embeds: []`.
 - Source team wins over an outdated KB card (2027-01-01, ADR 014 amendment, incident 739): cards older than a trade were overwriting correct box-score teams. 16 cards updated the same day (`kb/_proposals/nba/done/card-updates-2027-01-01.patch`). Still open in `rosters-2027-01-01.md`: McCullar Jr. and Beekman (no exit date), 4 players without a card. Watch `KB outdated` in the run log.
