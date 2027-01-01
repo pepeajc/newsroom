@@ -1,0 +1,310 @@
+# Same-event battery (ADR 037): stories approved 2026-12-18..2027-01-01, in approval order, ids = story ids.
+# same_as = earlier items telling the same event; either = both answers acceptable (developments, reactions).
+# Labelled by hand from title and summary. Takes ~7 min with the local model.
+# Run: cargo run -- evaluate --area nba --same-event tests/eval/nba/same_event.toml
+
+[[items]]
+id = 513
+title = "Inside the NBA's deal with Kawhi Leonard that iced out Steve Ballmer and the Clippers"
+summary = "The secretly negotiated agreement not only blindsided the Clippers but eliminated Steve Ballmer's best line of defense, effectively ending the NBA's yearlong investigation once and for all."
+published = "2026-12-18T04:06:41Z"
+
+[[items]]
+id = 516
+title = "Nuggets' Adelman feels sting of Gordon trade: 'Going to miss coaching him'"
+summary = "Nuggets coach David Adelman was still a little shaken a day after Aaron Gordon, who helped Denver win its first and only NBA title, was traded to the LA Clippers on Wednesday night."
+published = "2026-12-18T10:56:29Z"
+
+[[items]]
+id = 518
+title = "Raptors lose Kawhi for at least 2 months after knee procedure"
+summary = "Raptors star Kawhi Leonard underwent an arthroscopic procedure to address his swelling left knee and will miss at least two months, the team announced Thursday."
+published = "2026-12-18T10:56:28Z"
+
+[[items]]
+id = 530
+title = "Kawhi Leonard injury: Raptors star to miss two more months after knee surgery"
+summary = "Following a lengthy absence due to swelling in his left knee, seven-time NBA All-Star Kawhi Leonard has opted for arthroscopic surgery."
+published = "2026-12-17T20:15:34Z"
+same_as = [518]
+
+[[items]]
+id = 541
+title = "Luka Doncic Magic on full display in historic night: ‘I saw the rim [get] pretty wide’"
+summary = "MINNEAPOLIS — Austin Reaves couldn’t help himself. Luka Doncic had just made history. So Reaves took it upon himself to humble his buddy a bit. “I told him walking off..."
+published = "2026-12-17T19:58:20Z"
+
+[[items]]
+id = 549
+title = "Aldama y LeBron coronan al adolescente Cooper Flagg tras su histórico triple-doble: \"Es una bestia\""
+summary = "Cooper Flagg es el sexto adolescente en lograr un triple-doble en la NBA, uniéndose a Doncic (cuatro veces), Giddey (cuatro veces), LaMelo Ball, Markelle Fultz y Cameron Boozer"
+published = "2026-12-18T09:45:57Z"
+
+[[items]]
+id = 514
+title = "Embiid shines with 30, declares 'I'm not getting traded' after Sixers' win"
+summary = "Sixers star Joel Embiid shrugged off reports that he might be traded and scored 30 points in Thursday's 111-108 win over the Mavericks."
+published = "2026-12-18T10:56:28Z"
+
+[[items]]
+id = 567
+title = "Warriors’ Steph Curry records rare scoring mark"
+summary = "In his first game back from a surprise absence with inflammation in his shooting elbow, Curry seemed to still be feeling the effects."
+published = "2026-12-19T01:54:09Z"
+
+[[items]]
+id = 568
+title = "Dominant Giannis, Surprising Contributor Help Miami Heat Beat Clippers"
+summary = "Giannis Antetokounmpo had 30 points on 13-of-18 shooting with 14 rebounds, and four teammates -- including Tim Hardaway Jr. -- joined him in double figures in a 117-106 win."
+published = "2026-12-19T06:01:55Z"
+
+[[items]]
+id = 590
+title = "Doncic derriba un récord de 53 años e iguala otro de Michael Jordan de 1986"
+summary = "Luka (42+7+11) y Austin Reaves (35+7+8), primera pareja desde 1973 que anota dos partidos seguidos al menos 35 puntos. El esloveno, 10 choques con 40 o más puntos en 23 partidos"
+published = "2026-12-19T16:19:55Z"
+
+[[items]]
+id = 595
+title = "In final outing as teenager, Flagg pours in 48 points in Mavericks' victory"
+summary = "Dallas star Cooper Flagg, 19, who checked out with 5:05 remaining, had 48 points, seven rebounds, eight assists, three steals and two blocks on Saturday night, helping the Mavericks to a 128-107 victory over the Chicago Bulls at American Airlines Center."
+published = "2026-12-20T10:46:50Z"
+
+[[items]]
+id = 600
+title = "Sources: Pacers' Haliburton (hamstring) to miss extended time"
+summary = "Pacers star Tyrese Haliburton will miss extended time due to an aggravated strain of his left hamstring, sources told ESPN's Shams Charania."
+published = "2026-12-20T10:46:51Z"
+
+[[items]]
+id = 596
+title = "NBA drops punishing hammer on Bucks over Trent cap circumvention"
+summary = "The Milwaukee Bucks were dealt with harshly by the NBA, which concluded the franchise was guilty of breaking salary cap circumvention rules regarding guard Gary Trent Jr. The shooter's deal has been amended. Fines, suspensions and penalties were doled out"
+published = "2026-12-20T02:34:34Z"
+
+[[items]]
+id = 628
+title = "Flagg mete 48 puntazos y se despide de la adolescencia a la altura de LeBron"
+summary = "El prodigio de los Mavericks se exhibe en su último partido antes de cumplir 20 años"
+published = "2026-12-20T07:44:27Z"
+same_as = [595]
+
+[[items]]
+id = 630
+title = "NBPA's VanVleet defends Trent, warns NBA of 'slippery slope'"
+summary = "NBPA president Fred VanVleet defended Gary Trent Jr. following the league's decision to amend his contract, calling the punishment a \"slippery slope.\""
+published = "2026-12-21T08:35:43Z"
+either = [596]
+
+[[items]]
+id = 672
+title = "Nike cuts ties with KD over competing youth circuit; Durant 'shocked and saddened'"
+summary = "Nike terminated its partnership with Kevin Durant over his investment in a competing youth basketball league, a decision the Rockets' star called 'heartbreaking.'"
+published = "2026-12-22T05:11:29Z"
+
+[[items]]
+id = 683
+title = "Kevin Durant releases statement in response to Nike terminating lifetime contract: 'Shocked and saddened'"
+summary = "Durant seemingly confirmed that the brand dissolved their partnership due to his investment in a youth basketball league that is a competitor to Nike's EYBL."
+published = "2026-12-22T03:26:39Z"
+same_as = [672]
+
+[[items]]
+id = 668
+title = "Kevin Durant Responds to Shocking Nike Termination"
+summary = "Houston Rockets star Kevin Durant responded after Nike terminated its lifetime endorsement deal with the 16-time All-Star."
+published = "2026-12-22T03:05:59Z"
+same_as = [672, 683]
+
+[[items]]
+id = 702
+title = "La NBA aprueba la creación de su franquicia número 31 en Las Vegas para 2029... por 10.500 millones"
+summary = "La nueva franquicia, todavía sin nombre, competirá en la Conferencia Oeste"
+published = "2026-12-23T04:34:16Z"
+
+[[items]]
+id = 703
+title = "Los Bucks despiden a su director general tras la gran multa de la NBA"
+summary = "Los Bucks fueron sancionados por eludir el límite salarial, por lo que les retiraron dos primeras rondas del 'draft' y fueron multados con 15 millones de dólares"
+published = "2026-12-23T04:29:59Z"
+
+[[items]]
+id = 716
+title = "NBA officially announces Las Vegas expansion team"
+summary = "The new franchise will join the league in the 2029/30 season."
+published = "2026-12-23T02:48:41Z"
+same_as = [702]
+
+[[items]]
+id = 722
+title = "NBA approves new franchise in Las Vegas"
+summary = "The NBA approves a new Las Vegas based franchise after accepting a bid worth a reported $13bn from a group led by Walmart heiress Nancy Walton Laurie and her husband Bill Laurie."
+published = "2026-12-22T23:52:25Z"
+same_as = [702, 716]
+
+[[items]]
+id = 724
+title = "Bucks fire GM Jon Horst, days after NBA penalized the team for salary cap circumvention scheme"
+summary = "Jon Horst has been fired as Milwaukee’s general manager, three days after the NBA suspended him for his role in a salary cap circumvention scheme that cost the Bucks a $15 million fine and two first-round picks."
+published = "2026-12-22T23:19:58Z"
+same_as = [703]
+
+[[items]]
+id = 789
+title = "Luka Doncic leaves game early with injury vs Nuggets"
+summary = "Luka Doncic suffered a right leg injury during the second half of the Lakers’ matchup against the Nuggets, forcing him to leave the game. The Lakers said he suffered a..."
+published = "2026-12-24T05:07:14Z"
+
+[[items]]
+id = 794
+title = "Spectrum SportsNet sues Lakers in latest twist"
+summary = "Spectrum SportsNet has sued the Lakers. The regional sports network that airs Lakers games is asking a federal judge to say the franchise can’t force the company to remain in..."
+published = "2026-12-24T04:19:40Z"
+
+[[items]]
+id = 839
+title = "Sources: Wolves' DiVincenzo to return from torn Achilles on Christmas Day"
+summary = "Donte DiVincenzo will return to the Timberwolves' lineup against the Thunder on Christmas Day, eight months after suffering a torn Achilles, sources told ESPN."
+published = "2026-12-24T12:29:57Z"
+
+[[items]]
+id = 854
+title = "Sources: DeRozan, Nuggets exploring split amid frustration over his role"
+summary = "Frustrated by his diminishing role, DeMar DeRozan isn't expected to rejoin the Nuggets in the near future while either a trade or release is explored, sources told ESPN."
+published = "2026-12-25T02:11:26Z"
+
+[[items]]
+id = 855
+title = "Wolves' star guard Edwards (knee) targeting mid-to-late January return"
+summary = "Timberwolves star guard Anthony Edwards has begun on-court workouts and is targeting a mid-to-late January return, according to ESPN's Shams Charania."
+published = "2026-12-25T02:11:26Z"
+
+[[items]]
+id = 896
+title = "No habrá duelo LeBron-Doncic en Navidad"
+summary = "Luka Doncic se perderá este viernes el partido de Navidad ante los Philadelphia 76ers de LeBron James por una contusión en el cuádriceps derecho, informaron este jueves Los Angeles Lakers."
+published = "2026-12-25T07:08:07Z"
+
+[[items]]
+id = 916
+title = "Trent to sign with Blazers after being released by Bucks, sources say"
+summary = "The Bucks released Gary Trent Jr. on Friday and Trent now intends to sign a veteran minimum deal with the Trail Blazers, sources told ESPN."
+published = "2026-12-26T03:55:21Z"
+
+[[items]]
+id = 859
+title = "Lakers take unexpected shot at NASCAR in newly revealed TV contract"
+summary = "The ongoing saga between the Lakers and Charter Communications/Spectrum SportsNet has turned into a legal battle after the regional sports network filed a lawsuit in federal court against the NBA..."
+published = "2026-12-25T02:43:43Z"
+
+[[items]]
+id = 1036
+title = "LeBron James, Joel Embiid both listed questionable for Sixers-Kings"
+summary = "With LeBron James and Joel Embiid both listed as questionable, the Sixers could have their full starting five available against the Kings for just the second time in the month of December."
+published = "2026-12-29T01:20:29Z"
+
+[[items]]
+id = 1001
+title = "Mark Daigneault, entrenador de Aday Mara: “Estaba desayunando con él. Me dijo “voy a tirar un triple mañana”. Tomó tres. Tendré que ponerle un poco de freno a eso”"
+summary = "Aday Mara se soltó ayer contra en la victoria contra los Houston Rockets en el triple. De sólo tomar un solo tiro exterior y meterlo en sus anteriores 26 partidos en su temporada de rookie, el pívot de 2,21 y 21 años se animó con hasta tres triples acertando uno. Meter el primero dentro pudo ser sin"
+published = "2026-12-28T06:51:01Z"
+
+[[items]]
+id = 1009
+title = "Victoria de mucho mérito de los Thunder sin Shai y con Mara brillando"
+summary = ""
+published = "2026-12-28T09:39:19Z"
+either = [1001]
+
+[[items]]
+id = 1017
+title = "Thunder crush Rockets as 17.5-point 'dogs in season's largest upset"
+summary = "Jared McCain had 29 points, Nikola Topic scored a career-high 20 and the injury-depleted Oklahoma City Thunder beat the Houston Rockets 119-102 on Sunday."
+published = "2026-12-29T12:58:01Z"
+same_as = [1009]
+either = [1001]
+
+[[items]]
+id = 1023
+title = "Lakers receive positive Luka Doncic injury update"
+summary = "Luka Doncic (right quad contusion) has been upgraded to questionable for Tuesday’s game against the Rockets. Doncic has missed the Lakers’ last two games because of the injury, including their..."
+published = "2026-12-29T01:20:08Z"
+
+[[items]]
+id = 1061
+title = "Draymond Green podría irse a los Sixers con LeBron tras ser desterrado por los Warriors"
+summary = "Draymond Green siente que le han echado de casa. En lo que fue una noticia chocante, el polémico interior fue traspasado ayer por los Golden State Warriors a los Washington Wizards en la operación por la que la franquicia de la Bahía se hizo con Anthony Davis. Kristaps Porzingis, Moses Moody y un pi"
+published = "2026-12-30T07:58:04Z"
+
+[[items]]
+id = 1067
+title = "LeBron logra el triple-doble más rápido de su carrera en la víspera de cumplir 42 años"
+summary = "Tardó 22 minutos y 30 segundos en lograr un triple-doble de 16 puntos, 10 rebotes y 11 asistencias"
+published = "2026-12-30T07:35:04Z"
+
+[[items]]
+id = 1071
+title = "Clock strikes midnight for LeBron James as fastest career triple-double lands on his birthday (eve)"
+summary = "LeBron James posted his 127th triple-double in just 22 minutes and 30 seconds, the fastest he's ever recorded a triple-double in his career."
+published = "2026-12-30T06:05:05Z"
+same_as = [1067]
+
+[[items]]
+id = 1076
+title = "Cooper Flagg breakout continues with historic 39-point triple-double, but sustains late arm injury"
+summary = "Flagg posted 39 points, 11 rebounds and 10 assists. Plus 3 steals and 3 blocks. And 0 turnovers."
+published = "2026-12-30T03:49:19Z"
+
+[[items]]
+id = 1069
+title = "Cooper Flagg injured late in Dallas Mavericks' win over Miami Heat"
+summary = "Dallas Mavericks phenom Cooper Flagg suffered an injury late in his team’s eventual 115-99 victory Tuesday, Dec. 29 over the Miami Heat."
+published = "2026-12-30T03:51:48Z"
+same_as = [1076]
+
+[[items]]
+id = 1111
+title = "👀 AD-Draymond blockbuster trade sends sports world into frenzy"
+summary = "The NBA wasn't done delivering surprises in 2026, and its latest blockbuster trade had athletes buzzing."
+published = "2026-12-30T13:28:17Z"
+either = [1061]
+
+[[items]]
+id = 1122
+title = "AD takes over Green's locker; Warriors expect Saturday debut, sources say"
+summary = "The Warriors expect Anthony Davis to debut Saturday against the Nets, team sources told ESPN, and Stephen Curry could also return from a knee injury."
+published = "2026-12-31T05:11:14Z"
+either = [1111, 1061]
+
+[[items]]
+id = 1124
+title = "Rockets' Durant, VanVleet sit out Wednesday vs. Warriors"
+summary = "The Rockets ruled out Kevin Durant (rest) and Fred VanVleet (right knee injury management) didn't play in Wednesday's matchup against the Warriors."
+published = "2026-12-31T05:11:14Z"
+
+[[items]]
+id = 1180
+title = "Sources: Porzingis to forgo nearly $20M in buyout; Green in limbo with Wizards"
+summary = "Kristaps Porzingis is expected to forgo nearly $20 million in a Wizards buyout, sources told ESPN, while several contenders are monitoring Draymond Green's availability."
+published = "2026-12-31T23:41:33Z"
+either = [1111]
+
+[[items]]
+id = 1182
+title = "Sources: Kushner, Iger sign Lakers purchase agreement for full $12.5 billion"
+summary = "Businessmen Josh Kushner and Bob Iger signed a definitive purchase agreement for the Lakers with outgoing owner Mark Walter, sources told ESPN."
+published = "2026-12-31T23:41:33Z"
+
+[[items]]
+id = 1184
+title = "Stephen Curry, Steve Kerr pay tribute to Draymond Green, whose Warriors jersey will be retired"
+summary = "With the Anthony Davis-Draymond Green trade finally official, the Golden State Warriors are showering Green with accolades and praise."
+published = "2027-01-01T03:32:25Z"
+either = [1111, 1122, 1180]
+
+[[items]]
+id = 1190
+title = "Jim sends direct message to Jeanie Buss as Lakers sale takes significant step"
+summary = "As Josh Kushner and Bob Iger took a significant step in officially purchasing the majority ownership of the Lakers from Mark Walter Thursday, the Buss family moved closer to no..."
+published = "2027-01-01T00:52:21Z"
+same_as = [1182]

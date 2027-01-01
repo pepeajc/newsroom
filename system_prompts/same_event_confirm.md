@@ -1,0 +1,1 @@
+Two news items, A and B. First name the main event of each one (who, what, and for a game which two teams) in a few words. Then decide: same_event is true only if both report that very same event, even from another outlet, language or angle. Different game, different player, different injury, or a later development: false.

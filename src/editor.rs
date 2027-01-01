@@ -9,6 +9,7 @@ use crate::dedup::{self, Entities};
 use crate::llm::Llm;
 use crate::ollama::ChatRequest;
 use crate::prefilter;
+use crate::same_event::SameEvent;
 use anyhow::{Context, Result};
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
 use serde_json::{Value, json};
@@ -524,7 +525,25 @@ pub async fn run(
         })
     };
     let recent = db.approved_after(area.id(), now - SignedDuration::from_hours(48))?;
-    let (mut chosen, mut dups) = choose(waiting, &recent, slots, &entities, &unique);
+    // Scoreboard games are unique by themselves: no story is compared with the ones already approved either.
+    for j in &recent {
+        let (story_id, _) = db.story_and_writers(j.id)?;
+        let sources = db.story_sources(story_id)?;
+        let kinds = area.source_kinds(sources.iter().map(String::as_str));
+        if kinds.iter().any(|k| general.always_pass.contains_key(k)) {
+            unique.insert(j.id);
+        }
+    }
+    let check = general
+        .same_event_check
+        .then(|| SameEvent::new(cfg, ollama))
+        .transpose()?;
+    let guard = Guard {
+        entities: &entities,
+        unique: &unique,
+        same_event: check.as_ref(),
+    };
+    let (mut chosen, mut dups) = choose(waiting, &recent, slots, &guard).await;
     for (cat, cap) in quotas {
         let used = today.iter().filter(|j| &j.category == cat).count();
         let candidates: Vec<Judged> = extra
@@ -536,13 +555,9 @@ pub async fn run(
             "  quota '{cat}': {used}/{cap} approved today, {} waiting.",
             candidates.len()
         );
-        let (c, d) = choose(
-            candidates,
-            &recent,
-            cap.saturating_sub(used),
-            &entities,
-            &unique,
-        );
+        // Also against what this pass has just chosen: the same event may sit in two categories.
+        let approved: Vec<Judged> = recent.iter().chain(&chosen).cloned().collect();
+        let (c, d) = choose(candidates, &approved, cap.saturating_sub(used), &guard).await;
         chosen.extend(c);
         dups.extend(d);
     }
@@ -566,34 +581,58 @@ pub async fn run(
     Ok(())
 }
 
-/// Daily selection (ADR 008 + ADR 029): walks the waiting candidates best first and approves up to `slots`.
+/// What [`choose`] uses to recognise a repeated event.
+pub struct Guard<'a> {
+    pub entities: &'a dyn Fn(&Judged) -> Entities,
+    /// Ids that are never duplicates, nor the original of one: one scoreboard item is one game, and a story about the
+    /// same star's previous game is another event (ADR 036).
+    pub unique: &'a HashSet<i64>,
+    /// The model's check (ADR 037), asked only about a story the entity rule lets through.
+    pub same_event: Option<&'a SameEvent<'a>>,
+}
+
+/// Daily selection (ADR 008 + ADR 029 + ADR 037): walks the waiting candidates best first and approves up to `slots`.
 /// A candidate that is the same single-subject event as an already approved item (`approved`, or one chosen
-/// earlier in this pass) of the same category within `ENTITY_WINDOW` is returned as a duplicate with the title of
-/// the item it repeats, and does not use a slot. Ids in `unique` are never duplicates: one scoreboard item is one game,
-/// and a story about the same star's previous game is another event (ADR 036). Returns `(to approve, duplicates)`.
-pub fn choose(
+/// earlier in this pass) of the same category within `ENTITY_WINDOW`, or that the model confirms as the same event as
+/// one of them, is returned as a duplicate with the title of the item it repeats, and does not use a slot. Returns
+/// `(to approve, duplicates)`.
+pub async fn choose(
     waiting: Vec<Judged>,
     approved: &[Judged],
     slots: usize,
-    entities: &dyn Fn(&Judged) -> Entities,
-    unique: &HashSet<i64>,
+    guard: &Guard<'_>,
 ) -> (Vec<Judged>, Vec<(Judged, String)>) {
-    let mut taken: Vec<(Judged, Entities)> =
-        approved.iter().map(|j| (j.clone(), entities(j))).collect();
+    let mut taken: Vec<(Judged, Entities)> = approved
+        .iter()
+        .map(|j| (j.clone(), (guard.entities)(j)))
+        .collect();
     let (mut chosen, mut dups) = (Vec::new(), Vec::new());
     for cand in waiting {
         if chosen.len() >= slots {
             break;
         }
-        let ents = entities(&cand);
-        let twin = taken.iter().find(|(t, te)| {
-            !unique.contains(&cand.id)
-                && t.category == cand.category
-                && (t.when - cand.when).abs() <= ENTITY_WINDOW
-                && dedup::same_subject_event(te, &ents)
-        });
-        if let Some((t, _)) = twin {
-            dups.push((cand, t.title.clone()));
+        let ents = (guard.entities)(&cand);
+        let mut twin = None;
+        if !guard.unique.contains(&cand.id) {
+            twin = taken
+                .iter()
+                .find(|(t, te)| {
+                    t.category == cand.category
+                        && (t.when - cand.when).abs() <= ENTITY_WINDOW
+                        && dedup::same_subject_event(te, &ents)
+                })
+                .map(|(t, _)| t.title.clone());
+            if let (None, Some(check)) = (&twin, guard.same_event) {
+                let earlier: Vec<&Judged> = taken
+                    .iter()
+                    .map(|(t, _)| t)
+                    .filter(|t| !guard.unique.contains(&t.id))
+                    .collect();
+                twin = check.twin(&cand, &earlier).await.map(|t| t.title.clone());
+            }
+        }
+        if let Some(title) = twin {
+            dups.push((cand, title));
         } else {
             taken.push((cand.clone(), ents));
             chosen.push(cand);
@@ -923,15 +962,76 @@ mod tests {
         }
     }
 
-    #[test]
-    fn selection_skips_a_second_report_of_the_same_event() {
+    /// The entity rule alone (no model).
+    fn guard(unique: &HashSet<i64>) -> Guard<'_> {
+        Guard {
+            entities: &ents,
+            unique,
+            same_event: None,
+        }
+    }
+
+    /// With the model check on: a repeated event frees its slot for the next story, and scoreboard games are left out
+    /// of both sides of the comparison.
+    #[tokio::test]
+    async fn the_model_check_frees_the_slot_of_a_repeated_event() {
+        use wiremock::matchers::body_string_contains;
+        use wiremock::{Mock, MockServer, ResponseTemplate};
+        let server = MockServer::start().await;
+        for (marker, content) in [
+            ("NEW:\\nClub sale", r#"{"reason": "r", "same_as": 1}"#),
+            ("NEW:\\nUnrelated", r#"{"reason": "r", "same_as": 0}"#),
+            (
+                "B: Club sale",
+                r#"{"event_a": "a", "event_b": "b", "same_event": true}"#,
+            ),
+        ] {
+            Mock::given(body_string_contains(marker))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "message": {"role": "assistant", "content": content},
+                    "done": true, "done_reason": "stop",
+                })))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let mut cfg = Config::load(std::path::Path::new(".")).unwrap();
+        cfg.global.ollama.url = server.uri();
+        cfg.global.models.editor = ModelSpec::Local("m".into());
+        let llm = Llm::new(&cfg.global).unwrap();
+        let check = SameEvent::new(&cfg, &llm).unwrap();
+        let unique = HashSet::from([20, 21]);
+        let guard = Guard {
+            same_event: Some(&check),
+            ..guard(&unique)
+        };
+        let approved = [
+            judged(20, "games", 0, "Final score, game one"),
+            judged(10, "trades", 0, "Club sold"),
+        ];
+        let waiting = vec![
+            judged(11, "league_business", 2, "Club sale agreed"),
+            judged(21, "games", 2, "Final score, game two"),
+            judged(12, "trades", 2, "Unrelated"),
+        ];
+        let (chosen, dups) = choose(waiting, &approved, 2, &guard).await;
+        let ids: Vec<i64> = chosen.iter().map(|j| j.id).collect();
+        assert_eq!(ids, [21, 12]);
+        assert_eq!((dups[0].0.id, dups[0].1.as_str()), (11, "Club sold"));
+        for r in server.received_requests().await.unwrap() {
+            assert!(!String::from_utf8_lossy(&r.body).contains("Final score"));
+        }
+    }
+
+    #[tokio::test]
+    async fn selection_skips_a_second_report_of_the_same_event() {
         let waiting = vec![
             judged(1, "injuries", 10, "Raptors lose Kawhi"),
             judged(2, "injuries", 12, "Kawhi injury: two more months"),
             judged(3, "injuries", 12, "Another Raptors player hurt"),
             judged(4, "trades", 12, "Unrelated"),
         ];
-        let (chosen, dups) = choose(waiting, &[], 3, &ents, &HashSet::new());
+        let (chosen, dups) = choose(waiting, &[], 3, &guard(&HashSet::new())).await;
         let ids: Vec<i64> = chosen.iter().map(|j| j.id).collect();
         assert_eq!(ids, [1, 3, 4]);
         assert_eq!(dups.len(), 1);
@@ -941,52 +1041,52 @@ mod tests {
         );
     }
 
-    #[test]
-    fn selection_compares_with_earlier_approvals_by_category_and_window() {
+    #[tokio::test]
+    async fn selection_compares_with_earlier_approvals_by_category_and_window() {
         let earlier = [judged(1, "injuries", 0, "Kawhi out")];
         // same category, 3 h apart: duplicate of an approval from a previous run.
         let (c, d) = choose(
             vec![judged(2, "injuries", 3, "Kawhi, again")],
             &earlier,
             5,
-            &ents,
-            &HashSet::new(),
-        );
+            &guard(&HashSet::new()),
+        )
+        .await;
         assert!(c.is_empty() && d.len() == 1);
         // other category, or more than 24 h apart: a different story.
         let (c, d) = choose(
             vec![judged(2, "trades", 3, "Kawhi trade")],
             &earlier,
             5,
-            &ents,
-            &HashSet::new(),
-        );
+            &guard(&HashSet::new()),
+        )
+        .await;
         assert_eq!((c.len(), d.len()), (1, 0));
         let (c, d) = choose(
             vec![judged(5, "injuries", 30, "Kawhi, next day")],
             &earlier,
             5,
-            &ents,
-            &HashSet::new(),
-        );
+            &guard(&HashSet::new()),
+        )
+        .await;
         assert_eq!((c.len(), d.len()), (1, 0));
         // a scoreboard item is its own game even if it looks like an approved story (ADR 036).
         let (c, d) = choose(
             vec![judged(2, "injuries", 3, "Kawhi, again")],
             &earlier,
             5,
-            &ents,
-            &HashSet::from([2]),
-        );
+            &guard(&HashSet::from([2])),
+        )
+        .await;
         assert_eq!((c.len(), d.len()), (1, 0));
         // duplicates do not use slots; no slots left approves nothing.
         let (c, _) = choose(
             vec![judged(4, "trades", 3, "x")],
             &earlier,
             0,
-            &ents,
-            &HashSet::new(),
-        );
+            &guard(&HashSet::new()),
+        )
+        .await;
         assert!(c.is_empty());
     }
 }

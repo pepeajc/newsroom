@@ -16,6 +16,8 @@ extra_daily_quota = { previews = 5, games = 8 }
 category_threshold = { previews = 5 }
 # `run` writes the box-score chronicles first, up to publish, then fetches again and does the rest (ADR 034).
 first_pass = "results"
+# Before approving a story, ask the editor model if it repeats an approved one (ADR 037; ~6-15 s per story).
+same_event_check = true
 
 # Games from the ESPN scoreboard always pass (ADR 036): the source says what they are; the editor's score only ranks them
 # inside the daily quotas above.

@@ -25,6 +25,7 @@ cargo clippy --all-targets
 cargo run -- config check                    # validate config/, print summary
 cargo run -- fetch --area nba [--dry-run --bodies 2 [--full-body]]   # store new items in data/news.db / live listings + bodies
 cargo run -- evaluate --area nba --limit 10  # prefilter + editor (needs Ollama); `--labelled tests/eval/nba/editor.toml` = quality check, no DB writes
+cargo run -- evaluate --area nba --same-event tests/eval/nba/same_event.toml  # repeated-event battery (~7 min, no DB writes)
 cargo run -- kb validate --area nba          # check KB cards; `kb search --area nba "<text>" [--date D]` = entities + relations
 python3 scripts/kb/nba_players.py            # NBA.com rosters + Wikidata → data/kb-import/nba-players-<date>.json
 cargo run -- kb import --area nba <file.json> [--dry-run]   # create new cards only; report in kb/_proposals/
@@ -56,6 +57,7 @@ cargo run -- serve [--port 8787]             # local dashboard: timer status, sc
 | cloud.rs | OpenAI-compatible `/chat/completions` client (Cloudflare Workers AI): inline `json_schema`, `reasoning_effort`, `usage.neurons`, 429/5xx retries (ADR 020) | post-8 |
 | llm.rs | dispatch by `ModelSpec`: local Ollama or cloud, one contract for every caller (ADR 020) | post-8 |
 | envfile.rs | loads `env.local` (git-ignored) for credentials; process environment wins (ADR 020) | post-8 |
+| same_event.rs | daily selection: does a story repeat an approved event? find + confirm with the editor model (ADR 037), `--same-event` battery | post-8 |
 | editor.rs | editor agent: one item per story, batched scoring/routing, validation, daily selection (ADR 008) | 4 |
 | kb.rs | KB cards (strict front matter), `kb/relations.toml` rules, `validate`, alias index (Aho-Corasick), temporal graph + 1–2 hop paths (ADR 010), `Tagger` for story grouping (ADR 013) | 5 |
 | kb_import.rs | `kb import`: JSON records → new cards (never edits existing), shared aliases → ambiguous, report (ADR 011) | 5 |

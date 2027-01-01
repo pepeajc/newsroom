@@ -322,6 +322,9 @@ pub struct AreaGeneral {
     /// new fetch (ADR 034): `results` = the night's game chronicles are ready before anything else is written.
     #[serde(default)]
     pub first_pass: Option<SourceKind>,
+    /// Ask the editor model whether a story about to be approved repeats an approved one (ADR 037).
+    #[serde(default)]
+    pub same_event_check: bool,
     /// Stories from a source of this kind always pass, with this category and writers (ADR 036): the source already
     /// says what the item is, so the editor's score only ranks them inside the daily quota.
     #[serde(default)]

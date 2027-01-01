@@ -19,6 +19,7 @@ mod output;
 mod pipeline;
 mod prefilter;
 mod progress;
+mod same_event;
 mod serve;
 mod sysd;
 mod verifier;
@@ -79,6 +80,9 @@ enum Command {
         /// Score a labelled set (TOML) instead of the database and report accuracy.
         #[arg(long, value_name = "FILE")]
         labelled: Option<PathBuf>,
+        /// Run the same-event battery (TOML, ADR 037) instead: missed and false duplicates, no database.
+        #[arg(long, value_name = "FILE", conflicts_with = "labelled")]
+        same_event: Option<PathBuf>,
     },
     /// Download approved articles and build their fact sheets (ADR 014).
     Facts {
@@ -287,6 +291,20 @@ fn main() -> Result<()> {
             tokio::runtime::Runtime::new()?
                 .block_on(editor::eval_labelled(&cfg, area, &ollama, &file))
         }
+        Command::Evaluate {
+            area: Some(area),
+            same_event: Some(file),
+            ..
+        } => {
+            let area = cfg.area(&area)?;
+            let llm = llm::Llm::new(&cfg.global)?;
+            tokio::runtime::Runtime::new()?
+                .block_on(same_event::eval_battery(&cfg, area, &llm, &file))
+        }
+        Command::Evaluate {
+            same_event: Some(_),
+            ..
+        } => bail!("--same-event requires --area"),
         Command::Evaluate {
             labelled: Some(_), ..
         } => bail!("--labelled requires --area"),
