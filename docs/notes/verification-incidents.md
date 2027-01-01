@@ -21,6 +21,17 @@ Prefer deterministic fixes (A, facts drops) over prompt wording: prompts lower t
 
 ## Log
 
+### 2027-01-01 — story 739 (recap, 2026-12-23, delivered): "Para los LA Clippers, Rui Hachimura anotó 23 puntos"
+- The box score said Denver Nuggets (traded 2026-12-17). Same class: story 1100 (`verified`) lists Jordan Poole among
+  Portland's scorers (source: Brooklyn). 11 stored box-score facts had their team overwritten.
+- Failing layer: **facts**. `reconcile_teams` replaced the right team with the one of a card dated 2026-12-08; the
+  verifiers compare with that same sheet and KB, so they could not see it. The roster report of 2026-12-29 listed most
+  of these players and had not been applied.
+- Fix: the team the source states wins (ADR 014 amendment 2027-01-01). 16 cards updated from
+  `kb/_proposals/nba/done/card-updates-2027-01-01.patch`.
+- Regression: unit test `a_team_stated_by_the_source_wins_over_an_outdated_card` and a case in the KB team check test.
+  No battery trap: the sheet itself was wrong, which a draft-versus-sheet trap cannot express.
+
 ### 2026-12-18 — story 568 (recap, `verified`): Klay Thompson "por los Clippers", "45/50"
 - Draft: «Por los Clippers, Klay Thompson anotó 14 puntos con una efectividad de 45/50, encestando 4 de sus 8 intentos
   de triple.» Thompson plays for Miami (KB card; the fact itself had `team: Miami Heat`). Source (SI): "14 points on

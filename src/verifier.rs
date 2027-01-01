@@ -486,7 +486,8 @@ fn check_teams(body: &str, sheet: &FactSheet, issues: &mut Vec<Issue>) {
 
 /// Same opening construction, judged by the KB instead of the sheet: the team named after "Por" must be one of the
 /// `plays_for` teams of every KB player named in the sentence on the event date. Catches a player the sheet does not
-/// carry a team for. Players without a `plays_for` relation on that date are skipped (the KB does not know).
+/// carry a team for. Players without a `plays_for` relation on that date are skipped (the KB does not know), and so are
+/// those whose team the source states in the evidence: [`check_teams`] judges them, the card may predate a trade.
 fn check_teams_kb(
     body: &str,
     sheet: &FactSheet,
@@ -502,6 +503,13 @@ fn check_teams_kb(
         return;
     };
     let kb = &tagger.kb;
+    let evidence: Vec<&str> = sheet
+        .facts
+        .iter()
+        .filter(|f| f.origin == "S")
+        .map(|f| f.evidence.as_str())
+        .collect();
+    let stated = crate::facts::stated_teams(&evidence.join("\n"), tagger);
     for sentence in sentences(body) {
         let Some(phrase) = opening_team_phrase(sentence) else {
             continue;
@@ -519,7 +527,7 @@ fn check_teams_kb(
         }
         for m in tagger.index.scan(kb, sentence, date).mentions {
             let card = &kb.cards[m.card];
-            if card.kind != Kind::Player {
+            if card.kind != Kind::Player || stated.contains_key(&m.card) {
                 continue;
             }
             let own: Vec<usize> = kb
@@ -1418,6 +1426,11 @@ mod tests {
         assert!(bad[0].detail.contains("Miami Heat"), "{bad:?}");
         assert!(run_kb(&sheet, "Por el Heat, Klay Thompson anotó 14 puntos.").is_empty());
         assert!(run_kb(&sheet, "Klay Thompson anotó 14 puntos ante los Clippers.").is_empty());
+        // The source states another team (trade after the card was written): the KB does not judge.
+        let mut traded = sheet.clone();
+        traded.facts[0].origin = "S".into();
+        traded.facts[0].evidence = "Klay Thompson (Los Angeles Clippers): 14 points".into();
+        assert!(run_kb(&traded, "Por los Clippers, Klay Thompson anotó 14 puntos.").is_empty());
         // Unknown date: nothing to judge.
         sheet.event_date = None;
         assert!(run_kb(&sheet, "Por los Clippers, Klay Thompson anotó 14 puntos.").is_empty());

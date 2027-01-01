@@ -15,7 +15,7 @@ use jiff::civil::Date;
 use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use unicode_normalization::UnicodeNormalization;
 
@@ -519,13 +519,110 @@ pub fn build_sheet(answer: &Value, input: &Input) -> Result<Built> {
     })
 }
 
+/// Teams the source itself states for KB players, as `Name (Team)` (a box score line, a transactions list):
+/// player card -> team card. Only an exact team name between the brackets counts ("(vs. Lakers)" does not), and a
+/// player with two different teams in the text is left out.
+pub fn stated_teams(text: &str, tagger: &Tagger) -> HashMap<usize, usize> {
+    use crate::kb::Kind;
+    let kb = &tagger.kb;
+    let text = norm(text);
+    let mut stated: HashMap<usize, Option<usize>> = HashMap::new();
+    for (open, _) in text.match_indices(" (") {
+        let inside = &text[open + 2..];
+        let Some(inside) = inside.find(')').map(|end| &inside[..end]) else {
+            continue;
+        };
+        let exact = |c: &crate::kb::Card| {
+            std::iter::once(&c.name)
+                .chain(&c.aliases)
+                .chain(&c.nicknames)
+                .chain(&c.official_name)
+                .any(|n| norm(n) == inside)
+        };
+        let Some(team) = kb
+            .cards
+            .iter()
+            .position(|c| c.kind == Kind::Team && exact(c))
+        else {
+            continue;
+        };
+        // The longest card name that ends right before the bracket ("Gary Trent Jr." over a shorter alias).
+        let before = &text[..open];
+        let player = kb
+            .cards
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.kind == Kind::Player)
+            .flat_map(|(i, c)| {
+                std::iter::once(&c.name)
+                    .chain(&c.aliases)
+                    .map(move |n| (i, norm(n)))
+            })
+            .filter(|(_, n)| {
+                before
+                    .strip_suffix(n.as_str())
+                    .is_some_and(|rest| !rest.ends_with(char::is_alphanumeric))
+            })
+            .max_by_key(|(_, n)| n.len());
+        if let Some((player, _)) = player {
+            stated
+                .entry(player)
+                .and_modify(|t| *t = t.filter(|&t| t == team))
+                .or_insert(Some(team));
+        }
+    }
+    stated
+        .into_iter()
+        .filter_map(|(p, t)| t.map(|t| (p, t)))
+        .collect()
+}
+
+/// Players whose `plays_for` team in the KB on `day` is not the one the source states: the card is out of date.
+/// Returns player card -> the KB teams that no longer hold.
+pub fn outdated_teams(
+    stated: &HashMap<usize, usize>,
+    tagger: &Tagger,
+    day: Date,
+) -> BTreeMap<usize, Vec<usize>> {
+    let kb = &tagger.kb;
+    stated
+        .iter()
+        .filter_map(|(&player, team)| {
+            let own: Vec<usize> = kb
+                .own_relations_on(player, day)
+                .into_iter()
+                .filter(|(r, _)| r.kind == "plays_for")
+                .filter_map(|(r, _)| kb.index_of(&r.target))
+                .collect();
+            (!own.is_empty() && !own.contains(team)).then_some((player, own))
+        })
+        .collect()
+}
+
+/// Removes the K facts that tie a player to a team the source contradicts ([`outdated_teams`]).
+fn drop_outdated_k(k: &mut Vec<Fact>, outdated: &BTreeMap<usize, Vec<usize>>, tagger: &Tagger) {
+    let cards = &tagger.kb.cards;
+    k.retain(|f| {
+        !outdated.iter().any(|(&p, teams)| {
+            (f.subject == cards[p].name || f.text.contains(&cards[p].name))
+                && teams.iter().any(|&t| f.text.contains(&cards[t].name))
+        })
+    });
+}
+
 /// The model's `event_date` if it is a real date close to the publication date, else `None`
 /// (a wrong date is an invention; a missing one only costs a "recently").
 /// Compares the `team` the facts model gave each fact with the KB: when the subject is a KB player with `plays_for`
 /// relations on `day` and the named team is a KB team that is none of them, the model got the team wrong (story 514:
 /// Cooper Flagg filed under the 76ers). One KB team: the field is corrected. Several: the fact is dropped, since
-/// nothing says which one is meant. Subjects or teams the KB does not know are left alone. Returns what was fixed.
-pub fn reconcile_teams(built: &mut Built, tagger: &Tagger, day: Date) -> Vec<String> {
+/// nothing says which one is meant. Subjects or teams the KB does not know are left alone. A team the source states for
+/// the player (`stated`, [`stated_teams`]) wins over the KB, whose card may predate a trade. Returns what was fixed.
+pub fn reconcile_teams(
+    built: &mut Built,
+    tagger: &Tagger,
+    day: Date,
+    stated: &HashMap<usize, usize>,
+) -> Vec<String> {
     use crate::kb::Kind;
     let kb = &tagger.kb;
     let cards_of = |text: &str, kind: Kind| -> Vec<usize> {
@@ -543,7 +640,15 @@ pub fn reconcile_teams(built: &mut Built, tagger: &Tagger, day: Date) -> Vec<Str
     for mut f in std::mem::take(&mut built.sheet.facts) {
         let players = cards_of(&f.subject, Kind::Player);
         let named = cards_of(&f.team, Kind::Team);
-        if let ([player], false) = (players.as_slice(), named.is_empty()) {
+        if let ([player], false) = (players.as_slice(), named.is_empty())
+            && let Some(team) = stated.get(player)
+        {
+            if !named.contains(team) {
+                let (who, team) = (&kb.cards[*player].name, kb.cards[*team].name.clone());
+                fixed.push(format!("{who}: team «{}» -> {team} (source)", f.team));
+                f.team = team;
+            }
+        } else if let ([player], false) = (players.as_slice(), named.is_empty()) {
             let own: Vec<usize> = kb
                 .own_relations_on(*player, day)
                 .into_iter()
@@ -802,8 +907,18 @@ async fn one(
         .as_deref()
         .and_then(|d| d.parse().ok())
         .unwrap_or_else(|| utc_date(a.when));
+    let stated = tagger.map(|t| stated_teams(text, t)).unwrap_or_default();
+    let outdated = tagger
+        .map(|t| outdated_teams(&stated, t, day))
+        .unwrap_or_default();
     if let Some(t) = tagger {
-        for note in reconcile_teams(&mut built, t, day) {
+        for &p in outdated.keys() {
+            println!(
+                "       KB outdated: {} plays for {} in the source; update the card",
+                t.kb.cards[p].name, t.kb.cards[stated[&p]].name
+            );
+        }
+        for note in reconcile_teams(&mut built, t, day, &stated) {
             println!("       team fixed: {note}");
         }
         let n = drop_foreign_results(&mut built, t, day);
@@ -817,7 +932,9 @@ async fn one(
     let k = tagger
         .map(|t| {
             let ctx = format!("{}\n{text}", a.title);
-            kfacts::k_facts(t, &ctx, day, kb, built.sheet.facts.len())
+            let mut k = kfacts::k_facts(t, &ctx, day, kb, built.sheet.facts.len());
+            drop_outdated_k(&mut k, &outdated, t);
+            k
         })
         .unwrap_or_default();
     let k_count = k.len();
@@ -1154,7 +1271,12 @@ mod tests {
             &input(text),
         )
         .unwrap();
-        let fixed = reconcile_teams(&mut built, &tagger, "2026-12-18".parse().unwrap());
+        let fixed = reconcile_teams(
+            &mut built,
+            &tagger,
+            "2026-12-18".parse().unwrap(),
+            &HashMap::new(),
+        );
         assert_eq!(fixed.len(), 1, "{fixed:?}");
         let facts = &built.sheet.facts;
         assert_eq!(facts.len(), 2, "{facts:?}");
@@ -1163,6 +1285,74 @@ mod tests {
         assert_eq!(facts[1].team, "76ers");
         assert_eq!(facts[1].id, "f2");
         assert!(built.dropped[0].reason.contains("contradicts the KB"));
+    }
+
+    /// Incident 2026-12-23 (story 739): the card was older than the trade and overwrote the box score's team.
+    #[test]
+    fn a_team_stated_by_the_source_wins_over_an_outdated_card() {
+        use crate::kb::{Kb, RelationKind, parse_card};
+        use std::path::Path;
+        let card = |id: &str, kind: &str, name: &str, extra: &str| {
+            parse_card(
+                &format!("+++\nid = \"{id}\"\nkind = \"{kind}\"\nname = \"{name}\"\nupdated = 2026-12-08\n{extra}+++\n"),
+                Path::new("c.md"),
+            )
+            .unwrap()
+        };
+        let clippers = "[[relations]]\nkind = \"plays_for\"\ntarget = \"clippers\"\n";
+        let cards = vec![
+            card(
+                "nuggets",
+                "team",
+                "Denver Nuggets",
+                "nicknames = [\"Nuggets\"]\n",
+            ),
+            card(
+                "clippers",
+                "team",
+                "Los Angeles Clippers",
+                "aliases = [\"LA Clippers\"]\n",
+            ),
+            card("rui-hachimura", "player", "Rui Hachimura", clippers),
+            card("kris-dunn", "player", "Kris Dunn", clippers),
+        ];
+        let kinds = BTreeMap::from([("plays_for".to_string(), RelationKind::default())]);
+        let tagger = Tagger::new(Kb::from_cards(cards, kinds)).unwrap();
+        let day: Date = "2026-12-23".parse().unwrap();
+        let text = "Rui Hachimura (Denver Nuggets): 23 points. Kris Dunn (vs. Denver Nuggets) had 8 points.";
+        let stated = stated_teams(text, &tagger);
+        assert_eq!(stated, HashMap::from([(2, 0)]), "only an exact team counts");
+        // A player with two teams in the text is not decided by the source.
+        let both = "Rui Hachimura (Nuggets) scored. Rui Hachimura (LA Clippers) scored.";
+        assert!(stated_teams(both, &tagger).is_empty());
+
+        let fact = |t: &str, subject: &str, team: &str| {
+            json!({"kind": "datum", "text": t, "subject": subject, "team": team, "scope": "game",
+                   "evidence": t})
+        };
+        for (model_team, notes) in [("Denver Nuggets", 0), ("LA Clippers", 1)] {
+            let line = "Rui Hachimura (Denver Nuggets): 23 points";
+            let raw = sheet(
+                vec![fact(line, "Rui Hachimura", model_team)],
+                vec![],
+                "2026-12-23",
+            );
+            let mut built = build_sheet(&raw, &input(text)).unwrap();
+            let fixed = reconcile_teams(&mut built, &tagger, day, &stated);
+            assert_eq!(fixed.len(), notes, "{fixed:?}");
+            assert_eq!(built.sheet.facts[0].team, "Denver Nuggets");
+        }
+
+        // The card's stale membership does not come back as a K fact; the other player's stays.
+        let settings = KbSettings {
+            max_cards_per_story: 10,
+            max_k_chars: 2000,
+        };
+        let outdated = outdated_teams(&stated, &tagger, day);
+        let mut k = kfacts::k_facts(&tagger, text, day, &settings, 1);
+        drop_outdated_k(&mut k, &outdated, &tagger);
+        assert!(k.iter().all(|f| !f.text.contains("Hachimura")), "{k:?}");
+        assert!(k.iter().any(|f| f.text.contains("Kris Dunn")), "{k:?}");
     }
 
     #[test]

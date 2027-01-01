@@ -60,3 +60,12 @@ event date. Nothing is judged when the sheet has no such player. Over every stor
 628 one. Limit: it does not catch a wrong winner when the story's team is one of the two (Dallas–Bulls written as
 Bulls beat Dallas); the box score of the same game would be needed for that.
 
+## Amendment 2027-01-01 — the source's own team wins over the KB
+`reconcile_teams` trusted the KB without condition, so a card older than a trade overwrote a correct team (story 739: the
+box score said "Rui Hachimura (Denver Nuggets)", the sheet was "fixed" to the Clippers and the chronicle went out wrong).
+`facts::stated_teams` reads every literal `Name (Team)` of the article (exact team name, one team per player) and that
+team wins: the fact keeps or gets it, the K facts that tie the player to the outdated team are dropped, and
+Verification A's KB team check skips the player. Each contradiction is printed as `KB outdated: …` in the run log.
+Replayed over 317 stored bodies: 22 contradictions, all real trades; none left once the cards were updated in a copy.
+Limit: prose that names the new team without brackets ("Davis, now with Golden State") still follows the KB, so the
+weekly roster report (ADR 012) must be reviewed the same week.
