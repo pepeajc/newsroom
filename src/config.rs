@@ -476,7 +476,11 @@ pub struct WriterProfile {
     /// Paths relative to `writers/`, or `@common/<file>` for `config/skills/`.
     #[serde(default)]
     pub skills: Vec<String>,
+    /// What the writer is asked for (and what triggers its one retry when short).
     pub word_range: [u32; 2],
+    /// Fewest words a clean draft may have and still be published; default: `word_range[0]` (ADR 024 amendment).
+    #[serde(default)]
+    pub min_publish_words: Option<u32>,
     /// Title of the digest section this writer's drafts go in (ADR 028). Default "News".
     #[serde(default)]
     pub section: Option<String>,
@@ -484,6 +488,14 @@ pub struct WriterProfile {
     /// writer needs a `schedule` item). Without one the pair is skipped at `write`, never guessed.
     #[serde(default)]
     pub requires_source: Option<SourceKind>,
+}
+
+impl WriterProfile {
+    /// The length gate of `verify`: `min_publish_words` (or the range minimum) up to the range maximum.
+    pub fn publish_range(&self) -> [u32; 2] {
+        let [min, max] = self.word_range;
+        [self.min_publish_words.unwrap_or(min), max]
+    }
 }
 
 // ---------------------------------------------------------------- export (schema v2 typing)
@@ -1022,6 +1034,14 @@ impl Area {
                     w.id
                 ));
             }
+            if w.min_publish_words
+                .is_some_and(|m| m == 0 || m > w.word_range[0])
+            {
+                err(format!(
+                    "writer '{}': min_publish_words must be between 1 and the word_range minimum",
+                    w.id
+                ));
+            }
             for rel in std::iter::once(&w.persona).chain(w.skills.iter()) {
                 let path = self.resolve_asset(rel, common_skills_dir);
                 if !path.is_file() {
@@ -1418,12 +1438,21 @@ mod tests {
         let cfg = Config::load(&repo_root()).unwrap();
         let nba = cfg.area("nba").unwrap();
         let fits = |writer: &str, words: u32| {
-            let [min, max] = nba.writer(writer).unwrap().word_range;
+            let [min, max] = nba.writer(writer).unwrap().publish_range();
             (min..=max).contains(&words)
         };
         assert!(fits("recap", 128));
         assert!(fits("recap", 136));
         assert!(fits("market", 144));
+        // Amendment 2027-01-02: clean drafts that told their whole sheet.
+        assert!([104, 106, 110].iter().all(|w| fits("recap", *w)));
+        assert!([97, 117, 133].iter().all(|w| fits("market", *w)));
+        // Shorter recaps, and short analyst / explainer pieces, still go to a human.
+        assert!(!fits("recap", 88));
+        assert!(!fits("analyst", 219));
+        assert!(!fits("explainer", 163));
+        // The writer still aims at the old minimum, which also triggers its retry.
+        assert_eq!(nba.writer("recap").unwrap().word_range[0], 120);
     }
 
     #[test]

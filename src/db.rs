@@ -245,6 +245,8 @@ pub struct DraftRow {
     pub file_path: String,
     pub verification: String,
     pub sheet: String,
+    /// JSON of `verifier::Report`; absent until the draft is verified.
+    pub report: Option<String>,
 }
 
 /// The editor's verdict on one article.
@@ -1031,7 +1033,7 @@ impl Db {
     /// Drafts of the area (all, newest first) with their fact sheet; `pending_only` keeps `pending` ones.
     pub fn drafts_of_area(&self, area: &str, pending_only: bool) -> Result<Vec<DraftRow>> {
         let mut stmt = self.conn.prepare(
-            "SELECT d.story_id, d.writer_id, d.file_path, d.verification, fs.json
+            "SELECT d.story_id, d.writer_id, d.file_path, d.verification, fs.json, d.report
              FROM drafts d
              JOIN fact_sheets fs ON fs.story_id = d.story_id
              WHERE d.story_id IN (SELECT story_id FROM articles WHERE area = ?1)
@@ -1045,6 +1047,7 @@ impl Db {
                 file_path: r.get(2)?,
                 verification: r.get(3)?,
                 sheet: r.get(4)?,
+                report: r.get(5)?,
             })
         })?;
         rows.collect::<std::result::Result<_, _>>()
@@ -1056,7 +1059,7 @@ impl Db {
         self.conn
             .query_row(
                 "SELECT (SELECT area FROM articles WHERE story_id = d.story_id LIMIT 1),
-                        d.story_id, d.writer_id, d.file_path, d.verification, fs.json
+                        d.story_id, d.writer_id, d.file_path, d.verification, fs.json, d.report
                  FROM drafts d
                  JOIN fact_sheets fs ON fs.story_id = d.story_id
                  WHERE d.story_id = ?1 AND d.writer_id = ?2",
@@ -1070,6 +1073,7 @@ impl Db {
                             file_path: r.get(3)?,
                             verification: r.get(4)?,
                             sheet: r.get(5)?,
+                            report: r.get(6)?,
                         },
                     ))
                 },

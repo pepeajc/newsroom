@@ -39,3 +39,18 @@ The writers covered all S facts in those drafts; reaching the old minimums would
 
 ## Amendment (2026-12-24): previews
 - `preview` minimum 120 → **70**: scoreboard items give ~7 facts and faithful drafts have 83–101 words (ADR 034).
+
+## Amendment (2027-01-02): a publishing minimum apart from the writing target
+- Of the 24 drafts in `needs_review`, 14 were there only for their length (13 short, one 5 words over): no failed check,
+  no flagged sentence. Read against their sheets and sources:
+  - `recap` / `market` with 97–117 words (362, 789, 972, 716, 853): they tell what the sheet holds. The user had also
+    approved a 133-word `market` by hand (478).
+  - `analyst` / `explainer` (7 drafts, 942 included): at least 3 carry a wrong statement that the verifier accepted (1067 twice, 1071).
+- New optional `min_publish_words` in a writer profile: the gate of `verify` is `min_publish_words`–`word_range` max.
+  `word_range` stays what the prompt asks for and what triggers the short-draft retry (ADR 016), so drafts do not get
+  shorter because the gate is lower. NBA: `recap` **100**, `market` **95**. Validation: between 1 and the range minimum.
+- `analyst` and `explainer` keep their gate. Length is not a faithfulness check, it stopped those errors by chance, but
+  with at least 3 wrong of 7 a human should keep reading them until the causes are fixed (`verification-incidents.md`).
+- The upper limit stays: one case (942, 455 of 450 words) is not enough to move it.
+- The dashboard shows why each draft is held (`verifier::review_reasons`). Drafts already in review are not re-verified
+  or published by this change: those now inside the limits say so, and a human approves them.

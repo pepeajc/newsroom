@@ -41,6 +41,7 @@
   .draft-card.approved-anim { opacity:0; transform:translateX(20px); }
   .draft-header { display:flex; justify-content:space-between; align-items:start; margin-bottom:12px; }
   .draft-title { font-size:16px; font-weight:600; margin:0 0 4px; }
+  .draft-reasons { margin-top:4px; font-size:13px; color:var(--warn); }
   .draft-meta { display:flex; flex-wrap:wrap; gap:12px; font-size:13px; color:var(--muted); }
   .badge { padding:2px 8px; border-radius:4px; font-size:12px; font-weight:600; }
   .badge.verified { background:var(--ok); color:#fff; }
@@ -639,6 +640,9 @@ function renderDraftCard(d, area) {
   meta.append(el('span', '', d.words + ' words'));
   if (d.verification !== 'approved_manual') meta.append(el('span', '', 'attempts: ' + d.attempts));
   left.append(meta);
+  if (d.review_reasons && d.review_reasons.length) {
+    left.append(el('div', 'draft-reasons', 'Held: ' + d.review_reasons.join(' · ')));
+  }
   header.append(left, el('span', 'badge ' + d.verification, STATE_LABELS[d.verification] || d.verification));
   toggle.append(header);
   toggle.onclick = () => {

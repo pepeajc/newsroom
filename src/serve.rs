@@ -130,6 +130,8 @@ struct DraftView {
     sources: Vec<StorySource>,
     body: String,
     report: Option<String>,
+    /// Why it waits for a human; empty unless `needs_review`.
+    review_reasons: Vec<String>,
     fact_sheet: Vec<FactSheetFact>,
     media: Vec<MediaView>,
 }
@@ -821,6 +823,15 @@ async fn drafts_view(cfg: &Config, area: &str, status_filter: Option<&str>) -> V
             .map(|s| parse_sources(s))
             .unwrap_or_default();
         let media = fm.get("media").map(|s| parse_media(s)).unwrap_or_default();
+        let words = fm.get("words").and_then(|s| s.parse().ok()).unwrap_or(0);
+        let review_reasons = match cfg.area(area).and_then(|a| a.writer(&row.writer_id)) {
+            Ok(w) if row.verification == "needs_review" => {
+                let stored = row.report.as_deref();
+                let parsed = stored.and_then(|r| serde_json::from_str(r).ok());
+                crate::verifier::review_reasons(parsed.as_ref(), w.publish_range(), words)
+            }
+            _ => vec![],
+        };
         drafts.push(DraftView {
             story_id: row.story_id,
             writer_id: row.writer_id.clone(),
@@ -829,10 +840,11 @@ async fn drafts_view(cfg: &Config, area: &str, status_filter: Option<&str>) -> V
             verification: row.verification.clone(),
             attempts: fm.get("attempts").and_then(|s| s.parse().ok()).unwrap_or(1),
             event_date: fm.get("event_date").cloned(),
-            words: fm.get("words").and_then(|s| s.parse().ok()).unwrap_or(0),
+            words,
             sources,
             body: body.to_string(),
             report,
+            review_reasons,
             fact_sheet,
             media,
         });

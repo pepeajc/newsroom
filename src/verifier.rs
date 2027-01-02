@@ -720,11 +720,39 @@ fn print_report(r: &Report) {
     }
 }
 
-/// A draft must stay inside its writer's `word_range` to be published (ADR 017 amendment): the range is a form
-/// rule of the profile, and faithfulness rule 6 forbids padding a short draft to reach it, so an out-of-range
+/// A draft must stay inside its writer's `publish_range` to be published (ADR 017 and 024 amendments): a form
+/// rule of the profile; and faithfulness rule 6 forbids padding a short draft to reach it, so an out-of-range
 /// draft is not retried — it goes to a human.
 fn length_ok(range: [u32; 2], words: usize) -> bool {
     (range[0]..=range[1]).contains(&(words as u32))
+}
+
+/// Why a draft waits for a human, one short line per cause, for the dashboard. `words` is the current count, so
+/// a draft held by a limit that has since been lowered says so.
+pub fn review_reasons(report: Option<&Report>, range: [u32; 2], words: usize) -> Vec<String> {
+    let [min, max] = range;
+    let mut out = vec![];
+    if (words as u32) < min {
+        out.push(format!("too short: {words} words, minimum {min}"));
+    } else if (words as u32) > max {
+        out.push(format!("too long: {words} words, maximum {max}"));
+    }
+    match report {
+        Some(r) => {
+            if !r.issues.is_empty() {
+                out.push(format!("{} failed check(s)", r.issues.len()));
+            }
+            let flagged = r.flagged().len();
+            if flagged > 0 {
+                out.push(format!("{flagged} sentence(s) flagged by the verifier"));
+            }
+            if out.is_empty() {
+                out.push("held by length, inside the current limits now".into());
+            }
+        }
+        None => out.push("no stored verification report".into()),
+    }
+    out
 }
 
 /// `verify --area <id> [--all] [--no-llm]`. With the LLM: verify, retry the writer with the concrete
@@ -852,8 +880,8 @@ pub async fn run(
         // Length is a form rule of the writer profile, and faithfulness rule 6 forbids padding a short draft to
         // reach it, so an out-of-range draft is not retried: it goes to a human as `needs_review`.
         let words = crate::writer::word_count(&b);
-        let [min, max] = writer.word_range;
-        let in_range = length_ok(writer.word_range, words);
+        let range @ [min, max] = writer.publish_range();
+        let in_range = length_ok(range, words);
         let status = if report.passes(v.max_unsupported_claims) && in_range {
             "verified"
         } else {
@@ -1269,7 +1297,7 @@ mod tests {
         assert!(r.markdown("needs_review", 2).contains("2 attempt(s)"));
     }
 
-    /// The length gate of `verify`: inside the writer's `word_range` only; the bounds are inclusive and a draft
+    /// The length gate of `verify`: inside the writer's `publish_range` only; the bounds are inclusive and a draft
     /// outside them is not retried (faithfulness rule 6 forbids padding), it goes to a human.
     #[test]
     fn length_gate_uses_the_writer_range() {
@@ -1277,6 +1305,38 @@ mod tests {
         assert!(length_ok([150, 500], 150));
         assert!(length_ok([150, 500], 500));
         assert!(!length_ok([150, 500], 501));
+    }
+
+    #[test]
+    fn review_reasons_name_each_cause() {
+        let clean = Report {
+            issues: vec![],
+            sentences: vec![],
+        };
+        let bad = Report {
+            issues: vec![Issue {
+                check: Check::Number,
+                item: "38".into(),
+                detail: "d".into(),
+            }],
+            sentences: vec![],
+        };
+        assert_eq!(
+            review_reasons(Some(&clean), [100, 500], 88),
+            ["too short: 88 words, minimum 100"]
+        );
+        assert_eq!(
+            review_reasons(Some(&bad), [200, 450], 455),
+            ["too long: 455 words, maximum 450", "1 failed check(s)"]
+        );
+        assert_eq!(
+            review_reasons(Some(&clean), [100, 500], 106),
+            ["held by length, inside the current limits now"]
+        );
+        assert_eq!(
+            review_reasons(None, [100, 500], 106),
+            ["no stored verification report"]
+        );
     }
 
     #[test]

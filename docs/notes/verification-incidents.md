@@ -73,3 +73,15 @@ cover team subjects. Fixed: `facts::drop_foreign_results` (ADR 014 amendment). N
 Not published by luck: the analyst draft was `needs_review`, but the explainer of the same story passed and went out in
 the 2026-12-21 digest (the B judge accepted the sentence). Both drafts rejected by hand 2026-12-22.
 
+
+### 2027-01-02 — errors found while reading the length-only `needs_review` drafts
+None published: all were held for being short. The verifier accepted each sentence, because the sheet says the same.
+- **1067** (analyst and explainer): "118-85". The source (Marca) printed 85-118; the ESPN box score, stored as another
+  story (1101), says 128-85. Failing layer: source. Idea: compare a final score in a sheet with the stored box score.
+- **1067**: "el partido número 127 de su carrera". Marca: "Fue el número 127 de su carrera en temporada regular", about
+  the triple-double. Failing layer: facts (lost antecedent).
+- **1071** (analyst): headline "en su cumpleaños"; the source says the eve of it. Failing layer: facts
+  (`factual_headline`, which has no evidence check).
+- **379** (recap): "vencieron 111-120"; the evidence says 120-111. Failing layer: facts; the number check accepts a
+  score in either order. Idea: in "X vencieron A-B" the first number must be the higher one.
+Status: **open**, no fix yet.

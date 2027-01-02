@@ -9,6 +9,7 @@ temperature = 0.4
 persona = "prompts/recap.md"
 skills = ["skills/game_recap.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
 word_range = [120, 500]
+min_publish_words = 100                # clean lean drafts: 104, 106, 110 words (ADR 024 amendment)
 section = "Resúmenes"                  # digest section (ADR 028)
 
 [[writers]]
@@ -29,6 +30,7 @@ temperature = 0.3
 persona = "prompts/market.md"
 skills = ["@common/source_attribution.md", "@common/absolute_dates.md", "@common/rigorous_tone.md"]
 word_range = [140, 500]
+min_publish_words = 95                 # clean lean drafts: 97, 117, 133 words (ADR 024 amendment)
 section = "Noticias"                  # digest section (ADR 028)
 
 [[writers]]
