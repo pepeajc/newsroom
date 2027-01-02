@@ -20,6 +20,7 @@ mod pipeline;
 mod prefilter;
 mod progress;
 mod same_event;
+mod scores;
 mod serve;
 mod sysd;
 mod verifier;

@@ -51,6 +51,7 @@ template for the next one.
 | [035-wait-and-retry.md](decisions/035-wait-and-retry.md) | `run` and `deliver` wait for network/Ollama; systemd retries failures |
 | [036-always-pass-sources.md](decisions/036-always-pass-sources.md) | Scoreboard games pass whatever the editor scores (`always_pass`); the score only ranks |
 | [037-same-event-model-check.md](decisions/037-same-event-model-check.md) | The editor model finds and confirms repeated events before a story is approved |
+| [038-final-score-checks.md](decisions/038-final-score-checks.md) | Final scores checked in code: winner's points first, and against the stored box score |
 | [000](decisions/000-template.md) | Template for the next ADR |
 
 ## Notes

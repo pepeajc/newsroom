@@ -58,6 +58,7 @@ cargo run -- serve [--port 8787]             # local dashboard: timer status, sc
 | llm.rs | dispatch by `ModelSpec`: local Ollama or cloud, one contract for every caller (ADR 020) | post-8 |
 | envfile.rs | loads `env.local` (git-ignored) for credentials; process environment wins (ADR 020) | post-8 |
 | same_event.rs | daily selection: does a story repeat an approved event? find + confirm with the editor model (ADR 037), `--same-event` battery | post-8 |
+| scores.rs | final scores in a sentence: winner's points first, agreement with the stored box score (ADR 038); used by `facts` and `verify` | post-8 |
 | editor.rs | editor agent: one item per story, batched scoring/routing, validation, daily selection (ADR 008) | 4 |
 | kb.rs | KB cards (strict front matter), `kb/relations.toml` rules, `validate`, alias index (Aho-Corasick), temporal graph + 1–2 hop paths (ADR 010), `Tagger` for story grouping (ADR 013) | 5 |
 | kb_import.rs | `kb import`: JSON records → new cards (never edits existing), shared aliases → ambiguous, report (ADR 011) | 5 |

@@ -9,6 +9,7 @@ use crate::kb::Tagger;
 use crate::kfacts;
 use crate::llm::Llm;
 use crate::ollama::ChatRequest;
+use crate::scores;
 use crate::writer::language_name;
 use anyhow::{Context, Result, bail};
 use jiff::civil::Date;
@@ -771,6 +772,48 @@ pub fn drop_foreign_results(built: &mut Built, tagger: &Tagger, day: Date) -> us
     before - built.sheet.facts.len()
 }
 
+/// Final scores (ADR 038): puts the winner's points first and drops the results that contradict the stored box score.
+/// Returns one note per change.
+pub fn check_scores(
+    built: &mut Built,
+    finals: &[scores::Final],
+    tagger: &Tagger,
+    day: Date,
+) -> Vec<String> {
+    let mut notes = Vec::new();
+    if let Some(t) = scores::winner_first(&built.sheet.factual_headline) {
+        notes.push(format!("score order fixed in the headline: {t}"));
+        built.sheet.factual_headline = t;
+    }
+    // The headline is not dropped: a draft that repeats its score fails the same check in `verify`.
+    if let Some(why) = scores::contradiction(&built.sheet.factual_headline, day, finals, tagger) {
+        notes.push(format!("the headline is wrong: {why}"));
+    }
+    let mut kept = Vec::new();
+    for mut f in std::mem::take(&mut built.sheet.facts) {
+        if f.origin == "S" {
+            if let Some(t) = scores::winner_first(&f.text) {
+                notes.push(format!("score order fixed: {t}"));
+                f.text = t;
+            }
+            if let Some(why) = scores::contradiction(&f.text, day, finals, tagger) {
+                notes.push(format!("result dropped: {why}"));
+                built.dropped.push(Dropped {
+                    what: snippet(&f.text),
+                    reason: why,
+                });
+                continue;
+            }
+        }
+        kept.push(f);
+    }
+    for (i, f) in kept.iter_mut().enumerate() {
+        f.id = format!("f{}", i + 1);
+    }
+    built.sheet.facts = kept;
+    notes
+}
+
 fn plausible_date(s: &str, published: Timestamp) -> Option<String> {
     let date: Date = s.trim().parse().ok()?;
     let at = date.at(12, 0, 0, 0).in_tz("UTC").ok()?.timestamp();
@@ -925,8 +968,12 @@ async fn one(
         if n > 0 {
             println!("       {n} game result(s) dropped: teams are not the story's");
         }
+        let finals = scores::finals(&db.area_games(area.id())?, t);
+        for note in check_scores(&mut built, &finals, t, day) {
+            println!("       {note}");
+        }
         if built.sheet.facts.is_empty() {
-            bail!("no fact survived the team check");
+            bail!("no fact survived the team and score checks");
         }
     }
     let k = tagger
@@ -1417,5 +1464,28 @@ mod tests {
             "Sixers",
         )]);
         assert_eq!(drop_foreign_results(&mut built, &tagger, day), 0);
+
+        // Final scores (ADR 038): order fixed, a result against the box score dropped, ids renumbered.
+        let text = "Los Sixers vencieron a los Bulls por 118-107. Los Mavericks ganaron 101-120. Flagg jugó 30 minutos.";
+        let mut built = build_sheet(
+            &sheet(
+                vec![
+                    fact("Los Sixers vencieron a los Bulls por 118-107", "Sixers"),
+                    fact("Los Mavericks ganaron 101-120", "Mavericks"),
+                ],
+                vec![],
+                "2026-12-21",
+            ),
+            &input(text),
+        )
+        .unwrap();
+        let game = r#"{"espn_game_id":"1","date":"2026-12-20","start_time_utc":"x","arena":null,"city":null,
+            "status":"final","home":{"name":"Philadelphia 76ers","abbr":null,"score":128},
+            "away":{"name":"Chicago Bulls","abbr":null,"score":107}}"#;
+        let finals = scores::finals(&[game.to_string()], &tagger);
+        assert_eq!(check_scores(&mut built, &finals, &tagger, day).len(), 2);
+        assert_eq!(built.sheet.facts.len(), 1);
+        assert_eq!(built.sheet.facts[0].id, "f1");
+        assert_eq!(built.sheet.facts[0].text, "Los Mavericks ganaron 120-101");
     }
 }

@@ -84,4 +84,5 @@ None published: all were held for being short. The verifier accepted each senten
   (`factual_headline`, which has no evidence check).
 - **379** (recap): "vencieron 111-120"; the evidence says 120-111. Failing layer: facts; the number check accepts a
   score in either order. Idea: in "X vencieron A-B" the first number must be the higher one.
-Status: **open**, no fix yet.
+Status: the two scores are **fixed** (2027-01-02, ADR 038, `src/scores.rs`; regression tests there). **Open**: the lost antecedent of
+1067 and the headline of 1071.

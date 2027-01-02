@@ -24,6 +24,8 @@ pub enum Check {
     Quote,
     ProperNoun,
     RumourAttribution,
+    /// A final score with the loser's points first, or against the stored box score (ADR 038).
+    Score,
     /// "Por los Clippers, <player>" where the sheet puts the player on another team (ADR 017 amendment).
     Team,
 }
@@ -561,6 +563,42 @@ fn check_teams_kb(
     }
 }
 
+/// "Vencieron 111-120": after a winning word the winner's points go first.
+fn check_score_order(body: &str, issues: &mut Vec<Issue>) {
+    for s in sentences(body) {
+        if let Some(fixed) = crate::scores::winner_first(s) {
+            issues.push(Issue {
+                check: Check::Score,
+                item: s.trim().to_string(),
+                detail: format!("the winner's points go first: \"{}\"", fixed.trim()),
+            });
+        }
+    }
+}
+
+/// A result of the draft against the stored box score of that game.
+fn check_box_scores(
+    body: &str,
+    sheet: &FactSheet,
+    finals: &[crate::scores::Final],
+    tagger: &crate::kb::Tagger,
+    issues: &mut Vec<Issue>,
+) {
+    let date = sheet.event_date.as_deref().and_then(|d| d.parse().ok());
+    let Some(date) = date else {
+        return;
+    };
+    for s in sentences(body) {
+        if let Some(why) = crate::scores::contradiction(s, date, finals, tagger) {
+            issues.push(Issue {
+                check: Check::Score,
+                item: s.trim().to_string(),
+                detail: why,
+            });
+        }
+    }
+}
+
 /// The area KB with its alias index, for the checks that need more than the sheet; `None` when it is missing.
 pub fn kb_tagger(
     cfg: &crate::config::Config,
@@ -592,6 +630,7 @@ pub fn check_draft(
     }
     check_rumours(body, sheet, &mut issues);
     check_teams(body, sheet, &mut issues);
+    check_score_order(body, &mut issues);
     issues
 }
 
@@ -681,6 +720,7 @@ pub async fn verify_text(
     ollama: Option<&crate::llm::Llm>,
     known: &HashSet<String>,
     tagger: Option<&crate::kb::Tagger>,
+    finals: &[crate::scores::Final],
     body: &str,
     sheet: &FactSheet,
     model: &crate::config::ModelSpec,
@@ -694,6 +734,7 @@ pub async fn verify_text(
     );
     if let Some(t) = tagger {
         check_teams_kb(body, sheet, t, &mut issues);
+        check_box_scores(body, sheet, finals, t, &mut issues);
     }
     let sentences = match ollama {
         Some(o) => crate::verifier_b::verify_body(cfg, area, o, body, sheet, model).await?,
@@ -781,6 +822,10 @@ pub async fn run(
     }
     let known = kb_vocabulary(cfg, area);
     let tagger = kb_tagger(cfg, area);
+    let finals = match &tagger {
+        Some(t) => crate::scores::finals(&db.area_games(area.id())?, t),
+        None => vec![],
+    };
     println!("Verify: {} drafts.", rows.len());
     'rows: for row in rows {
         let path = cfg.root.join(&row.file_path);
@@ -819,6 +864,7 @@ pub async fn run(
                 ollama,
                 &known,
                 tagger.as_ref(),
+                &finals,
                 body,
                 &sheet,
                 model,
@@ -966,6 +1012,7 @@ pub async fn eval_labelled(
             ollama,
             &known,
             tagger.as_ref(),
+            &[],
             &c.draft,
             &sheet,
             model,
@@ -1101,7 +1148,7 @@ mod tests {
     #[test]
     fn number_spelling_and_order_are_accepted() {
         assert_eq!(
-            run("Los Warriors ganaron 108-112 con veintiocho puntos de Curry."),
+            run("Los Warriors perdían 108-112 con veintiocho puntos de Curry."),
             vec![]
         );
     }

@@ -988,6 +988,16 @@ impl Db {
         Ok(())
     }
 
+    /// The game JSON of every article of the area that carries one (`scheduled` and `final`).
+    pub fn area_games(&self, area: &str) -> Result<Vec<String>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT game_json FROM articles WHERE area = ?1 AND game_json IS NOT NULL ORDER BY id",
+        )?;
+        let rows = stmt.query_map([area], |r| r.get(0))?;
+        rows.collect::<std::result::Result<_, _>>()
+            .map_err(Into::into)
+    }
+
     /// `(source, game JSON)` of the story's articles that carry game data, oldest first.
     pub fn story_games(&self, story_id: i64) -> Result<Vec<(String, String)>> {
         let mut stmt = self.conn.prepare(

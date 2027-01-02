@@ -11,7 +11,8 @@ two runs on 2026-12-14 (10:17 and 12:23, each 10 ready + 4 `needs_review`); the 
 found no DNS and stored 0 articles.
 
 ## Done (recent)
-- Short clean drafts no longer held (2027-01-02, ADR 024 amendment): `min_publish_words` (recap 100, market 95) apart from the writing target; `analyst`/`explainer` unchanged. The dashboard says why each draft is held. Open: four sheet/source errors the verifier accepted (1067, 1071, 379; `docs/notes/verification-incidents.md`).
+- Final scores checked in code (2027-01-02, ADR 038): winner's points first, and a result between two teams must match the stored box score (`src/scores.rs`, in `facts` and `verify`). Watch `score order fixed` / `result dropped` in the run log.
+- Short clean drafts no longer held (2027-01-02, ADR 024 amendment): `min_publish_words` (recap 100, market 95) apart from the writing target; `analyst`/`explainer` unchanged. The dashboard says why each draft is held. Open: two sheet errors the verifier accepted (1067 "partido 127", 1071 headline; `docs/notes/verification-incidents.md`).
 - Team totals no longer lost (2027-01-01, ADR 031 amendment): each team's box-score line is split in two, under the evidence limit. Applies to games fetched from now on.
 - Repeated events caught before approval (2027-01-01, ADR 037): `[general] same_event_check`; the editor model finds and confirms the pair (10 of 89 approved stories were repeats). Watch `DUPLICATE` lines in the run log for false ones.
 - Main news exported without an embed (2027-01-01, ADR 028 amendment): `[export] embeds_optional_from = { noticia = 9 }`. To confirm with the app team: noticias may now arrive with `embeds: []`.
